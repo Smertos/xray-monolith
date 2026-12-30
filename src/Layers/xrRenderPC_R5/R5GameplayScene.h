@@ -412,6 +412,8 @@ struct R5GpuSkinMatrix
     std::array<float, 4> row0 = {};
     std::array<float, 4> row1 = {};
     std::array<float, 4> row2 = {};
+
+    bool operator==(const R5GpuSkinMatrix&) const = default;
 };
 
 struct R5GpuSkinBatch

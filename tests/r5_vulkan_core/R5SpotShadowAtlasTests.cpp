@@ -6,8 +6,180 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
 #include <string_view>
 #include <vector>
+
+namespace
+{
+using Matrix = std::array<float, 16>;
+using Vector = std::array<float, 3>;
+
+// Turned by an angle around an axis, and at a place, as the engine lays out a matrix.
+Matrix pose_matrix(const Vector& axis, float angle, const Vector& place)
+{
+    const float sine = std::sin(angle), cosine = std::cos(angle), rest = 1.f - cosine;
+    const auto [x, y, z] = axis;
+    return {cosine + x * x * rest, x * y * rest + z * sine, x * z * rest - y * sine, 0.f,
+        x * y * rest - z * sine, cosine + y * y * rest, y * z * rest + x * sine, 0.f,
+        x * z * rest + y * sine, y * z * rest - x * sine, cosine + z * z * rest, 0.f,
+        place[0], place[1], place[2], 1.f};
+}
+
+// Where a view of a lamp shows a point of the object, in texels.
+std::array<double, 2> texel(const xray::render::r5::R5CasterView& view, const Matrix& world,
+    const Vector& point)
+{
+    std::array<double, 4> moved = {0, 0, 0, 1}, clip = {};
+    for (std::size_t axis = 0; axis != 3; ++axis)
+        moved[axis] = double{world[axis]} * point[0] + double{world[4 + axis]} * point[1] +
+            double{world[8 + axis]} * point[2] + world[12 + axis];
+    for (std::size_t row = 0; row != 4; ++row)
+    {
+        for (std::size_t column = 0; column != 4; ++column)
+            clip[row] += double{view.projection.view_projection[row * 4 + column]} * moved[column];
+    }
+    return {clip[0] / clip[3] * .5 * view.size, clip[1] / clip[3] * .5 * view.size};
+}
+
+void caster_motion_tests()
+{
+    using namespace xray::render::r5;
+    // A lamp in the cellar of the trader, 250 metres from the origin of the level.
+    FrameLight light;
+    light.identity = 1;
+    light.type = FrameLightType::Point;
+    const Vector lamp = {-247.752f, -21.5708f, -134.465f};
+    std::ranges::copy(lamp, light.position);
+    light.range = 4.f;
+    std::vector<R5CasterView> views;
+    for (const FrameLight& face : r4_point_shadow_faces(light))
+        views.push_back({r4_spot_projection(face), lamp, 640});
+
+    R5CasterMotion motion;
+    constexpr float Reach = .7f;
+    const auto sphere = [](const Matrix& world) {
+        return std::array<float, 4>{world[12], world[13], world[14], Reach};
+    };
+    // How many places a frame reports for one object.
+    const auto frame = [&](std::uint64_t key, const Matrix& world,
+                           std::span<const R5GpuSkinMatrix> bones = {}) {
+        motion.begin_frame(views);
+        motion.add(key, sphere(world), world, bones, Reach, 7);
+        return motion.finish().size();
+    };
+
+    // A rifle on a shelf that the physics keep awake: InterpolateGlobalTransform mixes two
+    // equal steps with another share in each frame, and rounds in another way.
+    const Vector shelf = {lamp[0] + 1.5f, lamp[1] - .3f, lamp[2] + .2f};
+    const auto awake = [&](float share, float tremble) {
+        Vector place = shelf;
+        for (float& value : place)
+            value = value * (1.f - share) + (value + tremble) * share;
+        const float turned = .7f * (1.f - share) + .7f * share;
+        return pose_matrix({0.f, 1.f, 0.f}, turned + tremble, place);
+    };
+    assert(frame(1, awake(0.f, 0.f)) == 1);
+    int different = 0;
+    for (int index = 0; index != 400; ++index)
+    {
+        const float share = std::fmod(static_cast<float>(index) * .6180339f, 1.f);
+        const float tremble = 2e-5f * std::sin(static_cast<float>(index));
+        const Matrix world = awake(share, index < 200 ? 0.f : tremble);
+        different += world != awake(0.f, 0.f);
+        assert(frame(1, world) == 0);
+    }
+    // The hash of the bits, which this replaces, took each of these for a movement.
+    assert(different > 100);
+
+    // A millimetre shows. The object is reported where it was and where it is.
+    Matrix world = awake(0.f, 0.f);
+    world[13] += .001f;
+    assert(frame(1, world) == 2);
+    assert(motion.finish()[1].draw == 7 && motion.finish()[1].distance > .0002f);
+    assert(frame(1, world) == 0);
+    // Slow movements add up.
+    int reports = 0;
+    for (int index = 0; index != 1000; ++index)
+    {
+        world[13] += 2e-5f;
+        reports += frame(1, world) != 0;
+    }
+    assert(reports >= 20 && reports <= 120);
+    // An object that leaves is reported once, and so is one that comes.
+    motion.begin_frame(views);
+    assert(motion.finish().size() == 1 && motion.finish()[0].draw > 1000);
+    motion.begin_frame(views);
+    assert(motion.finish().empty());
+    assert(frame(1, world) == 1 && frame(2, world) == 2);
+
+    // One bone of a skeleton is enough. Twins with one key do not hide each other.
+    std::array<R5GpuSkinMatrix, 2> bones;
+    bones.fill({{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}});
+    motion.clear();
+    assert(frame(3, world, bones) == 1 && frame(3, world, bones) == 0);
+    bones[1].row2[3] = 1e-6f;
+    assert(frame(3, world, bones) == 0);
+    bones[1].row2[3] = .002f;
+    assert(frame(3, world, bones) == 2);
+    assert(frame(3, world, std::span(bones).first(1)) == 2);
+    for (const bool moves : {false, false, true})
+    {
+        Matrix other = world;
+        other[12] += moves ? .01f : 0.f;
+        motion.begin_frame(views);
+        motion.add(4, sphere(world), world, {}, Reach, 1);
+        motion.add(4, sphere(other), other, {}, Reach, 2);
+        const auto moving = motion.finish();
+        assert(!moves || (moving.size() == 2 && moving[0].draw == 2));
+    }
+    motion.begin_frame(views);
+    assert(motion.finish().size() == 2);
+
+    // What is not reported moves no point of the object by half a texel in any map, and
+    // by a quarter of one in the middle of a map.
+    unsigned seed = 1;
+    const auto random = [&seed] {
+        seed = seed * 1664525U + 1013904223U;
+        return static_cast<float>(seed >> 8U) / 8388608.f - 1.f;
+    };
+    double farthest = 0.;
+    int kept = 0;
+    for (int index = 0; index != 20000; ++index)
+    {
+        const float away = 1.f + 1.5f * std::abs(random());
+        Vector place = {lamp[0] + away * random(), lamp[1] + away * random(), lamp[2] + away * random()};
+        const Matrix before = pose_matrix({0.f, 0.f, 1.f}, random(), place);
+        const float step = std::pow(10.f, -4.f + 1.5f * random());
+        for (float& value : place)
+            value += step * random();
+        Matrix after = before;
+        std::copy_n(place.begin(), 3, after.begin() + 12);
+        for (std::size_t row = 0; row != 3; ++row)
+            after[row] += step * random() * .5f;
+        motion.clear();
+        frame(1, before);
+        if (frame(1, after) != 0)
+            continue;
+        ++kept;
+        for (const R5CasterView& view : views)
+        {
+            for (int corner = 0; corner != 8; ++corner)
+            {
+                const float edge = Reach / 1.7320508f;
+                const Vector point = {corner & 1 ? edge : -edge, corner & 2 ? edge : -edge,
+                    corner & 4 ? edge : -edge};
+                const auto from = texel(view, before, point), to = texel(view, after, point);
+                if (std::max({std::abs(from[0]), std::abs(from[1])}) > .5 * view.size ||
+                    !r5_sphere_visible(view.projection, {before[12], before[13], before[14], 0.f}))
+                    continue;
+                farthest = std::max(farthest, std::hypot(to[0] - from[0], to[1] - from[1]));
+            }
+        }
+    }
+    assert(kept > 1000 && farthest < .5);
+}
+} // namespace
 
 int R5SpotShadowAtlasTests(int, char**)
 {
@@ -268,17 +440,7 @@ int R5SpotShadowAtlasTests(int, char**)
         assert(cache.redraw({500, 0, 0, 0, 512}, view, Motion::Objects));
     }
 
-    // A lamp model that hangs still keeps its pose, and one bone changes it.
-    std::array<float, 16> world = {};
-    std::array<R5GpuSkinMatrix, 2> bones = {};
-    const std::uint64_t pose = r5_caster_pose(world, bones);
-    assert(r5_caster_pose(world, bones) == pose);
-    bones[1].row2[3] = 1e-6f;
-    assert(r5_caster_pose(world, bones) != pose);
-    bones[1] = {};
-    world[12] = 1e-6f;
-    assert(r5_caster_pose(world, bones) != pose);
-    assert(r5_caster_pose(world, {}) != pose);
+    caster_motion_tests();
 
     // CZoneCampfire picks a new range within 0.25 m in each frame.
     for (const float range : {2.f, 6.f, 20.f})

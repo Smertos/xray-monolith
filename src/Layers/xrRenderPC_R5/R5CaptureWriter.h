@@ -40,6 +40,7 @@ struct R5CapturedShadowMap
     std::string drawn; // Why it was out of date, or nothing.
     std::uint32_t state = 0; // Its place in R5CapturedShadowViews.
     std::string moving; // The first thing in the view that moves.
+    float moved = -1.f; // How far that moved, in metres, or below 0.
     std::uint32_t draws = 0;
     std::uint64_t triangles = 0;
 };

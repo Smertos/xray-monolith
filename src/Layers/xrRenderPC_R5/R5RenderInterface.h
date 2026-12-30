@@ -20,6 +20,7 @@ struct R5CapturedDraws;
 struct R5CapturedShadowMap;
 struct FrameLight;
 struct R5SpotProjection;
+struct R5MovingCaster;
 struct R5GameplayDrawInput;
 struct SkeletalSourceGeometryRecord;
 enum class WorldQueuePhase : std::uint8_t
@@ -180,7 +181,7 @@ private:
     void describe_draws();
     void describe_shadow_map(const xray::render::r5::FrameLight& light, std::size_t view,
         const xray::render::r5::R5SpotProjection& projection, std::uint32_t size,
-        const char* drawn, const std::size_t* moving);
+        const char* drawn, const xray::render::r5::R5MovingCaster* moving);
     void prepare_local_lights();
     void load_occluders();
     void find_visible_sectors(const Fmatrix& view_projection, const CFrustum& frustum);

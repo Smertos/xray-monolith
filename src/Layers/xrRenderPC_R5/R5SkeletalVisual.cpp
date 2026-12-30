@@ -342,7 +342,11 @@ void measure_bones(xray::render::r5::SkeletalSourceGeometryRecord& record)
     for (u16 bone = 0; bone != 64; ++bone)
     {
         if ((used & (u64(1) << bone)) != 0)
+        {
             record.bounds.push_back({bone, spheres[bone]});
+            record.reach = std::max(record.reach,
+                (spheres[bone].P.magnitude() + spheres[bone].R) * record.weight_reach);
+        }
     }
 }
 
