@@ -12,6 +12,7 @@ extern int ps_ssfx_gloss_method;
 extern int ps_r5_late_input;
 extern int ps_r5_pass_times;
 extern int ps_r5_barriers;
+extern int ps_r5_idle_passes;
 extern int ps_r5_swaying_lamp_shadows;
 extern int ps_r5_grass_near_first;
 extern int ps_r5_render_scale;
@@ -277,6 +278,7 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "r5_late_input", &ps_r5_late_input, 0, 1);
     CMD4(CCC_Integer, "r5_pass_times", &ps_r5_pass_times, 0, 1);
     CMD4(CCC_Integer, "r5_barriers", &ps_r5_barriers, 0, 2);
+    CMD4(CCC_Integer, "r5_idle_passes", &ps_r5_idle_passes, 0, 1);
     CMD4(CCC_Integer, "r5_swaying_lamp_shadows", &ps_r5_swaying_lamp_shadows, 0, 2);
     CMD4(CCC_Integer, "r5_grass_near_first", &ps_r5_grass_near_first, 0, 1);
     CMD4(CCC_Integer, "r5_render_scale", &ps_r5_render_scale, 50, 100);

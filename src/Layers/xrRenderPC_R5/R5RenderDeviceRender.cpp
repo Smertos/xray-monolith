@@ -48,6 +48,7 @@ extern ENGINE_API BOOL g_bRendering;
 extern int ps_r5_late_input;
 extern int ps_r5_pass_times;
 extern int ps_r5_barriers;
+extern int ps_r5_idle_passes;
 extern int ps_r5_render_scale;
 void _InitializeFont(CGameFont*& font, LPCSTR section, u32 flags); // x_ray.cpp
 
@@ -1232,6 +1233,7 @@ void R5RenderDeviceRender::WaitBeforeInput()
         return;
     m_impl->core->wait_before_input(ps_r5_late_input != 0);
     m_impl->core->measure_passes(ps_r5_pass_times != 0);
+    m_impl->core->run_idle_passes(ps_r5_idle_passes != 0);
 }
 bool R5RenderDeviceRender::ReadyToShow()
 {

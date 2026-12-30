@@ -7090,7 +7090,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
     }
     std::vector<std::uint8_t> active;
     for (const R5RenderGraphNodeSynchronizationPlan& node : generation->synchronization_plan.nodes)
-        active.push_back(pass_runs(*generation, node.node_id));
+        active.push_back(idle_passes_ || pass_runs(*generation, node.node_id));
     if (active_passes_.graph != generation->generation || active_passes_.active != active)
     {
         if (!r5_synchronize_active_nodes(*generation->synchronization_plan.uses, active,
@@ -7380,6 +7380,16 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                         R5RenderGraphTilePixels - 1U) / R5RenderGraphTilePixels;
                 }
             }
+            // What the game did not dispatch either while passes that are off took part.
+            const bool map_stays =
+                (node.node_id == "gameplay_rain_cull" && !gameplay_scene_.draws_drop_map) ||
+                (node.node_id == "gameplay_wet_cull" && !gameplay_scene_.wet_cell);
+            if (idle_passes_ && (groups[0] == 0U || groups[1] == 0U || map_stays ||
+                    (node.node_id == "gameplay_smaa_weights" && !pass_runs(*generation, node.node_id))))
+            {
+                finish_profile_node();
+                continue;
+            }
             vkCmdBindPipeline(
                 command, VK_PIPELINE_BIND_POINT_COMPUTE, node.pipeline);
             vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE,
@@ -7401,6 +7411,11 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         const R5RenderGraphFrameGraphicsNode& node =
             execution.nodes[step.index];
         record_barriers(node.image_barriers, node.buffer_barriers, node.memory_reuse);
+        if (idle_passes_ && !pass_runs(*generation, node.node_id))
+        {
+            finish_profile_node();
+            continue;
+        }
         std::vector<VkRenderingAttachmentInfo> colors;
         colors.reserve(node.color_attachments.size());
         for (const R5RenderGraphFrameColorAttachment& attachment :

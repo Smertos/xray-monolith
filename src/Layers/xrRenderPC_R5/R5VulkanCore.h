@@ -264,6 +264,8 @@ public:
     void wait_before_input(bool wait) noexcept;
     // The GPU times of the passes, or only that of the whole frame.
     void measure_passes(bool enabled) noexcept { measure_passes_ = enabled; }
+    // Only for the benchmark: passes that are off take part as they did before.
+    void run_idle_passes(bool enabled) noexcept { idle_passes_ = enabled; }
     // Drops the frame's recorded content. end_frame() then presents a cleared
     // image, so a rejected frame does not cost the device. Returns Fatal only if
     // the core already failed.
@@ -876,6 +878,7 @@ private:
     FrameStatisticsSnapshot frame_statistics_;
     bool frame_profile_gpu_enabled_ = false;
     bool measure_passes_ = true;
+    bool idle_passes_ = false;
     std::uint32_t timestamp_valid_bits_ = 0;
     // The clock of the GPU now, as the device writes it and in nanoseconds since
     // the first call of synchronize_profiler_clock().
