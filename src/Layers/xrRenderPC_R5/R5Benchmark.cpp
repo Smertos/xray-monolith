@@ -292,9 +292,9 @@ bool R5Benchmark::begin_turn(VulkanCore& core, R5RenderInterface& renderer, std:
         fail_variant(variant, std::move(diagnostics));
         return false;
     }
-    // A map that another variant has drawn must not count for this one.
+    // Nothing that another variant has drawn may count for this one.
     core.clear_persistent_resources();
-    renderer.forget_drawn_maps();
+    renderer.forget_previous_frames();
     views_.back().turns.push_back({.variant = variant, .round = round_});
     const std::string& name = plan_.variants[variant].name;
     notice_ = "Benchmark: " + view().name + " (" + std::to_string(views_.size()) + " of " +

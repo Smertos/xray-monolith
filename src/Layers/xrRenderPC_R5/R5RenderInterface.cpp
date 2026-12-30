@@ -7691,8 +7691,9 @@ void R5RenderInterface::Render()
     R_ASSERT2(consume_world_queue(), "R5 graph-owned gameplay queue consume failed");
 }
 
-void R5RenderInterface::forget_drawn_maps() noexcept
+void R5RenderInterface::forget_previous_frames() noexcept
 {
+    m_impl->exposure_feedback = {};
     m_impl->shadow_map_cache.clear();
     m_impl->wet_map.clear();
     m_impl->drop_map.clear();

@@ -24,6 +24,7 @@ CONTROL = "control"
 EYE_HEIGHT = 1.656
 KEPT_PICTURES = 3  # Of the last runs. A run can have 50 MB of them.
 MINIMUM_ROUNDS = 3  # The same as in R5Benchmark.cpp.
+UNKNOWN = 1000.0  # ms, for a single round.
 # Student's t for 95 %, by the number of rounds.
 CERTAINTY = {1: math.inf, 2: 12.7, 3: 4.3, 4: 3.18, 5: 2.78, 6: 2.57, 7: 2.45, 8: 2.36, 9: 2.31, 10: 2.26}
 
@@ -111,7 +112,7 @@ def compare(rounds, reference):
     rounds = len(differences)
     error = statistics.stdev(differences) / math.sqrt(rounds) if rounds > 1 else abs(differences[0])
     # JSON has no infinity.
-    return statistics.median(differences), min(CERTAINTY.get(rounds, 2.2) * error, 1000.0)
+    return statistics.median(differences), min(CERTAINTY.get(rounds, 2.2) * error, UNKNOWN)
 
 
 def evaluate(raw):
@@ -188,7 +189,7 @@ def summary(result):
             total = measured["total"]
             if "difference_ms" not in total:
                 continue
-            noise = f"±{total['noise_ms']:.2f}" if measured["rounds"] > 1 else "(one round)"
+            noise = f"±{total['noise_ms']:.2f}" if total["noise_ms"] < UNKNOWN else "(one round)"
             word = ("only noise, it equals the baseline" if name == CONTROL else "no clear difference"
                     if not certain(total) else "faster" if total["difference_ms"] < 0 else "SLOWER")
             line = (f"  {name:<24} {total['gpu_ms']:8.2f} ms  {total['difference_ms']:+7.2f} "
