@@ -29,8 +29,16 @@ struct R5SkinTargetVertex
     uint4 uv1BinormalAndHemi;
 };
 
+// The part of it that shadow maps read.
+struct R5SkinTargetCaster
+{
+    uint4 positionAndRigidity;
+    uint2 uv;
+};
+
 typedef vk::BufferPointer<R5SkinSourceVertex, 4> R5SkinSourcePointer;
 typedef vk::BufferPointer<R5SkinTargetVertex, 16> R5SkinTargetPointer;
+typedef vk::BufferPointer<R5SkinTargetCaster, 16> R5SkinTargetCasterPointer;
 
 float3 r5_unpack_direction10(uint packed)
 {
@@ -82,6 +90,15 @@ void cs_skinning(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
     float3 position = r5_skin_position(skin,
         asfloat(uint3(source.position[0], source.position[1], source.position[2])));
     uint2 uv = uint2(source.uv[0], source.uv[1]);
+    uint64_t targetAddress = batch.targetAddress + uint64_t(thread) * 48u;
+    [branch]
+    if (batch.shadowOnly != 0u)
+    {
+        R5SkinTargetCasterPointer caster = R5SkinTargetCasterPointer(targetAddress);
+        caster.Get().positionAndRigidity = uint4(asuint(position), 0u);
+        caster.Get().uv = uv;
+        return;
+    }
     R5SkinTargetVertex target;
     // The baked hemisphere is full, and the values of vegetation and LODs are neutral.
     target.positionAndRigidity = uint4(asuint(position), 0u);
@@ -91,5 +108,5 @@ void cs_skinning(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
     target.uv1BinormalAndHemi = uint4(uv,
         0xff000000u | r5_pack_direction(r5_skinned_direction(skin, source.binormal, 0.0)),
         asuint(1.0));
-    R5SkinTargetPointer(batch.targetAddress + uint64_t(thread) * 48u).Get() = target;
+    R5SkinTargetPointer(targetAddress).Get() = target;
 }

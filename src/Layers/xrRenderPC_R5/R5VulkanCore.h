@@ -819,7 +819,13 @@ private:
     std::vector<R5GpuDrawRecord> gpu_draws_;
     std::vector<R5GpuGrassBatch> gpu_grass_batches_;
     // By mesh and palette. A surface can have more than one draw.
-    std::unordered_map<std::uint64_t, std::uint32_t> skinned_geometries_;
+    struct SkinnedGeometry
+    {
+        std::uint32_t geometry_index = 0;
+        std::size_t first_batch = 0;
+        std::size_t end_batch = 0;
+    };
+    std::unordered_map<std::uint64_t, SkinnedGeometry> skinned_geometries_;
     GameplayStaticCache gameplay_static_cache_;
     std::array<std::vector<UiDrawPacket>, FramesInFlight> ui_draw_packets_ = {};
     std::array<std::vector<UiDrawPacket>, FramesInFlight> captured_ui_packets_ = {};

@@ -452,7 +452,8 @@ struct R5GpuSkinBatch
     std::uint64_t target_address = 0;
     std::uint32_t vertex_count = 0;
     std::uint32_t first_bone = 0;
-    std::array<std::uint32_t, 2> padding = {};
+    std::uint32_t shadow_only = 0;
+    std::uint32_t padding = 0;
 };
 static_assert(sizeof(R5GpuSkinBatch) == 32);
 
