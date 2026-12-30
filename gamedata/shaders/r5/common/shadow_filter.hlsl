@@ -1,25 +1,31 @@
 #ifndef XRAY_R5_SHADOW_FILTER_HLSL
 #define XRAY_R5_SHADOW_FILTER_HLSL
 
-// The share of 3x3 texels around a receiver that nothing covers. The taps stay
-// between the first and the last texel of the map.
-float r5_shadow_nine_texels(Texture2D<float> shadowMap, int2 center, int2 first,
+// The lit share of a square of 2x2 texels around a receiver, from 3x3 texels. The outer
+// ones count by the part that lies inside, so the edge of a shadow has no steps. The taps
+// stay between the first and the last texel of the map.
+float r5_shadow_nine_texels(Texture2D<float> shadowMap, float2 position, int2 first,
     int2 last, float receiverDepth)
 {
+    int2 center = int2(position);
+    float2 share = position - float2(center);
     float visibility = 0.0;
     // Row by row, because nine reads at once need many registers.
     [loop]
     for (int y = -1; y <= 1; ++y)
     {
+        float3 blockers;
         [unroll]
         for (int x = -1; x <= 1; ++x)
         {
             int2 tap = clamp(center + int2(x, y), first, last);
-            float blockerDepth = shadowMap.Load(int3(tap, 0));
-            visibility += receiverDepth <= blockerDepth ? 1.0 : 0.0;
+            blockers[x + 1] = shadowMap.Load(int3(tap, 0));
         }
+        float row = y == 0 ? 1.0 : (y < 0 ? 1.0 - share.y : share.y);
+        visibility += row * dot(float3(1.0 - share.x, 1.0, share.x),
+            step(receiverDepth, blockers));
     }
-    return visibility / 9.0;
+    return visibility / 4.0;
 }
 
 // The same between the four nearest texels: sample_hw_pcf of R4.
