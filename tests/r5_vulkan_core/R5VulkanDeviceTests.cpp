@@ -1203,7 +1203,7 @@ void CaptureHasTheImagesOfTheFrame()
         std::vector<CapturedImage> images;
         Require(device.core.take_capture(images), name + ": no capture");
         const VkExtent2D frame = {expected.extent.width, expected.extent.height};
-        for (const char* source : {"gameplay_rigid.albedo", "gameplay_rigid.normalGloss",
+        for (const char* source : {"gameplay_rigid.albedo", "gameplay_rigid.normal",
                  "gameplay_rigid.material", "gameplay_rigid.depth", "gameplay_sun_shadow_opaque0.depth",
                  "gameplay_sun_shadow_opaque1.depth", "gameplay_sun_shadow_opaque2.depth",
                  "gameplay_local_shadow_clear.depth", "gameplay_lighting.sceneColor",
@@ -4711,6 +4711,43 @@ const CapturedImage& ImageOf(const std::vector<CapturedImage>& images, std::stri
     return *found;
 }
 
+// What the G-buffer holds of a pixel; see surface.hlsl.
+struct StoredSurface
+{
+    std::array<double, 3> normal, receiver;
+    int hemi, material, light;
+};
+
+StoredSurface ReadSurface(
+    const CapturedImage& normals, const CapturedImage& materials, std::size_t pixel)
+{
+    const auto half = [&](std::size_t index) {
+        std::uint16_t value;
+        std::memcpy(&value, normals.bytes.data() + pixel * 4 + index * 2, sizeof(value));
+        const int exponent = value >> 10 & 31;
+        const double magnitude = std::ldexp(
+            (value & 0x3ff) + (exponent != 0 ? 1024 : 0), std::max(exponent, 1) - 25);
+        return (value & 0x8000) != 0 ? -magnitude : magnitude;
+    };
+    const auto byte = [&](std::size_t channel) {
+        return std::to_integer<int>(materials.bytes[pixel * 4 + channel]);
+    };
+    const auto direction = [](double x, double y) {
+        std::array<double, 3> result = {x, y, 1. - std::abs(x) - std::abs(y)};
+        if (result[2] < 0.)
+        {
+            result[0] = (1. - std::abs(y)) * (x >= 0. ? 1. : -1.);
+            result[1] = (1. - std::abs(x)) * (y >= 0. ? 1. : -1.);
+        }
+        const double length = std::hypot(result[0], result[1], result[2]);
+        for (double& axis : result)
+            axis /= length;
+        return result;
+    };
+    return {direction(half(0), half(1)), direction((byte(0) - 127) / 127., (byte(1) - 127) / 127.),
+        byte(2), byte(3) & 31, byte(3) >> 5};
+}
+
 // Whether the frame draws the shadow map with each state.
 std::array<bool, R5ShadowViewStates> DrawnShadowViews(const std::vector<CapturedImage>& images)
 {
@@ -4751,24 +4788,6 @@ void ShadowViewsMatchTheirPixels()
     using Vector = std::array<double, 3>;
     const auto dot = [](const Vector& a, const Vector& b) {
         return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
-    const auto half = [](const std::byte* bytes) {
-        std::uint16_t value;
-        std::memcpy(&value, bytes, sizeof(value));
-        const double magnitude = std::ldexp((value & 0x3ff) + ((value >> 10 & 31) != 0 ? 1024 : 0),
-            std::max(value >> 10 & 31, 1) - 25);
-        return (value & 0x8000) != 0 ? -magnitude : magnitude;
-    };
-    const auto normal_at = [&](const std::byte* bytes) {
-        const double x = half(bytes), y = half(bytes + 2);
-        Vector normal = {x, y, 1. - std::abs(x) - std::abs(y)};
-        if (normal[2] < 0.)
-        {
-            normal[0] = (1. - std::abs(y)) * (x >= 0. ? 1. : -1.);
-            normal[1] = (1. - std::abs(x)) * (y >= 0. ? 1. : -1.);
-        }
-        const double length = std::sqrt(dot(normal, normal));
-        return Vector{normal[0] / length, normal[1] / length, normal[2] / length};
-    };
     const auto unproject = [](const std::array<float, 16>& matrix, double x, double y, double depth) {
         Vector result;
         const auto row = [&](int index) {
@@ -4848,8 +4867,7 @@ void ShadowViewsMatchTheirPixels()
         const std::vector<CapturedImage> images = CaptureFrame(device);
         const auto drawn = DrawnShadowViews(images);
         const CapturedImage& depths = ImageOf(images, "gameplay_rigid.depth");
-        const CapturedImage& albedos = ImageOf(images, "gameplay_rigid.albedo");
-        const CapturedImage& normals = ImageOf(images, "gameplay_rigid.normalGloss");
+        const CapturedImage& normals = ImageOf(images, "gameplay_rigid.normal");
         const CapturedImage& materials = ImageOf(images, "gameplay_rigid.material");
         // Pixels that need a view for certain, and those that may, because of rounding.
         std::array<int, R5ShadowViewStates> certain = {};
@@ -4862,12 +4880,10 @@ void ShadowViewsMatchTheirPixels()
                 continue;
             const double x = (static_cast<double>(pixel % Width) + .5) / Width * 2. - 1.;
             const double y = (static_cast<double>(pixel / Width) + .5) / Height * 2. - 1.;
-            const bool hands = std::to_integer<int>(albedos.bytes[pixel * 4 + 3]) > 64;
-            const Vector position = hands ?
+            const StoredSurface surface = ReadSurface(normals, materials, pixel);
+            const Vector position = depth < .02f ?
                 unproject(device.frame.inverse_hud_view_projection, x, y, depth / .02) :
                 unproject(device.frame.inverse_view_projection, x, y, depth);
-            const Vector normal = normal_at(normals.bytes.data() + pixel * 8);
-            const Vector receiver = normal_at(materials.bytes.data() + pixel * 8 + 4);
             std::size_t view = 0;
             for (const FrameLight& lamp : lamps)
             {
@@ -4876,7 +4892,7 @@ void ShadowViewsMatchTheirPixels()
                 const Vector ray = {position[0] - lamp.position[0], position[1] - lamp.position[1],
                     position[2] - lamp.position[2]};
                 const double distance = std::sqrt(dot(ray, ray));
-                const double facing = -std::min(dot(normal, ray), dot(receiver, ray)) / distance;
+                const double facing = -std::min(dot(surface.normal, ray), dot(surface.receiver, ray)) / distance;
                 const auto count = [&](std::size_t index, double inside) {
                     // How far the pixel is inside all limits.
                     const double margin = std::min({1. - distance / (lamp.range * .95), facing, inside});
@@ -5128,7 +5144,7 @@ void NearLeavesLookTheSameInTwoPasses()
         device.publish_graph();
         leaf_pixels += near_pixels(one_pass);
         for (const char* source : {"gameplay_rigid.depth", "gameplay_rigid.albedo",
-                 "gameplay_rigid.normalGloss", "gameplay_rigid.material"})
+                 "gameplay_rigid.normal", "gameplay_rigid.material"})
         {
             const auto& left = ImageOf(two_passes, source).bytes;
             const auto& right = ImageOf(one_pass, source).bytes;
@@ -5143,6 +5159,81 @@ void NearLeavesLookTheSameInTwoPasses()
     }
     Log.write("near leaves: " + std::to_string(leaf_pixels) + " pixels");
     Require(leaf_pixels > 200'000, "the scenes have too few near leaves");
+}
+
+// The G-buffer has 12 bytes for each pixel. Small triangles with every kind of normal, sky
+// light, material and light of their own must come out of it again.
+void GBufferKeepsTheSurface()
+{
+    ColorDevice device;
+    device.set_environment(DaylightScene());
+    constexpr std::array<float, 4> Lights = {0.f, 1.f, 16.f, -1.f};
+    constexpr int Columns = 16, Rows = 9, Cell = 20;
+    std::vector<SampledOpaqueMaterialHandle> materials;
+    const TextureHandle color = device.create_solid({.5f, .5f, .5f});
+    for (int index = 0; index != 32; ++index)
+    {
+        R4SurfaceLighting lighting;
+        lighting.thm_material = static_cast<float>(index) * .13f;
+        lighting.emissive_light = Lights[index % 4];
+        materials.push_back(device.core.create_sampled_opaque_material(
+            color, {}, R4MaterialRecipe::Opaque, {}, lighting));
+    }
+    for (int frame = 0; frame != 500 && !device.core.sampled_image_ready(color); ++frame)
+        device.render_image();
+
+    std::mt19937 random(5);
+    std::array<double, 2> largest = {};
+    for (int frame = 0; frame != 20; ++frame)
+    {
+        device.draws.clear();
+        device.triangles.clear();
+        std::array<std::uint32_t, Columns * Rows> vertices;
+        for (int cell = 0; cell != Columns * Rows; ++cell)
+        {
+            // Along an axis, where the coordinates are at their ends, or anywhere.
+            vertices[cell] = frame == 0 && cell < 6 ?
+                (cell % 2 == 0 ? 0x808080u : 0x7f7f7fu) ^ 0x7fu << cell / 2 * 8 : random();
+            const float x = (cell % Columns + .5f) / Columns * 2.f - 1.f;
+            const float y = (cell / Columns + .5f) / Rows * 2.f - 1.f;
+            device.add_draw(materials[cell % 32], .5f, vertices[cell],
+                R5GameplayShaderFamily::RigidOpaque, 0U,
+                {{{x - .05f, y - .09f}, {x + .05f, y - .09f}, {x, y + .09f}}});
+        }
+        const std::vector<CapturedImage> images = CaptureFrame(device);
+        for (int cell = 0; cell != Columns * Rows; ++cell)
+        {
+            const std::size_t pixel = (cell / Columns * Cell + Cell / 2) * Image::Width +
+                cell % Columns * Cell + Cell / 2;
+            const StoredSurface stored = ReadSurface(ImageOf(images, "gameplay_rigid.normal"),
+                ImageOf(images, "gameplay_rigid.material"), pixel);
+            std::array<double, 3> normal;
+            for (int axis = 0; axis != 3; ++axis)
+                normal[axis] = (vertices[cell] >> axis * 8 & 255) / 127.5 - 1.;
+            const double length = std::hypot(normal[0], normal[1], normal[2]);
+            for (const int part : {0, 1})
+            {
+                const auto& other = part == 0 ? stored.normal : stored.receiver;
+                const double sine = std::hypot(normal[1] * other[2] - normal[2] * other[1],
+                    normal[2] * other[0] - normal[0] * other[2],
+                    normal[0] * other[1] - normal[1] * other[0]) / length;
+                const double cosine = (normal[0] * other[0] + normal[1] * other[1] +
+                    normal[2] * other[2]) / length;
+                largest[part] = std::max(largest[part],
+                    std::atan2(sine, cosine) * 180. / std::numbers::pi);
+            }
+            const int material = static_cast<int>(std::lround(
+                r4_material_coordinate(static_cast<float>(cell % 32) * .13f) * 31.f / 1.333333333f));
+            Require(stored.hemi == static_cast<int>(vertices[cell] >> 24) &&
+                    stored.light == cell % 4 && stored.material == material,
+                "triangle " + std::to_string(cell) + " of frame " + std::to_string(frame) +
+                    " lost its sky light, own light or material");
+        }
+    }
+    Log.write("largest errors: normal " + std::to_string(largest[0]) + ", without bumps " +
+        std::to_string(largest[1]) + " degrees");
+    // A driver may cut off what does not fit into 16-bit floats.
+    Require(largest[0] < .15 && largest[1] < 1., "the normals are not precise enough");
 }
 
 // The frame draws only the parts of the sun's shadow maps that a pixel reads. The CPU looks
@@ -9851,6 +9942,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("BumpAndDetailTexturesMatchR4", BumpAndDetailTexturesMatchR4);
     Run("SteepParallaxMatchesR4", SteepParallaxMatchesR4);
     Run("TerrainBumpMatchesR4AtEveryDistance", TerrainBumpMatchesR4AtEveryDistance);
+    Run("GBufferKeepsTheSurface", GBufferKeepsTheSurface);
     Run("HalfFloatsKeepTheImage", HalfFloatsKeepTheImage);
     Run("SunShaftsMatchR4", SunShaftsMatchR4);
     Run("DepthOfFieldMatchesR4", DepthOfFieldMatchesR4);

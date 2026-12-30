@@ -12,7 +12,7 @@ XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_sunShadowData StructuredBuffer<R5SunShadowData> sunShadowData;
 XRAY_R5_BINDING_sunViews StructuredBuffer<R5SunViewState> sunViews;
 XRAY_R5_BINDING_gbufferAlbedo Texture2D<float4> gbufferAlbedo;
-XRAY_R5_BINDING_gbufferNormalGloss Texture2D<float4> gbufferNormalGloss;
+XRAY_R5_BINDING_gbufferNormal Texture2D<float2> gbufferNormal;
 XRAY_R5_BINDING_gbufferMaterial Texture2D<float4> gbufferMaterial;
 XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
 XRAY_R5_BINDING_sunShadow0 Texture2D<float> sunShadow0;
@@ -344,7 +344,7 @@ float4 r5_local_light(uint lightIndex, float3 worldPosition, float3 normal,
             // The top bit of "view" is 0. With it, the compiler cannot unpack the normal
             // before the loop and keep it all the time. The same trick is used below.
             strength *= r5_local_shadow(view, axis, worldPosition,
-                r5_decode_normal_octahedron(r5_unpack_halves(receiver ^ (view >> 31))),
+                r5_receiver_normal(receiver ^ (view >> 31)),
                 lightDirection);
             [branch]
             if (strength <= 0.0)
@@ -382,9 +382,7 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
     float depth = sceneDepth.Load(int3(pixel, 0));
     float2 uv = input.position.xy * frame.resolutionAndInvResolution.zw;
     float2 ndc = uv * 2.0 - 1.0;
-    // Both projections of the hands have the same depths; see r5_scene_view_depth.
-    uint domain = depth < XRAY_R5_HUD_DEPTH_SCALE ?
-        XRAY_R5_DRAW_DOMAIN_HUD : XRAY_R5_DRAW_DOMAIN_WORLD;
+    uint domain = r5_depth_domain(depth);
     float3 worldPosition = r5_lit_position(frame, domain, ndc, depth);
     bool isHud = domain != XRAY_R5_DRAW_DOMAIN_WORLD;
     // Pixels of the sky leave now, and neighbors need them for this.
@@ -397,8 +395,7 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
         sky.sceneColor = float4(0.0, 0.0, 0.0, 1.0);
         return sky;
     }
-    float4 normalGloss = gbufferNormalGloss.Load(int3(pixel, 0));
-    float3 normal = r5_decode_normal_octahedron(normalGloss.xy);
+    float3 normal = r5_decode_normal_octahedron(gbufferNormal.Load(int3(pixel, 0)));
     float darkening = 1.0;
     float addedGloss = 0.0;
     [branch]
@@ -410,12 +407,14 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
     }
     float4 material = gbufferMaterial.Load(int3(pixel, 0));
     // The lamps need most registers, so what the end needs goes through them packed.
-    uint surface = r5_pack_halves(float2(material.x, darkening));
-    uint receiver = r5_pack_halves(material.zw);
-    float3 stored = gbufferAlbedo.Load(int3(pixel, 0)).rgb * 255.0 + 0.5;
-    uint packedAlbedo = uint(stored.r) | uint(stored.g) << 8 | uint(stored.b) << 16;
+    float materialCoordinate = r5_material_coordinate(material);
+    uint surface = r5_pack_halves(float2(materialCoordinate, darkening));
+    uint receiver = r5_receiver_bits(material);
+    float4 stored = gbufferAlbedo.Load(int3(pixel, 0));
+    uint3 albedoBytes = uint3(stored.rgb * 255.0 + 0.5);
+    uint packedAlbedo = albedoBytes.r | albedoBytes.g << 8 | albedoBytes.b << 16;
     uint glossAndHemi = r5_pack_halves(
-        float2(saturate(normalGloss.z + addedGloss), normalGloss.w));
+        float2(saturate(stored.a + addedGloss), material.b));
 
     // R4's accumulator: rgb light and a specular strength.
     float4 light = 0.0;
@@ -424,14 +423,15 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
     if (dot(frame.sunColor.rgb, 1.0) > 0.00001 && dot(toSun, normal) > 0.0)
     {
         light = frame.sunColor * r5_direct_light(normal, toSun,
-            normalize(frame.cameraPosition.xyz - worldPosition), material.x) *
-            r5_sun_shadow(worldPosition, r5_decode_normal_octahedron(material.zw));
+            normalize(frame.cameraPosition.xyz - worldPosition), materialCoordinate) *
+            r5_sun_shadow(worldPosition, r5_receiver_normal(receiver));
     }
     // R4 draws selflight models over the accumulator after the sun and before
     // the local lights. Only accum_emissive.ps (16) fills the specular channel.
-    if (material.y > 0.0)
-        light = float4(material.yyy, material.y > 1.0 ? material.y : 0.0);
-    else if (material.y < 0.0)
+    float emissive = r5_emissive_light(material);
+    if (emissive > 0.0)
+        light = float4(emissive.xxx, emissive > 1.0 ? emissive : 0.0);
+    else if (emissive < 0.0)
         light = float4(frame.environmentAmbient.www, 0.0);
 
     uint lightCount = r5_light_count(frame);

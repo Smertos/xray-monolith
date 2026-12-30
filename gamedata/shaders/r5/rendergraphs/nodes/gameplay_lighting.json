@@ -11,7 +11,7 @@
     "sunShadowData": {"source": "builtin.frame.sunShadowData", "type": "storage_buffer<R5SunShadowData>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
     "sunViews": {"source": "gameplay_sun_views_begin.sunViews", "type": "storage_buffer<R5SunViewState>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
     "gbufferAlbedo": {"source": "gameplay_rigid.albedo", "type": "image2d<gbuffer_albedo>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
-    "gbufferNormalGloss": {"source": "gameplay_rigid.normalGloss", "type": "image2d<gbuffer_normal_gloss>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "gbufferNormal": {"source": "gameplay_rigid.normal", "type": "image2d<gbuffer_normal>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "gbufferMaterial": {"source": "gameplay_rigid.material", "type": "image2d<gbuffer_material>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "sceneDepth": {"source": "gameplay_rigid.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "sunShadow0": {"source": "gameplay_sun_shadow_opaque0.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},

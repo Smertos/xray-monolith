@@ -14,7 +14,7 @@ bool r5_capture_wants_image(std::string_view source) noexcept
 {
     // The copies, blurs and overlays between these only cost memory and time.
     static constexpr std::array<std::string_view, 11> wanted = {
-        "gameplay_rigid.albedo", "gameplay_rigid.normalGloss", "gameplay_rigid.material",
+        "gameplay_rigid.albedo", "gameplay_rigid.normal", "gameplay_rigid.material",
         "gameplay_rigid.depth", "gameplay_sun_shadow_opaque0.depth",
         "gameplay_sun_shadow_opaque1.depth", "gameplay_sun_shadow_opaque2.depth",
         "gameplay_local_shadow_clear.depth",
@@ -116,6 +116,24 @@ void convert_bytes(const CapturedImage& image, bool bgra, CapturePicture& pictur
     picture.meaning = "stored values";
 }
 
+// The two coordinates of the normals.
+void convert_normals(const CapturedImage& image, CapturePicture& picture)
+{
+    std::array<Range, 2> ranges;
+    std::vector<std::uint16_t> halves(image.bytes.size() / sizeof(std::uint16_t));
+    std::memcpy(halves.data(), image.bytes.data(), image.bytes.size());
+    for (std::size_t index = 0; index != halves.size(); ++index)
+    {
+        const float value = half_to_float(halves[index]);
+        ranges[index % 2].add(value);
+        picture.pixels[index / 2 * 4 + index % 2] = to_byte(value * .5f + .5f);
+        picture.pixels[index / 2 * 4 + 2] = 0;
+    }
+    for (const Range& range : ranges)
+        range.store(picture);
+    picture.meaning = "stored values, -1 is black and 1 is white";
+}
+
 void convert_half_floats(const CapturedImage& image, CapturePicture& picture)
 {
     const std::size_t count = picture.pixels.size() / 4;
@@ -166,6 +184,11 @@ CapturePicture convert_capture_image(const CapturedImage& image, const CaptureCa
     if (image.format == VK_FORMAT_D32_SFLOAT)
     {
         convert_depth(image, camera, picture);
+        return picture;
+    }
+    if (image.format == VK_FORMAT_R16G16_SFLOAT)
+    {
+        convert_normals(image, picture);
         return picture;
     }
     picture.alpha.resize(count);

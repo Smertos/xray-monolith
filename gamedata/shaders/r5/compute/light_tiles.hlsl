@@ -1,12 +1,10 @@
 #include "common/abi_types.hlsl"
 #include "common/fog.hlsl"
-#include "common/surface.hlsl"
 #include "lighting/light_tiles.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_lights StructuredBuffer<R5LightRecord> lights;
 XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
-XRAY_R5_BINDING_gbufferAlbedo Texture2D<float4> gbufferAlbedo;
 XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
 XRAY_R5_BINDING_lightTiles RWStructuredBuffer<R5LightTile> lightTiles;
 
@@ -72,9 +70,9 @@ void cs_light_tiles(uint3 dispatchThread : SV_DispatchThreadID)
             float depth = sceneDepth.Load(int3(x, y, 0));
             if (r5_is_sky(depth))
                 continue;
-            uint domain = r5_decode_draw_domain(gbufferAlbedo.Load(int3(x, y, 0)).a);
             float2 uv = (float2(x, y) + 0.5) * frame.resolutionAndInvResolution.zw;
-            float3 position = r5_lit_position(frame, domain, uv * 2.0 - 1.0, depth);
+            float3 position = r5_lit_position(
+                frame, r5_depth_domain(depth), uv * 2.0 - 1.0, depth);
             shells |= 1u << r5_light_shell(
                 distance(position, frame.cameraPosition.xyz));
         }

@@ -23,7 +23,7 @@
     "materialTextures": {"source": "builtin.scene.materialTextures", "type": "sampled_image_array", "binding": {"class": "sampled_image_array", "visibility": ["fragment"]}},
     "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}},
     "albedo": {"source": "gameplay_rigid.albedo", "type": "image2d<gbuffer_albedo>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "load", "store": "store"}},
-    "normalGloss": {"source": "gameplay_rigid.normalGloss", "type": "image2d<gbuffer_normal_gloss>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 1, "load": "load", "store": "store"}},
+    "normal": {"source": "gameplay_rigid.normal", "type": "image2d<gbuffer_normal>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 1, "load": "load", "store": "store"}},
     "material": {"source": "gameplay_rigid.material", "type": "image2d<gbuffer_material>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 2, "load": "load", "store": "store"}},
     "depth": {"source": "gameplay_rigid.depth", "type": "image2d<depth>", "access": "read_write", "binding": {"class": "depth_attachment", "visibility": [], "load": "load", "store": "store"}}
   },

@@ -205,7 +205,7 @@ bool build_r5_render_graph_resource_plan(
             if (output.type == "image2d<scene_color>" ||
                 output.type == "image2d<display_color>" ||
                 output.type == "image2d<gbuffer_albedo>" ||
-                output.type == "image2d<gbuffer_normal_gloss>" ||
+                output.type == "image2d<gbuffer_normal>" ||
                 output.type == "image2d<gbuffer_material>" ||
                 output.type == "image2d<depth>")
             {
@@ -225,12 +225,13 @@ bool build_r5_render_graph_resource_plan(
                     return false;
                 }
                 // display_color clamps every blend, as R4's rt_Generic_0 does.
-                image.format = output.type == "image2d<gbuffer_albedo>" ||
-                    output.type == "image2d<display_color>" ?
-                    R5RenderGraphImageFormat::Rgba8Unorm :
+                image.format = output.type == "image2d<scene_color>" ?
+                    R5RenderGraphImageFormat::Rgba16Float :
+                    output.type == "image2d<gbuffer_normal>" ?
+                    R5RenderGraphImageFormat::Rg16Float :
                     output.type == "image2d<depth>" ?
                     R5RenderGraphImageFormat::D32Float :
-                    R5RenderGraphImageFormat::Rgba16Float;
+                    R5RenderGraphImageFormat::Rgba8Unorm;
                 image.lifetime = persistent ?
                     R5RenderGraphImageLifetime::Persistent :
                     R5RenderGraphImageLifetime::Transient;

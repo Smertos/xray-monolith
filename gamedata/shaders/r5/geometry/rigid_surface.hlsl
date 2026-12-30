@@ -394,7 +394,7 @@ R5LocalShadowVertexOutput vs_local_shadow(uint vertexIndex : SV_VertexID,
 struct R5GBufferOutput
 {
     XRAY_R5_COLOR_OUTPUT_albedo float4 albedo : SV_Target0;
-    XRAY_R5_COLOR_OUTPUT_normalGloss float4 normalGloss : SV_Target1;
+    XRAY_R5_COLOR_OUTPUT_normal float2 normal : SV_Target1;
     XRAY_R5_COLOR_OUTPUT_material float4 material : SV_Target2;
 };
 
@@ -603,20 +603,17 @@ R5GBufferOutput r5_surface(R5RigidVertexOutput input, bool nearLeaf)
     surface.albedo = albedo;
     surface.worldNormal = worldNormal;
     surface.receiverNormal = receiverNormal;
-    // R4 keeps the gloss in 8 bits. Details can double it.
+    // Details can double it.
     surface.gloss = saturate(gloss);
     surface.hemi = hemi;
     surface.materialCoordinate = material.materialCoordinate;
     surface.emissiveLight = material.emissiveLight;
 
+    R5PackedSurface packed = r5_pack_surface(surface);
     R5GBufferOutput output;
-    output.albedo = float4(surface.albedo,
-        r5_encode_draw_domain(input.drawFlags & XRAY_R5_DRAW_DOMAIN_MASK));
-    output.normalGloss = float4(r5_encode_normal_octahedron(surface.worldNormal),
-        surface.gloss, surface.hemi);
-    output.material = float4(
-        surface.materialCoordinate, surface.emissiveLight,
-        r5_encode_normal_octahedron(surface.receiverNormal));
+    output.albedo = packed.albedo;
+    output.normal = packed.normal;
+    output.material = packed.material;
     return output;
 }
 
