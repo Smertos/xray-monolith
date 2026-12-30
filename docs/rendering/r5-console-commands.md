@@ -52,11 +52,15 @@ and then it looks where the player will look. `all_loading_frames 1` draws all 6
 
 ## Times of the render passes
 
-`r5_pass_times` exists only in R5, and `user.ltx` keeps it. With 1, the default, the GPU
-writes down when each pass of the frame begins and ends, for `rs_stats`, Tracy, and
-[captures](../frame-capture.md). Intel's Vulkan driver makes the GPU run empty for the time
-of a compute pass, so two of them never run at once. With 0, the GPU notes only the begin
-and the end of the frame. The time of the frame is still known, but not that of a pass.
+`r5_pass_times` exists only in R5, and `user.ltx` keeps it. It says when the game
+measures how long each pass of the frame takes on the processor and the GPU. Intel's Vulkan driver makes the GPU run empty
+for the time of a compute pass, so two of them never run at once then.
+
+| `r5_pass_times` | Times of the passes |
+|---|---|
+| 0 | Never. The time of the whole frame is still known |
+| 1, the default | While `rs_stats`, Tracy, the benchmark or a [capture](../frame-capture.md) needs them |
+| 2 | Always |
 
 ## When the game reads the mouse
 

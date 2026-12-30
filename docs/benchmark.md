@@ -149,13 +149,14 @@ baseline, so all of them start equal. In the first 20 frames, a thirtieth of a s
 passes for the renderer, so that the rain and the exposure settle. The next 12 frames are
 measured. They do not wait for the display.
 
-Each node has two time stamps. On an Intel GPU, the driver lets the GPU run empty for each
-stamp after a compute pass. So a compute pass never overlaps with its neighbors, and its
-time contains one such wait. That is about the same for each variant, so a difference inside
-one compute shader is right. The times mislead if a variant has another number of compute
-passes, or if it gains because passes overlap. For that, add `--set 'r5_pass_times 0'`: then
-the GPU notes only the time of the whole frame. As a variant of its own, `r5_pass_times 0`
-tells how much the stamps cost, but only to about 2 ms.
+Each node has two time stamps, also with `r5_pass_times 1`. On an Intel GPU, the driver
+lets the GPU run empty for each stamp after a compute pass. So a compute pass never
+overlaps with its neighbors, and its time contains one such wait. That is about the same
+for each variant, so a difference inside one compute shader is right. The times mislead if
+a variant has another number of compute passes, or if it gains because passes overlap. For
+that, add `--set 'r5_pass_times 0'`: then the GPU notes only the time of the whole frame.
+As a variant of its own, `r5_pass_times 0` tells how much the stamps cost, but only to
+about 2 ms.
 
 Some costs of a moving game are missing: new shadow maps of moving things, new textures,
 and all of the CPU. Compare variants with it, and use [Tracy](profiling.md) for the rest.

@@ -185,6 +185,26 @@ struct SurfaceFault
     }
 };
 
+struct TimestampCount
+{
+    static inline std::atomic<unsigned> written = 0;
+    static inline PFN_vkCmdWriteTimestamp2 write_timestamp = nullptr;
+
+    static VKAPI_ATTR void VKAPI_CALL write(VkCommandBuffer command, VkPipelineStageFlags2 stage,
+        VkQueryPool pool, std::uint32_t query)
+    {
+        ++written;
+        write_timestamp(command, stage, pool, query);
+    }
+    static PFN_vkVoidFunction replace(const char* name, PFN_vkVoidFunction function)
+    {
+        if (std::string_view(name) != "vkCmdWriteTimestamp2")
+            return function;
+        write_timestamp = reinterpret_cast<PFN_vkCmdWriteTimestamp2>(function);
+        return reinterpret_cast<PFN_vkVoidFunction>(write);
+    }
+};
+
 // Transient graph resources share memory with each other and with the previous
 // frame. This fills each one with garbage where its lifetime starts, so that a
 // pass that reads what nobody wrote changes the picture. This does not prove the
@@ -416,7 +436,7 @@ struct ImageViewFault
         const PFN_vkVoidFunction function = get_device_proc_addr(device, name);
         if (std::strcmp(name, "vkCreateImageView") != 0)
             return function ? SurfaceFault::replace(
-                name, TransientGarbage::replace(name, function)) : nullptr;
+                name, TimestampCount::replace(name, TransientGarbage::replace(name, function))) : nullptr;
         create_image_view = reinterpret_cast<PFN_vkCreateImageView>(function);
         return reinterpret_cast<PFN_vkVoidFunction>(create);
     }
@@ -1291,11 +1311,24 @@ void CaptureHasTheImagesOfTheFrame()
     const auto skinning = std::ranges::find(nodes, std::string_view("gameplay_skinning"), &FrameStatisticsNode::name);
     Require(skinning != nodes.end() && skinning->active && skinning->gpu.available,
         "the node that moves animated vertices has no GPU time");
-    device.core.measure_passes(false);
-    for (int frame = 0; frame != 4; ++frame)
+    const auto stamps_of_a_frame = [&] {
+        const unsigned before = TimestampCount::written;
         device.render(draws);
-    Require(std::ranges::none_of(nodes, [](const FrameStatisticsNode& node) { return node.gpu.available; }),
-        "a pass has a GPU time without r5_pass_times");
+        return TimestampCount::written - before;
+    };
+    const unsigned with_passes = stamps_of_a_frame();
+    device.core.measure_passes(false);
+    const unsigned without_passes = stamps_of_a_frame();
+    Require(with_passes == 2 * std::ranges::count(nodes, true, &FrameStatisticsNode::active) &&
+            without_passes == 2,
+        "wrong time stamps: " + std::to_string(with_passes) + " with and " +
+            std::to_string(without_passes) + " without r5_pass_times");
+    for (int frame = 0; frame != 3; ++frame)
+        device.render(draws);
+    Require(device.core.frame_statistics().gpu.available,
+        "the frame has no GPU time without r5_pass_times");
+    Require(std::ranges::none_of(nodes, [](const FrameStatisticsNode& node) { return node.active; }),
+        "a pass is measured without r5_pass_times");
     device.window = ResizedWindow;
     RequireStatus(device.core.begin_frame(device.window), Status::SwapchainRecreated, "no new swapchain");
     device.publish_graph();

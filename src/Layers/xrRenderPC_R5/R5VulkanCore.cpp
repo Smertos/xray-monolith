@@ -7259,7 +7259,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
 
     for (const R5RenderGraphFrameStep& step : execution.steps)
     {
-        const auto node_cpu_begin = std::chrono::steady_clock::now();
+        const auto node_cpu_begin = measure_passes_ ?
+            std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         std::string_view node_name;
         std::uint32_t query_index = std::numeric_limits<std::uint32_t>::max();
         if (step.kind == R5RenderGraphFrameStepKind::Compute)
@@ -7287,12 +7288,15 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                     VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT,
                     profile.query_pool, profile.query_count++);
             }
-            const auto node_cpu_end = std::chrono::steady_clock::now();
-            const double cpu_ms = std::chrono::duration<double, std::milli>(
-                node_cpu_end - node_cpu_begin).count();
-            profiler::add_zone(node_name, node_cpu_begin, node_cpu_end);
-            profile.nodes.push_back(
-                {std::string(node_name), cpu_ms, query_index});
+            if (measure_passes_)
+            {
+                const auto node_cpu_end = std::chrono::steady_clock::now();
+                const double cpu_ms = std::chrono::duration<double, std::milli>(
+                    node_cpu_end - node_cpu_begin).count();
+                profiler::add_zone(node_name, node_cpu_begin, node_cpu_end);
+                profile.nodes.push_back(
+                    {std::string(node_name), cpu_ms, query_index});
+            }
             if (!capture_steps.empty())
                 capture_images(static_cast<std::size_t>(&step - execution.steps.data()));
         };
