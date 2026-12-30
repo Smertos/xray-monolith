@@ -173,7 +173,7 @@ float4 r5_shade_particle(R5FrameData frame, R5TransparentVertexOutput input,
         materialSamplers[XRAY_R5_SAMPLER_CLAMP], input.uv) * input.color;
     if (frame.rendererSettings0.y != 0u)
     {
-        source *= r5_soft_fade(frame, input.position.xy,
+        source *= r5_soft_fade(frame,
             depthTexture.Load(int3(input.position.xy, 0)), input.clipDepth);
     }
     clip(source.a - (0.01 / 255.0));

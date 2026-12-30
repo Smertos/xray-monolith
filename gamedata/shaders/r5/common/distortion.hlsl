@@ -11,7 +11,7 @@ float r5_distortion_depth(
     R5FrameData frame, Texture2D<float> depthTexture, float2 pixel)
 {
     float depth = depthTexture.Load(int3(pixel, 0));
-    return depth >= 1.0 ? 0.0 : r5_scene_view_depth(frame, pixel, depth);
+    return depth >= 1.0 ? 0.0 : r5_view_depth(r5_depth_rows(frame), depth);
 }
 
 // The other pixels of the mask keep the content of an earlier frame.

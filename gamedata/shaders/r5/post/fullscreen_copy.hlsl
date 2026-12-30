@@ -94,28 +94,9 @@ float3 r5_film_curve(R5FrameData frame, float3 color)
         (color * (a * color + b) + d * f) - e / f;
 }
 
-// R4 combine_2_naa.ps with img_corrections.h and tonemapping.h.
-float3 r5_corrected_scene(int2 pixel)
+// img_corrections.h and tonemapping.h of R4.
+float3 r5_corrected_image(R5FrameData frame, float3 image, float2 uv)
 {
-    R5FrameData frame = frameData[0];
-    float3 image = r5_antialiased_scene(pixel);
-    float2 uv = (float2(pixel) + 0.5) * frame.resolutionAndInvResolution.zw;
-    float2 position = float2(pixel) + 0.5;
-    float3 distortion = float3(R5_NEUTRAL_DISTORTION, 0.0);
-    [branch]
-    if (r5_in_distortion_area(frame, position))
-        distortion = distortionMask.Load(int3(pixel, 0)).rgb;
-    float4 glow = 0.0;
-    [branch]
-    if (frame.rendererSettings1.y == 2u ||
-        (frame.rendererSettings1.y == 1u && distortion.b > 0.0))
-    {
-        [branch]
-        if (r5_moves(distortion.xy))
-            position = r5_distorted_position(frame, distortion.xy, depthTexture, position);
-        glow = r5_bloom(position * frame.resolutionAndInvResolution.zw);
-        image = 1.0 - (1.0 - image) * (1.0 - glow.rgb * glow.a);
-    }
     if (frame.imageCorrections.w == 1.0)
     {
         image = r5_film_curve(frame, image * frame.filmCurve1.w) /
@@ -145,9 +126,47 @@ float3 r5_corrected_scene(int2 pixel)
         image *= lerp(1.0 - frame.vignette.y, 1.0 - frame.vignette.x,
             saturate(reach));
     }
+    return image;
+}
+
+// R4 combine_2_naa.ps.
+float3 r5_corrected_scene(int2 pixel)
+{
+    R5FrameData frame = frameData[0];
+    float3 image = r5_antialiased_scene(pixel);
+    float2 position = float2(pixel) + 0.5;
+    float2 uv = position * frame.resolutionAndInvResolution.zw;
+    float4 glow = 0.0;
+    float glowShare = 0.0;
+    // Branches on the settings keep a pixel from paying for what does not change it.
+    [branch]
+    if (frame.rendererSettings1.y != 0u || frame.rendererSettings1.z != 0u)
+    {
+        float3 distortion = float3(R5_NEUTRAL_DISTORTION, 0.0);
+        [branch]
+        if (r5_in_distortion_area(frame, position))
+            distortion = distortionMask.Load(int3(pixel, 0)).rgb;
+        glowShare = distortion.b;
+        [branch]
+        if (frame.rendererSettings1.y == 2u ||
+            (frame.rendererSettings1.y == 1u && distortion.b > 0.0))
+        {
+            [branch]
+            if (r5_moves(distortion.xy))
+                position = r5_distorted_position(frame, distortion.xy, depthTexture, position);
+            glow = r5_bloom(position * frame.resolutionAndInvResolution.zw);
+            image = 1.0 - (1.0 - image) * (1.0 - glow.rgb * glow.a);
+        }
+    }
+    [branch]
+    if (any(frame.imageCorrections != float4(1.0, 1.0, 1.0, 0.0)) ||
+        any(frame.colorGrading.rgb > 0.0) || any(frame.vignette.xy != 0.0))
+        image = r5_corrected_image(frame, image, uv);
     // The blue channel of the distortion mask shows only the bloom, which is
     // almost black at stock settings. Teleports are darker for that reason.
-    image = lerp(image, glow.rgb * 9.0, distortion.b);
+    [branch]
+    if (frame.rendererSettings1.z != 0u)
+        image = lerp(image, glow.rgb * 9.0, glowShare);
     // R4 keeps the result in 8 bits.
     return saturate(image);
 }
@@ -183,6 +202,11 @@ float3 r5_screen_effects(int2 pixel)
         image += share * r5_corrected_scene(place);
     }
 
+    // Without an effect the rest changes nothing.
+    [branch]
+    if (all(frame.effectColor == 1.0) && all(frame.effectAdd == 0.0) &&
+        frame.effectGray.a == 1.0)
+        return image;
     if (frame.effectAdd.a > 0.0)
     {
         float2 brightness = float2(dot(image, 0.3333), 0.5);

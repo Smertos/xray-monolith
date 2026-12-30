@@ -246,8 +246,8 @@ float3 r5_unproject(float4x4 inverseViewProjection, float2 ndc, float depth)
 }
 
 // The projection that drew a pixel of the opaque scene. Only the hands are this near.
-// Their two projections share the near and far planes of the world, so the view depth does
-// not depend on which of them it was.
+// Their two projections share the near and far planes, so the view depth does not depend
+// on which of them it was. The world has another near plane.
 uint r5_depth_domain(float depth)
 {
     return depth < XRAY_R5_HUD_DEPTH_SCALE ? XRAY_R5_DRAW_DOMAIN_HUD : XRAY_R5_DRAW_DOMAIN_WORLD;

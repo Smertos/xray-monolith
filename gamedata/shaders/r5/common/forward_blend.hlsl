@@ -2,6 +2,7 @@
 #define XRAY_R5_FORWARD_BLEND_HLSL
 
 #include "common/abi_types.hlsl"
+#include "common/view_ray.hlsl"
 
 // Shared rules of the blended draws that follow the opaque scene.
 
@@ -121,24 +122,15 @@ float r5_contrast_square(float value)
     return aboveHalf ? 1.0 - result : result;
 }
 
-// The view depth of the opaque scene at a pixel.
-float r5_scene_view_depth(R5FrameData frame, float2 pixel, float sceneDepth)
-{
-    float2 ndc = pixel * frame.resolutionAndInvResolution.zw * 2.0 - 1.0;
-    return dot(frame.viewProjection[3], float4(
-        r5_world_position(frame, r5_depth_domain(sceneDepth), ndc, sceneDepth), 1.0));
-}
-
 // R4 soft particles: 0 where the draw touches the opaque scene behind it, 1
 // from about 0.87 m in front. clipDepth is clip-space z before the HUD depth
 // range, which R4 compares with the view depth of the scene.
-float r5_soft_fade(R5FrameData frame, float2 pixel, float sceneDepth,
-    float clipDepth)
+float r5_soft_fade(R5FrameData frame, float sceneDepth, float clipDepth)
 {
     // The sky has no surface to touch.
     if (sceneDepth >= 1.0)
         return 1.0;
-    float viewDepth = r5_scene_view_depth(frame, pixel, sceneDepth);
+    float viewDepth = r5_view_depth(r5_depth_rows(frame), sceneDepth);
     const float depthEpsilon = 0.1;
     float separation = viewDepth - clipDepth - depthEpsilon;
     // A HUD draw can pass the depth test behind the scene, and stays visible.
