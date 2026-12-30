@@ -117,31 +117,49 @@ std::uint8_t r5_largest_alpha(TextureFormat format, std::span<const std::byte> d
     }
 }
 
-void r5_drop_mips(R5PreparedSampledImage& image, std::uint32_t count)
+R5PreparedSampledImage r5_prepare_image(
+    const TextureImageDescription& source, std::uint32_t skipped_mips)
 {
-    count = std::min(count, image.mip_levels > 0 ? image.mip_levels - 1 : 0);
-    if (count == 0)
-        return;
-    std::vector<std::byte> data;
-    std::vector<TextureSubresource> subresources;
-    for (TextureSubresource mip : image.subresources)
+    const std::uint32_t skipped =
+        std::min(skipped_mips, source.mip_levels > 0 ? source.mip_levels - 1 : 0);
+    const std::span mips(source.subresources, source.subresource_count);
+    R5PreparedSampledImage image;
+    image.format = source.format;
+    image.width = source.width;
+    image.height = source.height;
+    image.mip_levels = source.mip_levels - skipped;
+    image.array_layers = source.array_layers;
+    image.cube = source.cube;
+    std::size_t size = 0;
+    for (const TextureSubresource& mip : mips)
+        size += mip.mip_level < skipped ? 0 : mip.data_size;
+    image.data.reserve(size);
+    for (TextureSubresource mip : mips)
     {
-        if (mip.mip_level < count)
+        if (mip.mip_level < skipped)
             continue;
-        const auto first = image.data.begin() + static_cast<std::ptrdiff_t>(mip.data_offset);
-        mip.mip_level -= count;
-        mip.data_offset = data.size();
-        data.insert(data.end(), first, first + static_cast<std::ptrdiff_t>(mip.data_size));
+        const std::byte* const first = source.data + mip.data_offset;
+        mip.mip_level -= skipped;
+        mip.data_offset = image.data.size();
+        image.data.insert(image.data.end(), first, first + mip.data_size);
         if (mip.mip_level == 0)
         {
             image.width = mip.width;
             image.height = mip.height;
         }
-        subresources.push_back(mip);
+        image.subresources.push_back(mip);
     }
-    image.data = std::move(data);
-    image.subresources = std::move(subresources);
-    image.mip_levels -= count;
+    return image;
+}
+
+void r5_drop_mips(R5PreparedSampledImage& image, std::uint32_t count)
+{
+    if (count == 0 || image.mip_levels <= 1)
+        return;
+    R5PreparedSampledImage smaller = r5_prepare_image(image.description(), count);
+    smaller.cutout = image.cutout;
+    smaller.largest_alpha = image.largest_alpha;
+    image = std::move(smaller);
 }
 
 R5SampledImageStreamingEntry* R5SampledImageStreamingLedger::mutable_entry(

@@ -816,27 +816,6 @@ std::string lower_texture_path(std::string path)
     return path;
 }
 
-bool read_world_texture_bytes(LPCSTR resolved_path, std::vector<std::byte>& bytes) noexcept
-{
-    IReader* reader = resolved_path && resolved_path[0] ? FS.r_open(resolved_path) : nullptr;
-    if (!reader)
-        return false;
-    try
-    {
-        bytes.resize(reader->length());
-        if (!bytes.empty())
-            std::memcpy(bytes.data(), reader->pointer(), bytes.size());
-        FS.r_close(reader);
-        return true;
-    }
-    catch (...)
-    {
-        FS.r_close(reader);
-        bytes.clear();
-        return false;
-    }
-}
-
 // What R4 reads from the .thm file beside a texture. See CTextureDescrMngr.
 struct R4TextureDescription
 {
@@ -1452,34 +1431,23 @@ struct R5RenderInterface::Impl
             DdsPreparationResult result;
             result.handle = job.handle;
             result.path = job.path;
-            std::vector<std::byte> bytes;
             PROF_PARTS(load_zone, "R5 load texture");
-            if (read_world_texture_bytes(job.path.c_str(), bytes))
+            if (IReader* file = job.path.empty() ? nullptr : FS.r_open(job.path.c_str()))
             {
                 result.read_success = true;
-                const auto parsed = xray::render::r5::parse_dds_file(bytes);
+                std::vector<std::byte> expanded;
+                const auto parsed = xray::render::r5::parse_dds_file(
+                    {static_cast<const std::byte*>(file->pointer()),
+                        static_cast<std::size_t>(file->length())}, expanded);
                 if (parsed && parsed.info.cube == job.cube &&
                     parsed.info.array_layers == job.layers)
                 {
-                    const auto description = parsed.image_description();
-                    result.image.format = description.format;
-                    result.image.width = description.width;
-                    result.image.height = description.height;
-                    result.image.mip_levels = description.mip_levels;
-                    result.image.array_layers = description.array_layers;
-                    result.image.cube = description.cube;
-                    result.image.cutout = job.cutout;
-                    result.image.data.assign(description.data,
-                        description.data + description.data_size);
-                    result.image.subresources.assign(description.subresources,
-                        description.subresources + description.subresource_count);
                     // R4 loads cubes whole.
-                    if (!job.cube)
-                    {
-                        xray::render::r5::r5_drop_mips(result.image,
-                            xray::render::r5::r4_texture_skipped_mips(
-                                lower_texture_path(job.path), job.texture_lod, *job.reduced_textures));
-                    }
+                    const std::uint32_t skipped = job.cube ? 0 :
+                        xray::render::r5::r4_texture_skipped_mips(
+                            lower_texture_path(job.path), job.texture_lod, *job.reduced_textures);
+                    result.image = xray::render::r5::r5_prepare_image(parsed.image_description(), skipped);
+                    result.image.cutout = job.cutout;
                     result.image.largest_alpha = xray::render::r5::r5_largest_alpha(
                         result.image.format, result.image.data);
                     result.success = true;
@@ -1495,6 +1463,7 @@ struct R5RenderInterface::Impl
                             (job.cube ? "a cube map" : std::to_string(job.layers) + " layers");
                     }
                 }
+                FS.r_close(file);
             }
             PROF_END(load_zone);
             {
