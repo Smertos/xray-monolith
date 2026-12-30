@@ -125,12 +125,8 @@ float r5_contrast_square(float value)
 float r5_scene_view_depth(R5FrameData frame, float2 pixel, float sceneDepth)
 {
     float2 ndc = pixel * frame.resolutionAndInvResolution.zw * 2.0 - 1.0;
-    // Both HUD projections share the near and far planes of the world, so the
-    // view depth does not depend on which of them drew the pixel.
-    uint domain = sceneDepth < XRAY_R5_HUD_DEPTH_SCALE ?
-        XRAY_R5_DRAW_DOMAIN_HUD : XRAY_R5_DRAW_DOMAIN_WORLD;
-    return dot(frame.viewProjection[3],
-        float4(r5_world_position(frame, domain, ndc, sceneDepth), 1.0));
+    return dot(frame.viewProjection[3], float4(
+        r5_world_position(frame, r5_depth_domain(sceneDepth), ndc, sceneDepth), 1.0));
 }
 
 // R4 soft particles: 0 where the draw touches the opaque scene behind it, 1

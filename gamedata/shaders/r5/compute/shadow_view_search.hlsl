@@ -11,8 +11,7 @@ XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_lights StructuredBuffer<R5LightRecord> lights;
 XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
 XRAY_R5_BINDING_shadowViews RWStructuredBuffer<R5ShadowViewState> shadowViews;
-XRAY_R5_BINDING_gbufferAlbedo Texture2D<float4> gbufferAlbedo;
-XRAY_R5_BINDING_gbufferNormalGloss Texture2D<float4> gbufferNormalGloss;
+XRAY_R5_BINDING_gbufferNormal Texture2D<float2> gbufferNormal;
 XRAY_R5_BINDING_gbufferMaterial Texture2D<float4> gbufferMaterial;
 XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
 #ifdef XRAY_R5_BINDING_materialSamplers
@@ -77,14 +76,9 @@ bool r5_lit_pixel(int3 pixel, out float3 position)
     float depth = sceneDepth.Load(pixel);
     if (r5_is_sky(depth))
         return false;
-    // Only the hands are this near.
-    uint domain = XRAY_R5_DRAW_DOMAIN_WORLD;
-    [branch]
-    if (depth <= XRAY_R5_HUD_DEPTH_SCALE)
-        domain = r5_decode_draw_domain(gbufferAlbedo.Load(pixel).a);
     float2 ndc = (float2(pixel.xy) + 0.5) *
         frameData[0].resolutionAndInvResolution.zw * 2.0 - 1.0;
-    position = r5_lit_position(frameData[0], domain, ndc, depth);
+    position = r5_lit_position(frameData[0], r5_depth_domain(depth), ndc, depth);
     return true;
 }
 
@@ -107,8 +101,8 @@ void r5_mark_views(uint lightIndex, uint waiting, int3 pixel, float3 position)
         views = r5_point_shadow_faces(toLight);
     views &= waiting;
     if (views == 0u || !r5_shadow_view_matters(
-            r5_decode_normal_octahedron(gbufferNormalGloss.Load(pixel).xy),
-            r5_decode_normal_octahedron(gbufferMaterial.Load(pixel).zw), toLight))
+            r5_decode_normal_octahedron(gbufferNormal.Load(pixel)),
+            r5_receiver_normal(r5_receiver_bits(gbufferMaterial.Load(pixel))), toLight))
         return;
     [loop]
     while (views != 0u)

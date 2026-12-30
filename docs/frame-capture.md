@@ -20,7 +20,10 @@ written, the game ends when they are complete.
 | File | Content |
 |---|---|
 | `final.png` | What the player saw, with the interface |
-| `gameplay_rigid_*.png` | G-buffer: albedo, normal and gloss, material, depth. `_alpha` is the fourth channel |
+| `gameplay_rigid_albedo.png` | G-buffer: color. `_alpha` is the gloss |
+| `gameplay_rigid_normal.png` | G-buffer: the octahedral coordinates of the normal in red and green |
+| `gameplay_rigid_material.png` | G-buffer: the normal without the bump map in red and green, and the sky light in blue. `_alpha`: material and own light, see `r5/common/surface.hlsl` |
+| `gameplay_rigid_depth.png` | G-buffer: depth |
 | `gameplay_sun_shadow*.png`, `gameplay_local_shadow_*.png` | Shadow maps of the sun and of lamps |
 | `gameplay_lighting_sceneColor.png` | The scene after the lights |
 | `gameplay_clouds_sceneColor.png` | The finished scene before the interface: with sky, clouds, water, rain, glass, particles and post effects |

@@ -23,7 +23,7 @@ void cs_sun_views_begin(uint3 dispatchThread : SV_DispatchThreadID)
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_sunShadowData StructuredBuffer<R5SunShadowData> sunShadowData;
 XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
-XRAY_R5_BINDING_gbufferNormalGloss Texture2D<float4> gbufferNormalGloss;
+XRAY_R5_BINDING_gbufferMaterial Texture2D<float4> gbufferMaterial;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 #include "compute/screen_cells.hlsl"
 
@@ -39,7 +39,7 @@ bool r5_cell_sees_sky(R5Cell cell)
     {
         for (uint x = cell.first.x; x < cell.last.x; x += 2u)
         {
-            float4 hemi = gbufferNormalGloss.GatherAlpha(
+            float4 hemi = gbufferMaterial.GatherBlue(
                 materialSamplers[XRAY_R5_SAMPLER_POINT_CLAMP], (float2(x, y) + 1.0) * texel);
             most = max(most, max(max(hemi.x, hemi.y), max(hemi.z, hemi.w)));
         }

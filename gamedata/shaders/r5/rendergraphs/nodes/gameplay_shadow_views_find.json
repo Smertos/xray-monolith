@@ -9,8 +9,7 @@
     "localShadows": {"source": "builtin.scene.localShadows", "type": "storage_buffer<R5LocalShadowRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
     "shadowViews": {"source": "gameplay_shadow_views.shadowViews", "type": "storage_buffer<R5ShadowViewState>", "access": "read_write", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
     "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["compute"]}},
-    "gbufferAlbedo": {"source": "gameplay_rigid.albedo", "type": "image2d<gbuffer_albedo>", "binding": {"class": "sampled_image", "visibility": ["compute"]}},
-    "gbufferNormalGloss": {"source": "gameplay_rigid.normalGloss", "type": "image2d<gbuffer_normal_gloss>", "binding": {"class": "sampled_image", "visibility": ["compute"]}},
+    "gbufferNormal": {"source": "gameplay_rigid.normal", "type": "image2d<gbuffer_normal>", "binding": {"class": "sampled_image", "visibility": ["compute"]}},
     "gbufferMaterial": {"source": "gameplay_rigid.material", "type": "image2d<gbuffer_material>", "binding": {"class": "sampled_image", "visibility": ["compute"]}},
     "sceneDepth": {"source": "gameplay_rigid.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["compute"]}}
   },
