@@ -18,6 +18,8 @@ XRAY_R5_BINDING_visibleDrawCount RWStructuredBuffer<uint> visibleDrawCount;
 XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
 #endif
 #ifdef XRAY_R5_BINDING_nearLeafIndirectDraws
+XRAY_R5_BINDING_nearSolidIndirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> nearSolidIndirectDraws;
+XRAY_R5_BINDING_nearSolidDrawCount RWStructuredBuffer<uint> nearSolidDrawCount;
 XRAY_R5_BINDING_nearLeafIndirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> nearLeafIndirectDraws;
 XRAY_R5_BINDING_nearLeafDrawCount RWStructuredBuffer<uint> nearLeafDrawCount;
 XRAY_R5_BINDING_farLeafDraws RWStructuredBuffer<R5DrawRecord> farLeafDraws;
@@ -121,6 +123,18 @@ bool r5_near_leaf(R5DrawRecord draw, R5MaterialRecord material, float4 sphere)
         draw.familyIndex != XRAY_R5_FAMILY_LOD && material.parallaxHeight == 0.0 &&
         sphere.w >= 0.0 &&
         distance(frameData[0].cameraPosition.xyz, sphere.xyz) - sphere.w < NearLeafDistance;
+}
+
+// Solid surfaces cost much for each pixel, and near ones hide most of the others. So
+// their depth comes first, for few triangles: far ones have many and hide little.
+static const float NearSolidDistance = 40.0;
+
+bool r5_near_solid(R5DrawRecord draw, float4 sphere)
+{
+    // The hands are always near, and their spheres do not measure from the same point.
+    float nearest = (draw.flags & XRAY_R5_DRAW_DOMAIN_MASK) != XRAY_R5_DRAW_DOMAIN_WORLD ? 0.0 :
+        distance(frameData[0].cameraPosition.xyz, sphere.xyz) - sphere.w;
+    return nearest < NearSolidDistance;
 }
 #endif
 
@@ -228,7 +242,7 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 #else
     uint streamIndex;
 #ifdef XRAY_R5_BINDING_nearLeafIndirectDraws
-    // The camera has three streams. cs_order_leaves makes the commands of the far leaves.
+    // The streams of the camera. cs_order_leaves makes the commands of the far leaves.
     R5IndexedIndirectDraw command = r5_indexed_command(draw, drawIndex);
     R5MaterialRecord material = materials[draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex];
@@ -236,6 +250,11 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     {
         InterlockedAdd(visibleDrawCount[0], 1u, streamIndex);
         indirectDraws[streamIndex] = command;
+        if (r5_near_solid(draw, sphere))
+        {
+            InterlockedAdd(nearSolidDrawCount[0], 1u, streamIndex);
+            nearSolidIndirectDraws[streamIndex] = command;
+        }
     }
     else if (r5_near_leaf(draw, material, sphere))
     {

@@ -9,7 +9,7 @@
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
     "smaaWeights": {"source": "gameplay_smaa_weights.weights", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "distortionMask": {"source": "gameplay_distortion_scene.mask", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
-    "depthTexture": {"source": "gameplay_rigid.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "depthTexture": {"source": "gameplay_near_solid_depth.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "bloom": {"source": "gameplay_bloom_y.filtered", "type": "storage_buffer<R5BloomTexel>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
     "noise": {"source": "builtin.environment.noise", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "colorMap0": {"source": "builtin.environment.colorMap0", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},

@@ -49,7 +49,7 @@ void DepthBecomesDistance(float near_plane)
     const auto depth = [&](float distance) {
         return projection[2][2] + projection[3][2] / distance;
     };
-    const CapturePicture picture = convert_capture_image(Image<float>("gameplay_rigid.depth",
+    const CapturePicture picture = convert_capture_image(Image<float>("gameplay_near_solid_depth.depth",
         VK_FORMAT_D32_SFLOAT, 4, 1, {depth(20.f), depth(100.f), 1.f, depth(near_plane)}), camera);
     Require(picture.white == 200.f && picture.alpha.empty(), "the depth picture has a wrong range");
     Require(std::abs(picture.pixels[0] - 25.5f) <= 1.f && std::abs(picture.pixels[4] - 127.5f) <= 1.f &&

@@ -754,6 +754,8 @@ enum class Shaders
     WithoutLightTiles,
     // All leaves are far ones, which one pass draws.
     WithoutNearLeaves,
+    // No solid surface has its depth before the pass that draws them all.
+    WithoutNearSolids,
     // Every surface may see the sun, so all shadow maps of the sun are drawn.
     WithoutClosedRooms,
     // The whole maps of the sun are drawn, with all casters.
@@ -776,6 +778,8 @@ bool ReadChangedShaderFile(void* context, std::string_view path, std::vector<std
             "lighting/light_tiles.hlsl", "lightCount > 16u", "lightCount > 999"} :
         Variant == Shaders::WithoutNearLeaves ? std::array<std::string_view, 3>{
             "compute/cull_classify.hlsl", "NearLeafDistance = 40.0", "NearLeafDistance = -9e9"} :
+        Variant == Shaders::WithoutNearSolids ? std::array<std::string_view, 3>{
+            "compute/cull_classify.hlsl", "NearSolidDistance = 40.0", "NearSolidDistance = -9e9"} :
         Variant == Shaders::WithoutBlockerSearch ? std::array<std::string_view, 3>{
             "lighting/deferred_light.hlsl", "weights < 0.001 || weights > all - 0.001", "weights < -1.0                          "} :
         Variant == Shaders::WithoutLeafOrder ? std::array<std::string_view, 3>{
@@ -808,6 +812,8 @@ const R5LoadedRenderGraph& LoadGraph(
         ReadChangedShaderFile<Shaders::WithoutLightTiles>, &root);
     static R5RenderGraphShaderCompiler without_near_leaves(
         ReadChangedShaderFile<Shaders::WithoutNearLeaves>, &root);
+    static R5RenderGraphShaderCompiler without_near_solids(
+        ReadChangedShaderFile<Shaders::WithoutNearSolids>, &root);
     static R5RenderGraphShaderCompiler without_closed_rooms(
         ReadChangedShaderFile<Shaders::WithoutClosedRooms>, &root);
     static R5RenderGraphShaderCompiler without_sun_bounds(
@@ -819,6 +825,7 @@ const R5LoadedRenderGraph& LoadGraph(
     static std::map<std::tuple<std::string, Shaders, bool>, R5RenderGraphRuntime> runtimes;
     R5RenderGraphShaderCompiler& compiler = shaders == Shaders::WithoutLightTiles ? without_tiles :
         shaders == Shaders::WithoutNearLeaves ? without_near_leaves :
+        shaders == Shaders::WithoutNearSolids ? without_near_solids :
         shaders == Shaders::WithoutClosedRooms ? without_closed_rooms :
         shaders == Shaders::WithoutSunBounds ? without_sun_bounds :
         shaders == Shaders::WithoutLeafOrder ? without_leaf_order :
@@ -1229,7 +1236,7 @@ void CaptureHasTheImagesOfTheFrame()
         Require(device.core.take_capture(images), name + ": no capture");
         const VkExtent2D frame = {expected.extent.width, expected.extent.height};
         for (const char* source : {"gameplay_rigid.albedo", "gameplay_rigid.normal",
-                 "gameplay_rigid.material", "gameplay_rigid.depth", "gameplay_sun_shadow_opaque0.depth",
+                 "gameplay_rigid.material", "gameplay_near_solid_depth.depth", "gameplay_sun_shadow_opaque0.depth",
                  "gameplay_sun_shadow_opaque1.depth", "gameplay_sun_shadow_opaque2.depth",
                  "gameplay_local_shadow_clear.depth", "gameplay_lighting.sceneColor",
                  "gameplay_clouds.sceneColor", "final"})
@@ -1245,7 +1252,7 @@ void CaptureHasTheImagesOfTheFrame()
             return *std::ranges::find(images, source, &CapturedImage::source);
         };
         // The mesh covers a part of the frame.
-        const CapturedImage depth = find("gameplay_rigid.depth");
+        const CapturedImage depth = find("gameplay_near_solid_depth.depth");
         std::vector<float> depths(depth.bytes.size() / sizeof(float));
         std::memcpy(depths.data(), depth.bytes.data(), depth.bytes.size());
         const auto covered = std::ranges::count_if(depths, [](float value) { return value < 1.f; });
@@ -4929,7 +4936,7 @@ void ShadowViewsMatchTheirPixels()
 
         const std::vector<CapturedImage> images = CaptureFrame(device);
         const auto drawn = DrawnShadowViews(images);
-        const CapturedImage& depths = ImageOf(images, "gameplay_rigid.depth");
+        const CapturedImage& depths = ImageOf(images, "gameplay_near_solid_depth.depth");
         const CapturedImage& normals = ImageOf(images, "gameplay_rigid.normal");
         const CapturedImage& materials = ImageOf(images, "gameplay_rigid.material");
         // Pixels that need a view for certain, and those that may, because of rounding.
@@ -4995,9 +5002,9 @@ void ShadowViewsMatchTheirPixels()
     Require(needed_views > 200 && waiting_views > 200 && rare_views > 10, "the scenes test too little");
 }
 
-// Near leaves are drawn in two passes, which compare their depths: a position that is not
-// the same in both leaves a hole. One pass for all leaves must give the same G-buffer.
-void LeavesLookTheSameInEveryOrder()
+// Near leaves and solids are drawn in two passes, which compare their depths: a position that is not
+// the same in both leaves a hole. One pass for all of them must give the same G-buffer.
+void SurfacesLookTheSameInEveryOrder()
 {
     ColorDevice device;
     constexpr int Width = 960;
@@ -5095,8 +5102,9 @@ void LeavesLookTheSameInEveryOrder()
     std::list<std::vector<R5CanonicalVertex>> vertices;
     std::list<std::vector<std::uint32_t>> indices;
     // Loose triangles that fill a ball at this distance from the camera to its surface.
+    // A mesh of the level comes from its own memory, as almost all solid surfaces do.
     const auto add_ball = [&](std::uint32_t used, R5GameplayShaderFamily family, float distance,
-                              std::uint32_t flags = 0) {
+                              std::uint32_t flags = 0, bool level_mesh = false) {
         const float radius = between(.2f, .6f) * (distance + 1.f), size = radius * between(.2f, .8f);
         const std::array<float, 3> aim = {between(-1.f, 1.f), between(-.5f, .5f), 1.f};
         const float length = std::sqrt(aim[0] * aim[0] + aim[1] * aim[1] + 1.f);
@@ -5134,19 +5142,36 @@ void LeavesLookTheSameInEveryOrder()
         draw.index_count = static_cast<std::uint32_t>(order.size());
         draw.family = family;
         draw.flags = flags;
-        draw.dynamic_canonical_vertices = points;
-        draw.dynamic_indices = order;
+        if (level_mesh)
+        {
+            std::vector<VertexTree> packed(points.size());
+            for (std::size_t point = 0; point != points.size(); ++point)
+            {
+                std::ranges::copy(points[point].position, packed[point].position);
+                packed[point].texcoord[2] = static_cast<std::int16_t>(
+                    std::lround(points[point].vegetation_rigidity * 2048.f));
+            }
+            const MeshHandle mesh = device.core.create_static_mesh(make_typed_static_mesh_data(
+                packed.data(), packed.size(), order.data(), order.size(), vertex_tree_layout()));
+            Require(valid_handle_value(mesh), "the mesh was not created");
+            draw.geometry_index = mesh.slot;
+        }
+        else
+        {
+            draw.dynamic_canonical_vertices = points;
+            draw.dynamic_indices = order;
+        }
         draw.vegetation_color_scale[3] = 1.f;
         if (hands)
             draw.bounding_sphere[3] = -1.f;
         device.draws.push_back(draw);
     };
 
-    const auto near_pixels = [&](const std::vector<CapturedImage>& images) {
+    const auto near_pixels = [&](const std::vector<CapturedImage>& images, bool leaves) {
         // The leaves of a tree at 40 m begin about here.
         const auto& matrix = device.frame.hud_view_projection;
         const float limit = matrix[10] + matrix[11] / 30.f;
-        const CapturedImage& depths = ImageOf(images, "gameplay_rigid.depth");
+        const CapturedImage& depths = ImageOf(images, "gameplay_near_solid_depth.depth");
         const CapturedImage& albedos = ImageOf(images, "gameplay_rigid.albedo");
         int count = 0;
         for (std::size_t pixel = 0; pixel != std::size_t{Width} * Height; ++pixel)
@@ -5154,11 +5179,11 @@ void LeavesLookTheSameInEveryOrder()
             float depth;
             std::memcpy(&depth, depths.bytes.data() + pixel * 4, sizeof(depth));
             const auto* color = albedos.bytes.data() + pixel * 4;
-            count += depth < limit && color[0] != color[1];
+            count += depth < limit && (color[0] != color[1]) == leaves;
         }
         return count;
     };
-    int leaf_pixels = 0;
+    int leaf_pixels = 0, solid_pixels = 0;
     for (int scene = 0; scene != 9; ++scene)
     {
         if (device.core.set_texture_filter(scene % 2 == 0 ? 8.f : 1.f, std::array{-.5f, 0.f, 1.f}[scene / 3]))
@@ -5172,7 +5197,10 @@ void LeavesLookTheSameInEveryOrder()
         // the 64 of one group of the cull shader, which keeps their order.
         using enum R5GameplayShaderFamily;
         for (int index = 0; index != 10; ++index)
-            add_ball(wall, RigidOpaque, between(5.f, 80.f));
+            add_ball(wall, RigidOpaque, between(5.f, 80.f), 0, index % 2 == 0);
+        for (int index = 0; index != 4; ++index)
+            add_ball(wall, Tree, between(2.f, 60.f), 0, index % 2 == 0);
+        add_ball(wall, RigidOpaque, .5f, static_cast<std::uint32_t>(RenderDomain::Hud));
         const auto add_leaves = [&](float nearest, float farthest) {
             for (int index = 0; index != 14; ++index)
             {
@@ -5203,9 +5231,11 @@ void LeavesLookTheSameInEveryOrder()
             device.render_image();
         device.render_image();
         std::vector<CapturedImage> shipped = CaptureFrame(device);
-        leaf_pixels += near_pixels(shipped);
-        // Near leaves in one pass, and far leaves in the order of the culling.
-        for (const Shaders shaders : {Shaders::WithoutNearLeaves, Shaders::WithoutLeafOrder})
+        leaf_pixels += near_pixels(shipped, true);
+        solid_pixels += near_pixels(shipped, false);
+        // Near leaves and solids in one pass, and far leaves in the order of the culling.
+        for (const Shaders shaders : {Shaders::WithoutNearLeaves, Shaders::WithoutNearSolids,
+                 Shaders::WithoutLeafOrder})
         {
             if (shaders == Shaders::WithoutLeafOrder)
             {
@@ -5218,7 +5248,7 @@ void LeavesLookTheSameInEveryOrder()
             }
             device.publish_graph(shaders);
             const std::vector<CapturedImage> other = CaptureFrame(device);
-            for (const char* source : {"gameplay_rigid.depth", "gameplay_rigid.albedo",
+            for (const char* source : {"gameplay_near_solid_depth.depth", "gameplay_rigid.albedo",
                      "gameplay_rigid.normal", "gameplay_rigid.material"})
             {
                 const auto& left = ImageOf(shipped, source).bytes;
@@ -5234,8 +5264,9 @@ void LeavesLookTheSameInEveryOrder()
         }
         device.publish_graph();
     }
-    Log.write("near leaves: " + std::to_string(leaf_pixels) + " pixels");
-    Require(leaf_pixels > 200'000, "the scenes have too few near leaves");
+    Log.write("near leaves: " + std::to_string(leaf_pixels) + " pixels, near solids: " +
+        std::to_string(solid_pixels) + " pixels");
+    Require(leaf_pixels > 200'000 && solid_pixels > 200'000, "the scenes have too few near surfaces");
 }
 
 // The G-buffer has 12 bytes for each pixel. Small triangles with every kind of normal, sky
@@ -5425,7 +5456,7 @@ void SunMapsHoldWhatTheFrameReads()
         }
         R5GpuSunViews views;
         std::memcpy(&views, ImageOf(images, R5CapturedSunViews).bytes.data(), sizeof(views));
-        const CapturedImage& depths = ImageOf(images, "gameplay_rigid.depth");
+        const CapturedImage& depths = ImageOf(images, "gameplay_near_solid_depth.depth");
         const bool closed = room && !sky;
         closed_rooms += closed;
         Require((views[0].sees_sky == 0) == closed, name + ": a closed room is not told from an open place");
@@ -6353,7 +6384,7 @@ void SunMapsMeetWithoutSeams()
                 const std::vector<CapturedImage> expected = capture();
                 device.sun_shadow.settings[0] = maps;
                 device.frame.sun_color = color;
-                const CapturedImage& depths = ImageOf(images, "gameplay_rigid.depth");
+                const CapturedImage& depths = ImageOf(images, "gameplay_near_solid_depth.depth");
                 const auto& left = ImageOf(images, "gameplay_lighting.sceneColor").bytes;
                 const auto& right = ImageOf(expected, "gameplay_lighting.sceneColor").bytes;
                 const std::size_t size = left.size() / (std::size_t{Width} * Height);
@@ -10215,7 +10246,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("ShadowMapsKeepTheirContents", ShadowMapsKeepTheirContents);
     Run("HiddenLampsDrawNoMaps", HiddenLampsDrawNoMaps);
     Run("ShadowViewsMatchTheirPixels", ShadowViewsMatchTheirPixels);
-    Run("LeavesLookTheSameInEveryOrder", LeavesLookTheSameInEveryOrder);
+    Run("SurfacesLookTheSameInEveryOrder", SurfacesLookTheSameInEveryOrder);
     Run("SunMapsHoldWhatTheFrameReads", SunMapsHoldWhatTheFrameReads);
     Run("OrderedLeavesCastTheSameShadows", OrderedLeavesCastTheSameShadows);
     Run("SunMapsMeetWithoutSeams", SunMapsMeetWithoutSeams);

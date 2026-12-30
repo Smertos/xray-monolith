@@ -25,7 +25,7 @@
     "albedo": {"source": "gameplay_rigid.albedo", "type": "image2d<gbuffer_albedo>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "load", "store": "store"}},
     "normal": {"source": "gameplay_rigid.normal", "type": "image2d<gbuffer_normal>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 1, "load": "load", "store": "store"}},
     "material": {"source": "gameplay_rigid.material", "type": "image2d<gbuffer_material>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 2, "load": "load", "store": "store"}},
-    "depth": {"source": "gameplay_rigid.depth", "type": "image2d<depth>", "access": "read_write", "binding": {"class": "depth_attachment", "visibility": [], "load": "load", "store": "store"}}
+    "depth": {"source": "gameplay_near_solid_depth.depth", "type": "image2d<depth>", "access": "read_write", "binding": {"class": "depth_attachment", "visibility": [], "load": "load", "store": "store"}}
   },
   "outputs": {},
   "pipeline": {"topology": "triangle_list", "cull": "back", "frontFace": "clockwise", "depthTest": "less_equal", "depthWrite": true, "blend": false}
