@@ -490,11 +490,15 @@ void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
                 !r5_draws_shadow_view(shadowViews[view.stateIndex]))
             continue;
         float4 sphere = instance.boundingSphere;
+        // Mirrors r5_sphere_visible of the CPU.
+        float4x4 readProjection = view.viewProjection;
+        readProjection[0] /= view.readShare;
+        readProjection[1] /= view.readShare;
         // The depth of a perspective view says little about the far plane.
         float axialDistance =
             mul(view.viewProjection, float4(sphere.xyz, 1.0)).w;
         if (axialDistance - sphere.w > view.farDistance ||
-            !r5_sphere_visible(view.viewProjection, sphere))
+            !r5_sphere_visible(readProjection, sphere))
             continue;
         draw.flags = flags | (shadow << XRAY_R5_DRAW_SHADOW_SHIFT);
         if (level)

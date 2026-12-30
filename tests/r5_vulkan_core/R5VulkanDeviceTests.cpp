@@ -4500,7 +4500,7 @@ R5GpuSunShadowData SunShadow(const r4::Scene& scene, float tangent_half_vertical
 // Adds a light and the views that cast its shadows, from the given tile on.
 void AddShadowedLight(ColorDevice& device, const FrameLight& light,
     std::span<const FrameLight> views, std::uint32_t first_tile,
-    std::uint32_t projected_material = R5GameplayInvalidIndex)
+    std::uint32_t projected_material = R5GameplayInvalidIndex, bool whole_maps = false)
 {
     R5GpuLightRecord record;
     record.position_and_range = {
@@ -4517,8 +4517,10 @@ void AddShadowedLight(ColorDevice& device, const FrameLight& light,
         constexpr std::uint32_t Size = 512;
         const SpotShadowTile tile = {
             first_tile + 1, first_tile / 4, first_tile % 4 * Size, 0, Size};
+        R5SpotProjection projection = r4_spot_projection(view);
+        projection.read_share = whole_maps ? 1.f : r5_read_share(projection, Size);
         device.local_shadows.push_back(
-            r5_local_shadow_record(r4_spot_projection(view), &tile, R5ShadowRedrawAll,
+            r5_local_shadow_record(projection, &tile, R5ShadowRedrawAll,
                 static_cast<std::uint32_t>(device.local_shadows.size())));
         ++first_tile;
     }
@@ -4790,6 +4792,92 @@ const CapturedImage& ImageOf(const std::vector<CapturedImage>& images, std::stri
     const auto found = std::ranges::find(images, source, &CapturedImage::source);
     Require(found != images.end(), "the capture has no " + std::string(source));
     return *found;
+}
+
+// The faces of a point light are wider than what the pixels read. Old depths may stay beside
+// that, and casters there may be missing, but the light must be the same.
+void BordersOfLampMapsAreNotRead()
+{
+    ColorDevice device;
+    constexpr int Width = 960;
+    constexpr int Height = 540;
+    device.window.pixel_extent = {Width, Height};
+    RequireStatus(device.core.begin_frame(device.window), Status::SwapchainRecreated, "no new swapchain");
+    device.publish_graph();
+    device.set_environment(DaylightScene());
+    look_along_z(device.frame, 1.6f, .9f);
+    device.frame.resolution_and_inverse = {Width, Height, 1.f / Width, 1.f / Height};
+    const TextureHandle texture = device.create_solid({.5f, .5f, .5f});
+    const auto material = device.core.create_sampled_opaque_material(texture);
+    std::mt19937 random(23);
+    const auto between = [&random](float low, float high) {
+        return std::uniform_real_distribution<float>(low, high)(random);
+    };
+    for (int frame = 0; !device.core.sampled_image_ready(texture); ++frame)
+    {
+        Require(frame != 500, "the texture did not arrive");
+        device.render_image();
+    }
+    const auto add_thing = [&](const std::array<float, 3>& center, float size, std::uint32_t flags) {
+        device.add_draw(material, 1.f, 0xff000000u | random() % 0x1000000u,
+            R5GameplayShaderFamily::RigidOpaque, flags);
+        for (auto& vertex : device.triangles.back())
+        {
+            for (std::size_t axis = 0; axis != 3; ++axis)
+                vertex.position[axis] = center[axis] + between(-size, size);
+        }
+        device.draws.back().bounding_sphere = {center[0], center[1], center[2], size * 1.7321f};
+    };
+    std::size_t shaded = 0;
+    for (int scene = 0; scene != 12; ++scene)
+    {
+        FrameLight lamp;
+        lamp.type = FrameLightType::Point;
+        lamp.range = between(4.f, 9.f);
+        const std::array<float, 3> place = {between(-1.5f, 1.5f), between(-1.f, 1.f), between(3.f, 6.f)};
+        std::ranges::copy(place, lamp.position);
+        const auto light = [&](bool whole) {
+            device.lights.clear();
+            device.local_shadows.clear();
+            AddShadowedLight(device, lamp, r4_point_shadow_faces(lamp), 0, R5GameplayInvalidIndex, whole);
+        };
+        // Something close to the lamp on all sides leaves its depth in the whole maps.
+        device.draws.clear();
+        device.triangles.clear();
+        for (int thing = 0; thing != 60; ++thing)
+            add_thing({place[0] + between(-.3f, .3f), place[1] + between(-.3f, .3f), place[2] + between(-.3f, .3f)},
+                .4f, R5GameplayDrawShadowOnly);
+        add_thing({0.f, 0.f, 9.f}, 20.f, 0);
+        light(true);
+        device.render_image();
+        // Large surfaces around the lamp, and small things that cast shadows on them.
+        device.draws.clear();
+        device.triangles.clear();
+        for (int thing = 0; thing != 30; ++thing)
+            add_thing({between(-6.f, 6.f), between(-4.f, 4.f), between(2.f, 12.f)}, between(1.f, 6.f), 0);
+        for (int thing = 0; thing != 300; ++thing)
+            add_thing({place[0] + between(-3.f, 3.f), place[1] + between(-3.f, 3.f), place[2] + between(-3.f, 3.f)},
+                between(.02f, .3f), R5GameplayDrawShadowOnly);
+        light(false);
+        const std::vector<CapturedImage> part = CaptureFrame(device);
+        light(true);
+        const std::vector<CapturedImage> whole = CaptureFrame(device);
+        const std::vector<std::byte>& left = ImageOf(part, "gameplay_lighting.sceneColor").bytes;
+        const std::vector<std::byte>& right = ImageOf(whole, "gameplay_lighting.sceneColor").bytes;
+        Require(ImageOf(part, "gameplay_local_shadow_clear.depth").bytes !=
+            ImageOf(whole, "gameplay_local_shadow_clear.depth").bytes, "the borders are the same");
+        Require(left == right, "scene " + std::to_string(scene) + ": the light reads the borders of the maps");
+        device.lights.clear();
+        device.local_shadows.clear();
+        device.shadow_maps = 0;
+        device.frame.renderer_settings0[0] = 0;
+        const std::vector<CapturedImage> dark = CaptureFrame(device);
+        const std::vector<std::byte>& unlit = ImageOf(dark, "gameplay_lighting.sceneColor").bytes;
+        for (std::size_t byte = 0; byte != left.size(); byte += left.size() / (std::size_t{Width} * Height))
+            shaded += left[byte] != unlit[byte];
+    }
+    Log.write("lamp borders: " + std::to_string(shaded) + " pixels with light");
+    Require(shaded > 400'000, "the lamps light too little");
 }
 
 // What the G-buffer holds of a pixel; see surface.hlsl.
@@ -10672,6 +10760,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("AnimatedModelsMatchR4", AnimatedModelsMatchR4);
     Run("WetSurfacesMatchR4", WetSurfacesMatchR4);
     Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
+    Run("BordersOfLampMapsAreNotRead", BordersOfLampMapsAreNotRead);
     Run("ShadowsWorkBesideSmaaAndLitObjects", ShadowsWorkBesideSmaaAndLitObjects);
     Run("PointLightsCastShadowsToAllSides", PointLightsCastShadowsToAllSides);
     Run("LightsReachTheHandsLikeR4", LightsReachTheHandsLikeR4);

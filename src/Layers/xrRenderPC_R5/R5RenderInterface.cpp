@@ -6048,8 +6048,10 @@ void R5RenderInterface::prepare_local_lights()
         m_impl->report_omission_once("local shadows that do not fit their atlas");
     for (const SpotShadowTile& tile : tiles)
     {
-        std::ranges::find(views, tile.light_identity, &Impl::LocalLightView::identity)->tile =
-            tile;
+        Impl::LocalLightView& view =
+            *std::ranges::find(views, tile.light_identity, &Impl::LocalLightView::identity);
+        view.tile = tile;
+        view.projection.read_share = xray::render::r5::r5_read_share(view.projection, tile.size);
     }
 }
 
@@ -6665,7 +6667,10 @@ std::size_t R5RenderInterface::collect_unseen_casters()
         for (std::size_t row = 0; row != 4; ++row)
         {
             for (std::size_t column = 0; column != 4; ++column)
-                transform.m[column][row] = view.projection.view_projection[row * 4 + column];
+            {
+                transform.m[column][row] = view.projection.view_projection[row * 4 + column] /
+                    (row < 2 ? view.projection.read_share : 1.f);
+            }
         }
         CFrustum& frustum = caster_frusta.emplace_back();
         frustum.CreateFromMatrix(transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
