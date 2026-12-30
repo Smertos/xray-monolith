@@ -18,7 +18,7 @@
     "depthTexture": {"source": "gameplay_near_solid_depth.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "visorCracks": {"source": "builtin.environment.visorCracks", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}},
-    "sceneColor": {"source": "gameplay_clouds.sceneColor", "type": "image2d<display_color>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "load", "store": "store"}}
+    "sceneColor": {"source": "gameplay_lighting.sceneColor", "type": "image2d<display_color>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "load", "store": "store"}}
   },
   "outputs": {},
   "pipeline": {"topology": "triangle_list", "cull": "none", "depthTest": "disabled", "depthWrite": false, "blend": false}

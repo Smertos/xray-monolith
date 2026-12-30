@@ -773,7 +773,7 @@ bool ReadChangedShaderFile(void* context, std::string_view path, std::vector<std
         return false;
     constexpr std::array<std::string_view, 3> Change =
         Variant == Shaders::WithoutLightTiles ? std::array<std::string_view, 3>{
-            "lighting/light_tiles.hlsl", "lightCount > 16u", "lightCount > 999"} :
+            "lighting/light_tiles.hlsl", "lightCount > 2u;", "lightCount >999;"} :
         Variant == Shaders::WithoutNearLeaves ? std::array<std::string_view, 3>{
             "compute/cull_classify.hlsl", "NearLeafDistance = 40.0", "NearLeafDistance = -9e9"} :
         Variant == Shaders::WithoutNearSolids ? std::array<std::string_view, 3>{
@@ -781,7 +781,7 @@ bool ReadChangedShaderFile(void* context, std::string_view path, std::vector<std
         Variant == Shaders::WithoutHiddenTest ? std::array<std::string_view, 3>{
             "compute/cull_classify.hlsl", "row + x] >= nearest", "row + x] >= -1.0   "} :
         Variant == Shaders::WithoutBlockerSearch ? std::array<std::string_view, 3>{
-            "lighting/deferred_light.hlsl", "weights < 0.001 || weights > all - 0.001", "weights < -1.0                          "} :
+            "lighting/deferred_light.hlsl", "R5_SUN_NOTHING = 0.001", "R5_SUN_NOTHING = -99.0"} :
         Variant == Shaders::WithoutLeafOrder ? std::array<std::string_view, 3>{
             "compute/order_leaves.hlsl", "R5_ORDERED_LEAVES = 1024u", "R5_ORDERED_LEAVES = 0000u"} :
         Variant == Shaders::WithoutSunBounds ? std::array<std::string_view, 3>{
@@ -1240,8 +1240,7 @@ void CaptureHasTheImagesOfTheFrame()
         for (const char* source : {"gameplay_rigid.albedo", "gameplay_rigid.normal",
                  "gameplay_rigid.material", "gameplay_near_solid_depth.depth", "gameplay_sun_shadow_opaque0.depth",
                  "gameplay_sun_shadow_opaque1.depth", "gameplay_sun_shadow_opaque2.depth",
-                 "gameplay_local_shadow_clear.depth", "gameplay_lighting.sceneColor",
-                 "gameplay_clouds.sceneColor", "final"})
+                 "gameplay_local_shadow_clear.depth", "gameplay_lighting.sceneColor", "final"})
         {
             const auto image = std::ranges::find(images, source, &CapturedImage::source);
             Require(image != images.end(), name + ": the capture has no " + source);
@@ -5577,17 +5576,14 @@ void SunMapsHoldWhatTheFrameReads()
         const std::vector<CapturedImage> images = CaptureFrame(device);
         device.publish_graph(Shaders::WithoutSunBounds);
         const std::vector<CapturedImage> whole_maps = CaptureFrame(device);
-        for (const char* source : {"gameplay_lighting.sceneColor", "gameplay_clouds.sceneColor"})
-        {
-            const auto& left = ImageOf(images, source).bytes;
-            const auto& right = ImageOf(whole_maps, source).bytes;
-            const std::size_t pixel_size = left.size() / (std::size_t{Width} * Height);
-            int different = 0;
-            for (std::size_t offset = 0; offset != left.size(); offset += pixel_size)
-                different += std::memcmp(left.data() + offset, right.data() + offset, pixel_size) != 0;
-            Require(different == 0, name + ": " + std::to_string(different) + " pixels of " + source +
-                " are different with the whole maps of the sun");
-        }
+        const auto& left = ImageOf(images, "gameplay_lighting.sceneColor").bytes;
+        const auto& right = ImageOf(whole_maps, "gameplay_lighting.sceneColor").bytes;
+        const std::size_t pixel_size = left.size() / (std::size_t{Width} * Height);
+        int different = 0;
+        for (std::size_t offset = 0; offset != left.size(); offset += pixel_size)
+            different += std::memcmp(left.data() + offset, right.data() + offset, pixel_size) != 0;
+        Require(different == 0, name + ": " + std::to_string(different) +
+            " pixels are different with the whole maps of the sun");
         R5GpuSunViews views;
         std::memcpy(&views, ImageOf(images, R5CapturedSunViews).bytes.data(), sizeof(views));
         const CapturedImage& depths = ImageOf(images, "gameplay_near_solid_depth.depth");
@@ -5734,11 +5730,9 @@ void SunMapsHoldWhatTheFrameReads()
         Require((views[0].sees_sky != 0) == (hemi > .01f || found), "the maps of the room do not follow its light");
         device.publish_graph(Shaders::WithoutClosedRooms);
         const std::vector<CapturedImage> all_maps = CaptureFrame(device);
-        for (const char* source : {"gameplay_lighting.sceneColor", "gameplay_clouds.sceneColor"})
-        {
-            Require(ImageOf(images, source).bytes == ImageOf(all_maps, source).bytes,
-                std::string("a room without shadow maps of the sun looks different in ") + source);
-        }
+        Require(ImageOf(images, "gameplay_lighting.sceneColor").bytes ==
+                ImageOf(all_maps, "gameplay_lighting.sceneColor").bytes,
+            "a room without shadow maps of the sun looks different");
         // Without the casters the sun lights nothing, but the engine hears that it is wanted.
         device.frame.sun_direction[3] = -1.f;
         device.publish_graph();
@@ -6879,10 +6873,6 @@ void SoftSunShadowsHaveNoHoles()
     const auto between = [&random](float low, float high) {
         return std::uniform_real_distribution<float>(low, high)(random);
     };
-    const auto brightness = [](std::uint16_t half) {
-        const int exponent = half >> 10 & 31;
-        return std::ldexp((half & 1023) + (exponent == 0 ? 0 : 1024), std::max(exponent, 1) - 25);
-    };
     std::size_t fewest = std::numeric_limits<std::size_t>::max();
     for (const R5SunQuality quality : {R5SunQuality::Medium, R5SunQuality::High, R5SunQuality::Ultra,
              R5SunQuality::Extreme})
@@ -6931,6 +6921,9 @@ void SoftSunShadowsHaveNoHoles()
             }
             const auto light = [&](Shaders shaders) {
                 device.publish_graph(shaders);
+                // The exposure of a new graph settles first.
+                for (int frame = 0; frame != 3; ++frame)
+                    device.render_image();
                 return ImageOf(CaptureFrame(device), "gameplay_lighting.sceneColor").bytes;
             };
             const std::vector<std::byte> searched = light(Shaders::Shipped);
@@ -6940,12 +6933,9 @@ void SoftSunShadowsHaveNoHoles()
             std::size_t wrong = 0;
             for (std::size_t offset = 0; offset != searched.size(); offset += pixel_size)
             {
-                std::array<std::uint16_t, 2> halves;
-                std::memcpy(&halves[0], searched.data() + offset, 2);
-                std::memcpy(&halves[1], filtered.data() + offset, 2);
-                lights.push_back(brightness(halves[0]));
-                // The search ignores a thousandth of a texel. That is less than one step here.
-                wrong += std::abs(lights.back() - brightness(halves[1])) > .002;
+                lights.push_back(std::to_integer<int>(searched[offset]));
+                // The search ignores a thousandth of a texel, which can round to one step.
+                wrong += std::abs(lights.back() - std::to_integer<int>(filtered[offset])) > 1.;
             }
             const auto [dark, lit] = std::ranges::minmax(lights);
             const auto soft = std::ranges::count_if(lights, [&](double value) {
@@ -7000,10 +6990,8 @@ void ShadowsBeginAtTheFootOfThings()
         const auto brightness = [&](const std::vector<CapturedImage>& images, int row) {
             const CapturedImage& image = ImageOf(images, "gameplay_lighting.sceneColor");
             const std::size_t size = image.bytes.size() / (std::size_t{Width} * Height);
-            std::uint16_t half;
-            std::memcpy(&half, image.bytes.data() + (std::size_t{Width} * row + Width / 2) * size, sizeof(half));
-            const int exponent = half >> 10 & 31;
-            return std::ldexp((half & 1023) + (exponent == 0 ? 0 : 1024), std::max(exponent, 1) - 25);
+            return std::to_integer<int>(
+                image.bytes[(std::size_t{Width} * row + Width / 2) * size]) / 255.;
         };
         device.publish_graph();
         const std::vector<CapturedImage> images = CaptureFrame(device);
@@ -8128,7 +8116,7 @@ void AnimatedModelsMatchR4()
     scene.hemi = 1.f;
     device.set_environment(scene);
     device.frame.hud_view_projection = IdentityMatrix;
-    device.frame.inverse_hud_view_projection = IdentityMatrix;
+    device.frame.inverse_hud_view_projection = device.frame.inverse_view_projection;
     const std::array textures = {device.create_solid(scene.albedo),
         device.create_solid({.2f, .7f, .5f}), device.create_solid({.9f, .3f, .4f}, false, .5f),
         // Moves the picture to the side.
@@ -9943,7 +9931,7 @@ void TheSceneCanBeSmallerThanTheScreen()
         Require(size.width == static_cast<std::uint32_t>(width) &&
                 size.height == static_cast<std::uint32_t>(height), name + ": wrong size");
         const Image actual = device.render_colors();
-        const CapturedImage image = captured("gameplay_clouds.sceneColor");
+        const CapturedImage image = captured("gameplay_lighting.sceneColor");
         Require(image.extent.width == size.width && image.extent.height == size.height,
             name + ": the images of the scene have another size");
         std::vector<std::array<float, 3>> texels;

@@ -1075,7 +1075,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     {
         return false;
     }
-    return expect(resources.images.size() == 47U &&
+    return expect(resources.images.size() == 46U &&
                       depth != resources.images.end() &&
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
@@ -1106,7 +1106,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       (indirect_count->usage &
                           R5RenderGraphBufferTransferDestination) != 0,
                   "the cull output must expose one clearable indirect count") &&
-           expect(resources.buffer_descriptors.size() == 145U,
+           expect(resources.buffer_descriptors.size() == 146U,
                   "all producer and consumer storage-buffer descriptors must be planned") &&
            expect(rendering.compute_nodes.size() == 28U &&
                       rain_compute != rendering.compute_nodes.end() &&
@@ -1158,7 +1158,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       !transparent_node->depth_write_enable &&
                       transparent_node->color_attachments.size() == 1U &&
                       transparent_node->color_attachments[0].source ==
-                          "gameplay_clouds.sceneColor" &&
+                          "gameplay_lighting.sceneColor" &&
                       // R4 order: tone map, water, rain, transparent, then the UI.
                       node_order("gameplay_clouds") <
                           node_order("gameplay_water_scene") &&
@@ -1260,7 +1260,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
            expect(sun_cull_compute &&
                       !descriptor_matches(*sun_cull_compute, "materials", 0U, 1U),
                   "sun culling must find the alpha mode in the draw, without a read of the material") &&
-           expect(lighting_fragment && lighting_fragment->descriptors.size() == 24U &&
+           expect(lighting_fragment && lighting_fragment->descriptors.size() == 25U &&
                       descriptor_matches(*lighting_fragment, "environment0", 0U, 1U) &&
                       descriptor_matches(*lighting_fragment, "environment1", 0U, 1U) &&
                       descriptor_matches(*lighting_fragment, "lights", 0U, 1U) &&
@@ -1268,13 +1268,13 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       descriptor_matches(*lighting_fragment, "sunShadow1", 2U, 1U) &&
                       descriptor_matches(*lighting_fragment, "sunShadow2", 2U, 1U),
                   "environment and local lighting must retain G-buffer, lights, material curves, sky irradiance, and three sun cascades") &&
-           expect(clouds_fragment && clouds_fragment->descriptors.size() == 10U &&
+           expect(clouds_fragment && clouds_fragment->descriptors.size() == 9U &&
                       descriptor_matches(*clouds_fragment, "sky0", 0U, 1U) &&
                       descriptor_matches(*clouds_fragment, "sky1", 0U, 1U) &&
                       descriptor_matches(*clouds_fragment, "cloud0", 0U, 1U) &&
                       descriptor_matches(*clouds_fragment, "cloud1", 0U, 1U) &&
                       descriptor_matches(*clouds_fragment, "materialSamplers", 1U, 16U),
-                  "sky and clouds must retain frame, exposure, lit scene, depth, cubemaps, weather textures, sun disc, and samplers") &&
+                  "sky and clouds must retain frame, exposure, depth, cubemaps, weather textures, sun disc, and samplers") &&
            expect(rain_fragment && rain_fragment->descriptors.size() == 3U &&
                       !descriptor_matches(*rain_fragment, "sceneDepth", 2U, 1U) &&
                       rain_splash_vertex &&

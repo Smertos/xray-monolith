@@ -5,7 +5,6 @@
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_exposure StructuredBuffer<R5ExposureState> exposure;
-XRAY_R5_BINDING_litScene Texture2D<float4> litScene;
 XRAY_R5_BINDING_sky0 TextureCube<float4> sky0;
 XRAY_R5_BINDING_sky1 TextureCube<float4> sky1;
 XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
@@ -48,12 +47,38 @@ float3 r5_to_dome(R5FrameData frame, float3 direction)
         direction.y / R5_DOME_HEIGHT, -sine * direction.x + cosine * direction.z);
 }
 
+// Below half a step of the 8-bit image nobody sees the sky behind the fog. The share of the
+// sky is the square of the fog.
+static const float R5_SKY_SHARE = 0.5 / 255.0;
+
+// The depth where the fog begins to show the sky. The depth test leaves out what is nearer.
+float r5_sky_depth(R5FrameData frame)
+{
+    float2 fog = r5_fog_line(frame);
+    if (fog.x <= 0.0)
+        return 1.0;
+    // The fog counts the distance, which is longest in the corners of the view.
+    float longest = 0.0;
+    [unroll]
+    for (uint corner = 0u; corner < 4u; ++corner)
+    {
+        longest = max(longest, length(r5_view_ray(frame, frame.inverseViewProjection,
+            float2(corner & 1u, corner >> 1u) * 2.0 - 1.0)));
+    }
+    // A little nearer, for the rounding. The pixel shader looks again.
+    float viewDepth = 0.99 * (sqrt(R5_SKY_SHARE) - fog.y) / (fog.x * longest);
+    float2 last = frame.inverseViewProjection[3].zw;
+    if (viewDepth <= 0.0 || last.x <= 0.0)
+        return 0.0;
+    return saturate(1.0 - (1.0 / viewDepth - last.y) / last.x);
+}
+
 R5CloudVertexOutput vs_clouds(uint vertex : SV_VertexID)
 {
     R5FrameData frame = frameData[0];
     float2 ndc = float2(vertex == 2 ? 3.0 : -1.0, vertex == 1 ? 3.0 : -1.0);
     R5CloudVertexOutput output;
-    output.position = float4(ndc, 0.0, 1.0);
+    output.position = float4(ndc, r5_sky_depth(frame), 1.0);
     float4x4 toWorld = frame.inverseViewProjection;
     float2 pixel = 2.0 * frame.resolutionAndInvResolution.zw;
     output.ray = r5_to_dome(frame, r5_view_ray(frame, toWorld, ndc));
@@ -72,10 +97,10 @@ R5CloudVertexOutput vs_clouds(uint vertex : SV_VertexID)
     return output;
 }
 
+// Alpha is the share of the sky, which the blending takes.
 struct R5CloudOutput
 {
     XRAY_R5_COLOR_OUTPUT_sceneColor float4 sceneColor : SV_Target0;
-    // R4's rt_Generic_1. Only cs_luminance reads it so far.
     XRAY_R5_COLOR_OUTPUT_brightColor float4 brightColor : SV_Target1;
 };
 
@@ -149,16 +174,13 @@ float3 r5_add_clouds(R5FrameData frame, float3 color, R5CloudVertexOutput input,
 
 // R4 draws sky and clouds first, then blends combine_1 over them with the squared
 // fog factor, so distant geometry dissolves into the actual sky. Fog is mixed before
-// tone mapping, the sky after it.
+// tone mapping, the sky after it. Here the lighting comes first, and the sky covers only
+// the pixels that show it.
 R5CloudOutput ps_clouds(R5CloudVertexOutput input)
 {
-    int2 pixel = int2(input.position.xy);
     R5FrameData frame = frameData[0];
-    float scale = exposure[0].applied;
-    float depth = sceneDepth.Load(int3(pixel, 0));
+    float depth = sceneDepth.Load(int3(input.position.xy, 0));
     bool isSky = r5_is_sky(depth);
-    float3 color = 0.0;
-    float3 bright = 0.0;
     float share = 1.0;
     [branch]
     if (!isSky)
@@ -170,27 +192,20 @@ R5CloudOutput ps_clouds(R5CloudVertexOutput input)
             (input.depthRow.x * (1.0 - depth) + input.depthRow.y);
         float fog = saturate(viewDistance * input.fogOfDistance.x + input.fogOfDistance.y);
         share = fog * fog;
-        color = lerp(litScene.Load(int3(pixel, 0)).rgb, frame.fogColor.rgb, fog);
-        bright = saturate(max(color, 0.0) * scale / XRAY_R5_BRIGHT_RANGE);
-        color = saturate(r5_tonemap(color, scale));
     }
-    // Below half a step of the 8-bit image nobody sees the sky.
-    [branch]
-    if (share > 0.5 / 255.0)
-    {
-        float3 sky = r5_sky_color(frame,
-            float3(input.ray.x, input.ray.y * R5_DOME_HEIGHT, input.ray.z), scale);
-        // sky2.ps divides the tone-mapped sky; clouds do not reach this image.
-        bright = lerp(bright, saturate(sky / XRAY_R5_BRIGHT_RANGE), share);
-        sky = saturate(sky);
-        if (isSky && frame.sunDiscColor.a > 0.0)
-            sky = saturate(sky + r5_sun_disc(frame,
-                input.position.xy * frame.resolutionAndInvResolution.zw * 2.0 - 1.0));
-        color = lerp(color, r5_add_clouds(frame, sky, input, scale), share);
-    }
+    if (share <= R5_SKY_SHARE)
+        discard;
 
+    float scale = exposure[0].applied;
+    float3 sky = r5_sky_color(frame,
+        float3(input.ray.x, input.ray.y * R5_DOME_HEIGHT, input.ray.z), scale);
     R5CloudOutput output;
-    output.sceneColor = float4(color, 1.0);
-    output.brightColor = float4(bright, 1.0);
+    // sky2.ps divides the tone-mapped sky; clouds do not reach this image.
+    output.brightColor = float4(saturate(sky / XRAY_R5_BRIGHT_RANGE), share);
+    sky = saturate(sky);
+    if (isSky && frame.sunDiscColor.a > 0.0)
+        sky = saturate(sky + r5_sun_disc(frame,
+            input.position.xy * frame.resolutionAndInvResolution.zw * 2.0 - 1.0));
+    output.sceneColor = float4(r5_add_clouds(frame, sky, input, scale), share);
     return output;
 }
