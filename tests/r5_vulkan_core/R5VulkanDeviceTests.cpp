@@ -760,7 +760,7 @@ enum class Shaders
     WithoutLeafOrder,
     // Every surface takes all samples of the soft sun shadows.
     WithoutBlockerSearch,
-    // Solid things that others hide are drawn, too.
+    // Solid things and leaves that others hide are drawn, too.
     WithoutHiddenTest,
     // The same files, with 32 bits for each value.
     WithoutHalfFloats,
@@ -6399,7 +6399,7 @@ void LightTilesKeepTheImage()
     }
 }
 
-// Solid things behind others are left out. The picture must stay the same when the camera
+// Solid things and leaves behind others are left out. The picture must stay the same when the camera
 // moves, turns and jumps, because the first part of a frame draws what the last one showed.
 void HiddenThingsAreNotMissed()
 {
@@ -6412,6 +6412,7 @@ void HiddenThingsAreNotMissed()
     device.set_environment(DaylightScene());
     const TextureHandle texture = device.create_solid({.5f, .5f, .5f});
     const auto material = device.core.create_sampled_opaque_material(texture);
+    const auto leaf = device.core.create_sampled_opaque_material(texture, {}, R4MaterialRecipe::AlphaTest);
     std::mt19937 random(17);
     const auto between = [&random](float low, float high) {
         return std::uniform_real_distribution<float>(low, high)(random);
@@ -6442,7 +6443,7 @@ void HiddenThingsAreNotMissed()
     std::list<std::vector<std::uint32_t>> indices;
     // A box of six sides, or a tree whose top sways.
     const auto add_box = [&](const std::array<float, 3>& center, const std::array<float, 3>& extent,
-                             bool tree) {
+                             bool tree, bool leaves) {
         R5GameplayDrawInput draw;
         draw.world = {1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f,
             center[0], center[1], center[2], 1.f};
@@ -6471,7 +6472,7 @@ void HiddenThingsAreNotMissed()
         draw.bounding_sphere = {center[0], center[1], center[2],
             std::hypot(extent[0], extent[1], extent[2])};
         draw.box = {{center[0], center[1], center[2], 0.f}, {extent[0], extent[1], extent[2], 0.f}};
-        draw.material_index = material.slot;
+        draw.material_index = leaves ? leaf.slot : material.slot;
         draw.index_count = static_cast<std::uint32_t>(order.size());
         draw.family = tree ? R5GameplayShaderFamily::Tree : R5GameplayShaderFamily::RigidOpaque;
         draw.dynamic_canonical_vertices = points;
@@ -6495,13 +6496,13 @@ void HiddenThingsAreNotMissed()
         // Walls with gaps between them, and many things before and behind them.
         for (int wall = 0; wall != 14; ++wall)
             add_box({between(-14.f, 14.f), between(-3.f, 3.f), between(5.f, 22.f)},
-                {between(1.f, 6.f), between(1.f, 6.f), between(.05f, .4f)}, false);
+                {between(1.f, 6.f), between(1.f, 6.f), between(.05f, .4f)}, false, false);
         for (int thing = 0; thing != 700; ++thing)
         {
             const float size = std::exp(between(-4.f, .3f));
             add_box({between(-40.f, 40.f), between(-15.f, 15.f), between(-3.f, 70.f)},
                 {size * between(.2f, 1.f), size * between(.2f, 1.f), size * between(.2f, 1.f)},
-                thing % 4 == 0);
+                thing % 4 == 0, thing % 3 == 0);
             // Some have no bounds.
             if (thing % 50 == 7)
                 device.draws.back().box = {};

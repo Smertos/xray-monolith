@@ -44,9 +44,11 @@ bool r5_can_be_hidden(R5DrawRecord draw, R5DrawBox box)
 XRAY_R5_BINDING_farthestDepths StructuredBuffer<float> farthestDepths;
 #include "compute/screen_cells.hlsl"
 #endif
-#ifdef XRAY_R5_BINDING_nearLeafIndirectDraws
+#ifdef XRAY_R5_BINDING_nearSolidIndirectDraws
 XRAY_R5_BINDING_nearSolidIndirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> nearSolidIndirectDraws;
 XRAY_R5_BINDING_nearSolidDrawCount RWStructuredBuffer<uint> nearSolidDrawCount;
+#endif
+#ifdef XRAY_R5_BINDING_nearLeafIndirectDraws
 XRAY_R5_BINDING_nearLeafIndirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> nearLeafIndirectDraws;
 XRAY_R5_BINDING_nearLeafDrawCount RWStructuredBuffer<uint> nearLeafDrawCount;
 XRAY_R5_BINDING_farLeafDraws RWStructuredBuffer<R5DrawRecord> farLeafDraws;
@@ -165,7 +167,9 @@ bool r5_near_leaf(R5DrawRecord draw, float4 sphere)
         sphere.w >= 0.0 &&
         distance(frameData[0].cameraPosition.xyz, sphere.xyz) - sphere.w < NearLeafDistance;
 }
+#endif
 
+#ifdef XRAY_R5_BINDING_nearSolidIndirectDraws
 // Solid surfaces cost much for each pixel, and near ones hide most of the others. So
 // their depth comes first, for few triangles: far ones have many and hide little.
 static const float NearSolidDistance = 40.0;
@@ -257,7 +261,7 @@ float r5_sway(R5DrawRecord draw, R5InstanceRecord instance, R5DrawBox box)
         (abs(box.center.y - instance.worldRow1.w) + box.extent.y);
 }
 
-// The second part of the solid things.
+// The second part of the solid things, and all leaves.
 [numthreads(64, 1, 1)]
 void cs_cull_rest(uint3 dispatchThread : SV_DispatchThreadID)
 {
@@ -265,21 +269,47 @@ void cs_cull_rest(uint3 dispatchThread : SV_DispatchThreadID)
     if (drawIndex >= cullConstants.drawCount)
         return;
     R5DrawRecord draw = sourceDraws[drawIndex];
-    R5DrawBox box = boxes[r5_draw_instance(draw)];
-    if ((draw.flags & XRAY_R5_DRAW_SHADOW_ONLY) != 0u || !r5_can_be_hidden(draw, box))
+    if ((draw.flags & XRAY_R5_DRAW_SHADOW_ONLY) != 0u)
         return;
     R5InstanceRecord instance = instances[r5_draw_instance(draw)];
-    if ((draw.surface & XRAY_R5_SURFACE_CUTOUT) != 0u ||
-        !r5_sphere_visible(frameData[0].viewProjection, instance.boundingSphere))
+    float4 sphere = instance.boundingSphere;
+    sphere.xyz -= r5_draw_origin(frameData[0], draw.flags);
+    float4x4 viewProjection = r5_draw_view_projection(frameData[0], draw.flags);
+    if (!r5_sphere_visible(viewProjection, sphere))
         return;
-    bool hidden = r5_hidden_by_solids(box, r5_sway(draw, instance, box));
-    shown[r5_place_in_shown(draw, instance)] = hidden ? 0.0 : 1.0;
-    float inFirstPart = drawnFirst[drawIndex];
-    if (hidden || inFirstPart != 0.0)
-        return;
+    R5DrawBox box = boxes[r5_draw_instance(draw)];
+    bool testable = r5_can_be_hidden(draw, box);
+    bool hidden = testable && r5_hidden_by_solids(box, r5_sway(draw, instance, box));
     uint streamIndex;
-    InterlockedAdd(visibleDrawCount[0], 1u, streamIndex);
-    indirectDraws[streamIndex] = r5_indexed_command(draw, drawIndex);
+    if ((draw.surface & XRAY_R5_SURFACE_CUTOUT) == 0u)
+    {
+        if (!testable)
+            return;
+        shown[r5_place_in_shown(draw, instance)] = hidden ? 0.0 : 1.0;
+        float inFirstPart = drawnFirst[drawIndex];
+        if (hidden || inFirstPart != 0.0)
+            return;
+        InterlockedAdd(visibleDrawCount[0], 1u, streamIndex);
+        indirectDraws[streamIndex] = r5_indexed_command(draw, drawIndex);
+        return;
+    }
+    if (hidden)
+        return;
+    // cs_order_leaves makes the commands of the far leaves.
+    if (r5_near_leaf(draw, sphere))
+    {
+        InterlockedAdd(nearLeafDrawCount[0], 1u, streamIndex);
+        nearLeafIndirectDraws[streamIndex] = r5_indexed_command(draw, drawIndex);
+    }
+    else
+    {
+        InterlockedAdd(farLeafDrawCount[0], 1u, streamIndex);
+        farLeafDraws[streamIndex] = draw;
+        // Of the nearest point to the camera.
+        farLeafDepths[streamIndex] = sphere.w < 0.0 ? 0.0 :
+            mul(viewProjection, float4(sphere.xyz, 1.0)).w -
+                sphere.w * length(viewProjection[3].xyz);
+    }
 }
 #else
 [numthreads(64, 1, 1)]
@@ -377,8 +407,8 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
             sphere.w * length(viewProjection[2].xyz));
 #else
     uint streamIndex;
-#ifdef XRAY_R5_BINDING_nearLeafIndirectDraws
-    // The streams of the camera. cs_order_leaves makes the commands of the far leaves.
+#ifdef XRAY_R5_BINDING_nearSolidIndirectDraws
+    // The solid things of the camera. cs_cull_rest has the leaves.
     R5IndexedIndirectDraw command = r5_indexed_command(draw, drawIndex);
     if ((draw.surface & XRAY_R5_SURFACE_CUTOUT) == 0u)
     {
@@ -394,20 +424,6 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
             InterlockedAdd(nearSolidDrawCount[0], 1u, streamIndex);
             nearSolidIndirectDraws[streamIndex] = command;
         }
-    }
-    else if (r5_near_leaf(draw, sphere))
-    {
-        InterlockedAdd(nearLeafDrawCount[0], 1u, streamIndex);
-        nearLeafIndirectDraws[streamIndex] = command;
-    }
-    else
-    {
-        InterlockedAdd(farLeafDrawCount[0], 1u, streamIndex);
-        farLeafDraws[streamIndex] = draw;
-        // Of the nearest point to the camera.
-        farLeafDepths[streamIndex] = sphere.w < 0.0 ? 0.0 :
-            mul(viewProjection, float4(sphere.xyz, 1.0)).w -
-                sphere.w * length(viewProjection[3].xyz);
     }
 #else
     InterlockedAdd(visibleDrawCount[0], 1u, streamIndex);

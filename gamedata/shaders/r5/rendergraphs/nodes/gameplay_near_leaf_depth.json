@@ -6,10 +6,10 @@
     "fragment": {"source": "r5/geometry/rigid_surface.hlsl", "entry": "ps_cutout_depth"}
   },
   "work": {
-    "source": "gameplay_cull.nearLeafIndirectDraws",
+    "source": "gameplay_cull_rest.nearLeafIndirectDraws",
     "type": "draw_stream<near_leaves>",
     "operation": "draw_indexed_indirect",
-    "countSource": "gameplay_cull.nearLeafDrawCount"
+    "countSource": "gameplay_cull_rest.nearLeafDrawCount"
   },
   "inputs": {
     "skinnedVertices": {"source": "builtin.scene.skinnedVertices", "type": "storage_buffer<R5CanonicalVertex>", "binding": {"class": "device_address", "visibility": ["vertex"]}},
