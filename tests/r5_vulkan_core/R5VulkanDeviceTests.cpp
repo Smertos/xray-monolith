@@ -5854,6 +5854,66 @@ void SunMapsHoldWhatTheFrameReads()
         "the scenes test too little");
 }
 
+// Without its casters the sun is off, and none of its passes runs. Then it must come back as
+// it was, also the shafts.
+void TheSunGoesAndComesBack()
+{
+    ColorDevice device;
+    constexpr int Width = 480;
+    constexpr int Height = 270;
+    device.window.pixel_extent = {Width, Height};
+    RequireStatus(device.core.begin_frame(device.window), Status::SwapchainRecreated, "no new swapchain");
+    r4::Scene scene = DaylightScene();
+    scene.sun_direction = {.3f, -.8f, .52f};
+    device.set_environment(scene);
+    look_along_z(device.frame, 1.17f, .66f);
+    device.frame.resolution_and_inverse = {Width, Height, 1.f / Width, 1.f / Height};
+    device.frame.sun_shafts = {.5f, 15.f, 0.f, 0.f};
+    device.sun_shadow = SunShadow(scene);
+    const auto material = device.core.create_sampled_opaque_material(device.create_solid(scene.albedo));
+    const auto add = [&](const std::array<std::array<float, 3>, 3>& corners) {
+        device.add_draw(material, 1.f, ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque);
+        for (std::size_t corner = 0; corner != 3; ++corner)
+            device.triangles.back()[corner].position = corners[corner];
+    };
+    add({{{-300.f, -2.f, -300.f}, {300.f, -2.f, -300.f}, {0.f, -2.f, 600.f}}});
+    // Its shadow covers a part of the ground.
+    add({{{-4.f, 1.f, 6.f}, {4.f, 1.f, 6.f}, {0.f, 1.f, 14.f}}});
+    const auto draw = [&](float sun) {
+        device.frame.sun_direction[3] = sun;
+        return CaptureFrame(device);
+    };
+    const auto same = [](const std::vector<CapturedImage>& left, const std::vector<CapturedImage>& right) {
+        // Copied after the last pass that draws to it, so with the shafts.
+        constexpr const char* source = "gameplay_lighting.sceneColor";
+        return ImageOf(left, source).bytes == ImageOf(right, source).bytes;
+    };
+    device.publish_graph();
+    for (int frame = 0; frame != 500 && (frame < 4 || device.core.sampled_images_loading()); ++frame)
+        device.render_image();
+    const std::vector<CapturedImage> on = draw(0.f);
+    Require(same(on, draw(0.f)), "the picture changes without a reason");
+    std::vector<CapturedImage> off;
+    for (int frame = 0; frame != 4; ++frame)
+    {
+        std::vector<CapturedImage> images = draw(-1.f);
+        R5GpuSunViews views;
+        std::memcpy(&views, ImageOf(images, R5CapturedSunViews).bytes.data(), sizeof(views));
+        Require(views[0].sees_sky == 0 && views[0].wanted == 1, "the search for a pixel in the sun has stopped");
+        Require(!same(on, images) && (off.empty() || same(off, images)), "the sun is not off, or not all of it");
+        off = std::move(images);
+    }
+    Require(device.core.sun_wanted(), "the engine does not hear that the sun is wanted");
+    for (int frame = 0; frame != 3; ++frame)
+        Require(same(on, draw(frame == 1 ? 1.f : 0.f)), "the sun comes back in another way");
+
+    // At night nobody looks for the sun. That is not the same as a cellar.
+    device.sun_shadow = {};
+    for (int frame = 0; frame != 4; ++frame)
+        draw(0.f);
+    Require(device.core.sun_wanted(), "a night looks like a cellar");
+}
+
 // The first frame of a level still runs the graph of the menu, and a frame can
 // fail. Maps that were due in such a frame must be drawn in the next one.
 void ShadowMapsOfLostFramesAreDrawnLater()
@@ -10892,6 +10952,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("ShadowViewsMatchTheirPixels", ShadowViewsMatchTheirPixels);
     Run("SurfacesLookTheSameInEveryOrder", SurfacesLookTheSameInEveryOrder);
     Run("SunMapsHoldWhatTheFrameReads", SunMapsHoldWhatTheFrameReads);
+    Run("TheSunGoesAndComesBack", TheSunGoesAndComesBack);
     Run("OrderedLeavesCastTheSameShadows", OrderedLeavesCastTheSameShadows);
     Run("OneCopyOfALeafCastsTheSameShadow", OneCopyOfALeafCastsTheSameShadow);
     Run("HiddenThingsAreNotMissed", HiddenThingsAreNotMissed);

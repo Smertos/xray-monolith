@@ -7776,9 +7776,11 @@ Status VulkanCore::end_frame_impl()
                     .format = VK_FORMAT_R32G32_UINT, .extent = {size / 8, 1}});
         }
     }
-    // If the engine has found the sun itself, it does not ask.
+    // If the engine has found the sun itself, it does not ask. At night and without a scene
+    // the shader does not look, so that there is no answer.
     if (const auto* const layout = active_render_graph_layout();
-        layout && !frame_aborted_ && gameplay_scene_.frame.sun_direction[3] <= 0.f)
+        layout && !frame_aborted_ && gameplay_published_ &&
+        gameplay_scene_.sun_shadow.settings[0] != 0 && gameplay_scene_.frame.sun_direction[3] <= 0.f)
     {
         const auto views = std::ranges::find(layout->buffers, std::string_view(R5CapturedSunViews),
             &R5RenderGraphVulkanBufferResource::source);

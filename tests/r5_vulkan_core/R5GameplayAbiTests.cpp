@@ -1504,8 +1504,10 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         return std::ranges::count_if(pending->description.nodes,
             [&frame](const auto& node) { return r5_pass_is_off(node.id, frame); });
     };
-    if (!expect(pending && passes_off(calm) == 13 && passes_off(busy) == 0,
-            "thirteen passes must stop when nothing needs them"))
+    R5GpuFrameData cellar = busy;
+    cellar.sun_direction[3] = -1.f;
+    if (!expect(pending && passes_off(calm) == 13 && passes_off(busy) == 0 && passes_off(cellar) == 13,
+            "thirteen passes must stop when nothing needs them, and thirteen others without the sun"))
         return false;
     return expect(pending && pending->compiled.nodes.size() == 71U &&
                       has_clouds && has_cloud0 && has_cloud1 &&

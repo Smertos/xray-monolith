@@ -108,4 +108,27 @@ using R5FreeDistance = std::function<float(const std::array<float, 3>& from,
     const std::array<float, 3>& direction, float range)>;
 bool r5_sun_reaches_view(const R5SunCascadeInput& view, std::uint32_t frame,
     const R5FreeDistance& free_distance);
+
+// Decides when a frame can do without the casters of the sun. In a cellar, no pixel can be
+// in the sun. The GPU looks at each of them, but its answer is a few frames old. So a view
+// into the open always has casters, and so has all until two seconds after the last answer
+// that wants the sun.
+class R5UnseenSun
+{
+public:
+    // The next answers can still be about the level before.
+    void forget() noexcept { asked_ = false; }
+    // "wanted" is also true if the GPU has not looked. Times are in seconds.
+    bool casters_missing(float now, bool sun_found, bool open_air, bool wanted) noexcept
+    {
+        if (wanted || !asked_)
+            wanted_until_ = now + 2.f;
+        asked_ = true;
+        return !sun_found && !open_air && now >= wanted_until_;
+    }
+
+private:
+    bool asked_ = false;
+    float wanted_until_ = 0.f;
+};
 } // namespace xray::render::r5
