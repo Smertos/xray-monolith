@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Fmesh.h"
+#include "SkeletonMotions.h"
 #include "bone.h"
 
 #include <vector>
@@ -46,9 +47,9 @@ void write_surface(CMemoryWriter& model, u32 index, u32 format,
 }
 
 // A weapon-like model: a root bone with one child and no surfaces.
-inline void write_model(CMemoryWriter& model)
+inline void write_model(CMemoryWriter& model, u8 type = MT_SKELETON_RIGID)
 {
-    const ogf_header header = model_header(MT_SKELETON_RIGID);
+    const ogf_header header = model_header(type);
     model.open_chunk(OGF_HEADER);
     model.w(&header, sizeof(header));
     model.close_chunk();
@@ -87,5 +88,45 @@ inline void write_model(CMemoryWriter& model)
         model.w_fvector3(zero); // center of mass
     }
     model.close_chunk();
+}
+
+// A motion file for the bones of write_model() with one cycle, in which they rest.
+inline void write_motions(CMemoryWriter& motions, LPCSTR cycle)
+{
+    motions.open_chunk(OGF_S_SMPARAMS);
+    motions.w_u16(xrOGF_SMParamsVersion);
+    motions.w_u16(1); // parts of the body
+    motions.w_stringZ("body");
+    motions.w_u16(2);
+    motions.w_stringZ("root");
+    motions.w_u32(0);
+    motions.w_stringZ("barrel");
+    motions.w_u32(1);
+    motions.w_u16(1); // motions
+    motions.w_stringZ(cycle);
+    motions.w_u32(0); // flags
+    motions.w_u16(0); // part
+    motions.w_u16(0); // motion
+    for (int value = 0; value != 4; ++value)
+        motions.w_float(1.f); // speed, power, accrue, falloff
+    motions.w_u32(0); // marks
+    motions.close_chunk();
+
+    motions.open_chunk(OGF_S_MOTIONS);
+    motions.open_chunk(0);
+    motions.w_u32(1);
+    motions.close_chunk();
+    motions.open_chunk(1);
+    motions.w_stringZ(cycle);
+    motions.w_u32(1); // keys
+    for (int bone = 0; bone != 2; ++bone)
+    {
+        const CKeyQR rest = {0, 0, 0, 32767};
+        motions.w_u8(flRKeyAbsent);
+        motions.w(&rest, sizeof(rest));
+        motions.w_fvector3(Fvector().set(0.f, 0.f, 0.f));
+    }
+    motions.close_chunk();
+    motions.close_chunk();
 }
 } // namespace r5_test_model

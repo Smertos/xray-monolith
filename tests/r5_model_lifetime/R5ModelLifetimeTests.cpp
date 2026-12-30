@@ -16,10 +16,14 @@
 #include "R5TestModel.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <memory>
+#include <string>
 #include <vector>
 
 extern ENGINE_API BOOL g_bRendering;
@@ -27,6 +31,7 @@ extern ENGINE_API BOOL g_bRendering;
 namespace r5_model_lifetime_tests
 {
 using namespace r5_test_model;
+namespace fs = std::filesystem;
 
 void require(bool condition, const char* message)
 {
@@ -323,13 +328,50 @@ void a_model_that_cannot_be_loaded_gets_a_replacement()
     }
     require(renderer.create() != nullptr, "a broken model spoiled the next one");
 }
+
+// Most characters share their motions, and those files are large.
+void models_share_a_motion_file()
+{
+    Renderer renderer;
+    CMemoryWriter model;
+    write_model(model, MT_SKELETON_ANIM);
+    model.open_chunk(OGF_S_MOTION_REFS);
+    model.w_stringZ("test_motions");
+    model.close_chunk();
+    const auto rest_cycle = [&](LPCSTR name)
+    {
+        IReader reader(model.pointer(), static_cast<int>(model.size()));
+        IRenderVisual* visual = renderer.render.model_Create(name, &reader);
+        IKinematicsAnimated* animated = visual ? visual->dcast_PKinematicsAnimated() : nullptr;
+        return animated ? animated->ID_Cycle_Safe("rest") : MotionID();
+    };
+    require(rest_cycle("actors\\first").valid(), "the first model did not read its motions");
+    // Only the loaded motions are left. The engine stops if it cannot open a file.
+    require(fs::remove("meshes/test_motions.omf"), "the motion file does not exist");
+    require(rest_cycle("actors\\second").valid(), "a model read the loaded motions again");
+}
 } // namespace r5_model_lifetime_tests
 
 int R5ModelLifetimeTests(int, char**)
 {
     using namespace r5_model_lifetime_tests;
 
-    Core._initialize("r5_model_lifetime", nullptr, FALSE);
+    const fs::path root = fs::temp_directory_path() /
+        ("R5 models " + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
+    fs::create_directories(root / "meshes");
+    fs::current_path(root);
+    std::ofstream("fsgame.ltx", std::ios::binary) <<
+        "$app_data_root$ = true| false| $fs_root$| appdata\\\n"
+        "$logs$ = true| false| $fs_root$| logs\\\n"
+        "$level$ = false| false| $fs_root$| level\\\n"
+        "$game_config$ = true| false| $fs_root$| configs\\\n"
+        "$game_meshes$ = true| true| $fs_root$| meshes\\\n";
+    CMemoryWriter motions;
+    write_motions(motions, "rest");
+    std::ofstream("meshes/test_motions.omf", std::ios::binary)
+        .write(reinterpret_cast<const char*>(motions.pointer()), motions.size());
+
+    Core._initialize("r5_model_lifetime", nullptr, TRUE, "fsgame.ltx");
     a_physics_shell_may_outlive_its_model();
     a_reused_model_is_like_new();
     clearing_the_pool_spares_live_models();
@@ -337,6 +379,11 @@ int R5ModelLifetimeTests(int, char**)
     unusual_weights_are_used_as_in_r4();
     damaged_parts_do_not_cost_the_model();
     a_model_that_cannot_be_loaded_gets_a_replacement();
+    models_share_a_motion_file();
+
+    fs::current_path("/");
+    std::error_code still_open; // Windows keeps the open log
+    fs::remove_all(root, still_open);
     std::puts("r5 model lifetime: ok");
     std::fflush(stdout);
     // The engine globals are not made to be destroyed without a full shutdown.
