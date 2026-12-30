@@ -40,26 +40,6 @@
       }
     },
     "sunViews": {"source": "gameplay_sun_views_begin.sunViews", "type": "storage_buffer<R5SunViewState>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
-    "geometries": {
-      "source": "builtin.scene.geometries",
-      "type": "storage_buffer<R5GeometryRecord>",
-      "binding": {
-        "class": "storage_buffer",
-        "visibility": [
-          "vertex"
-        ]
-      }
-    },
-    "dynamicGeometries": {
-      "source": "builtin.scene.dynamicGeometries",
-      "type": "storage_buffer<R5GeometryRecord>",
-      "binding": {
-        "class": "storage_buffer",
-        "visibility": [
-          "vertex"
-        ]
-      }
-    },
     "instances": {
       "source": "builtin.scene.instances",
       "type": "storage_buffer<R5InstanceRecord>",
@@ -77,26 +57,6 @@
         "class": "storage_buffer",
         "visibility": [
           "vertex"
-        ]
-      }
-    },
-    "dynamicVertexData": {
-      "source": "builtin.scene.dynamicVertexData",
-      "type": "byte_address_buffer",
-      "binding": {
-        "class": "storage_buffer",
-        "visibility": [
-          "vertex"
-        ]
-      }
-    },
-    "materials": {
-      "source": "builtin.scene.materials",
-      "type": "storage_buffer<R5MaterialRecord>",
-      "binding": {
-        "class": "storage_buffer",
-        "visibility": [
-          "fragment"
         ]
       }
     },

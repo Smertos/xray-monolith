@@ -385,13 +385,16 @@ struct R5GpuLocalShadowRecord
 
 struct R5CanonicalVertex
 {
+    // In the order in which vertex shaders need it: shadow maps of solid things read only
+    // the first 16 bytes, and trees in the wind only 32. See vertex_pulling.hlsl.
     std::array<float, 3> position = {};
-    std::uint32_t normal_hemi = 0xff80ff80U;
-    std::array<float, 2> uv0 = {};
     float vegetation_rigidity = 0.f;
-    std::array<float, 2> lod_uv1 = {};
-    // The upper byte belongs to LODs: the blend of two facets, and the opacity.
+    std::array<float, 2> uv0 = {};
+    std::uint32_t normal_hemi = 0xff80ff80U;
+    // The upper byte of the next two belongs to LODs: the blend of two facets, and the
+    // opacity.
     std::uint32_t tangent_lod_factor = 0x008080ffU;
+    std::array<float, 2> lod_uv1 = {};
     std::uint32_t binormal_lod_opacity = 0xffff8080U;
     float lod_hemi = 1.f;
 
@@ -447,12 +450,21 @@ struct R5GpuGrassBlade
     std::uint32_t hemi_and_batch = 0;
 };
 
-struct R5GpuGrassBatch
+struct R5SceneGrassBatch
 {
     std::uint32_t geometry_index = R5GameplayInvalidIndex;
     std::uint32_t material_index = R5GameplayInvalidIndex;
     std::uint32_t index_count = 0;
     std::uint32_t blade_count = 0;
+    std::array<float, 4> wind = {};
+    std::array<float, 4> wave = {};
+};
+
+struct R5GpuGrassBatch
+{
+    std::uint64_t vertex_address = 0;
+    std::uint32_t base_texture = 0;
+    float material_coordinate = 0.f;
     std::array<float, 4> wind = {};
     std::array<float, 4> wave = {};
 };
@@ -494,7 +506,7 @@ struct R5GpuInstanceRecord
     std::uint32_t padding = 0;
 };
 
-struct R5GpuDrawRecord
+struct R5SceneDraw
 {
     std::uint32_t geometry_index = R5GameplayInvalidIndex;
     std::uint32_t instance_index = R5GameplayInvalidIndex;
@@ -508,11 +520,40 @@ struct R5GpuDrawRecord
 
 // Mirrors cull_classify.hlsl. Swaying trees belong to the level as well, and distant ones
 // turn with the camera.
-constexpr bool r5_never_moves(const R5GpuDrawRecord& draw) noexcept
+constexpr bool r5_never_moves(const R5SceneDraw& draw) noexcept
 {
     return (draw.flags & (R5GameplayDrawLevel | R5GameplayDrawDynamicGeometry)) == R5GameplayDrawLevel &&
         (draw.family_index != static_cast<std::uint32_t>(R5GameplayShaderFamily::Tree) ||
             (draw.flags & R5GameplayDrawTreeStatic) != 0);
+}
+
+inline constexpr std::uint32_t R5GpuSurfaceCutout = 1U << 20U;
+inline constexpr std::uint32_t R5GpuSurfaceRelief = 1U << 21U;
+
+struct R5GpuDrawRecord
+{
+    std::uint64_t vertex_address = 0;
+    std::uint32_t instance_and_material = 0;
+    std::uint32_t flags = 0;
+    // Base texture, family, and R5GpuSurface*.
+    std::uint32_t surface = 0;
+    std::uint32_t first_index = 0;
+    std::uint32_t index_count = 0;
+    std::uint32_t vertex_offset = 0;
+};
+
+// What a R5GpuDrawRecord can hold of an instance and of a material.
+inline constexpr std::uint32_t R5GpuDrawMaxIndex = 0xffffU;
+static_assert(R5GameplayMaxDraws <= R5GpuDrawMaxIndex + 1U);
+
+constexpr R5GpuDrawRecord r5_gpu_draw(const R5SceneDraw& draw, std::uint64_t vertex_address,
+    const R5GpuMaterialRecord& material) noexcept
+{
+    return {vertex_address, draw.instance_index | draw.material_index << 16U, draw.flags,
+        material.texture_and_sampler[0] | draw.family_index << 16U |
+            (material.alpha_mode != 0 ? R5GpuSurfaceCutout : 0U) |
+            (material.parallax_height != 0.f ? R5GpuSurfaceRelief : 0U),
+        draw.first_index, draw.index_count, draw.vertex_offset};
 }
 
 struct R5GpuIndirectDraw
@@ -552,10 +593,10 @@ struct R5GameplaySceneSnapshot
     std::vector<R5GpuLightRecord> lights;
     std::vector<R5GpuLocalShadowRecord> local_shadows;
     std::vector<R5GpuInstanceRecord> instances;
-    std::vector<R5GpuDrawRecord> draws;
+    std::vector<R5SceneDraw> draws;
     // Ordered by batch.
     std::vector<R5GpuGrassBlade> grass_blades;
-    std::vector<R5GpuGrassBatch> grass_batches;
+    std::vector<R5SceneGrassBatch> grass_batches;
     std::vector<R5GpuGeometryRecord> dynamic_geometries;
     std::vector<R5CanonicalVertex> dynamic_vertices;
     std::vector<std::uint16_t> dynamic_indices;
@@ -586,7 +627,7 @@ struct R5DrawRange
 };
 
 // The draws of one stream. R5OrderedStream::None selects those for GPU culling.
-R5DrawRange r5_stream_draws(std::span<const R5GpuDrawRecord> draws,
+R5DrawRange r5_stream_draws(std::span<const R5SceneDraw> draws,
     R5OrderedStream stream) noexcept;
 
 // Element of a level or model texture list, which separates names with commas.
@@ -799,11 +840,11 @@ std::uint32_t omit_unusable_r5_gameplay_draws(
 {
     const std::uint32_t omitted = static_cast<std::uint32_t>(
         std::erase_if(snapshot.draws,
-            [&usable](const R5GpuDrawRecord& draw) { return !usable(draw); }));
+            [&usable](const R5SceneDraw& draw) { return !usable(draw); }));
     if (omitted == 0)
         return 0;
     snapshot.indirect_draws.clear();
-    for (const R5GpuDrawRecord& draw : snapshot.draws)
+    for (const R5SceneDraw& draw : snapshot.draws)
     {
         snapshot.indirect_draws.push_back({draw.index_count, 1, 0,
             static_cast<std::uint32_t>(snapshot.indirect_draws.size())});

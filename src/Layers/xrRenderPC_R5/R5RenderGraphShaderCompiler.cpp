@@ -100,6 +100,7 @@ struct R5RenderGraphShaderCompiler::Impl
     R5ShaderCache* cache = nullptr;
     R5RenderGraphShaderStatistics statistics;
     bool half_floats = false;
+    bool vertex_waves = false;
     xray::shader::DxcCompiler compiler;
     R5ShaderSourceProvider includes;
 };
@@ -120,6 +121,11 @@ bool R5RenderGraphShaderCompiler::available() const noexcept
 void R5RenderGraphShaderCompiler::use_half_floats(bool enabled) noexcept
 {
     impl_->half_floats = enabled;
+}
+
+void R5RenderGraphShaderCompiler::use_vertex_waves(bool enabled) noexcept
+{
+    impl_->vertex_waves = enabled;
 }
 
 const R5RenderGraphShaderStatistics& R5RenderGraphShaderCompiler::statistics() const noexcept
@@ -182,6 +188,8 @@ bool R5RenderGraphShaderCompiler::compile(const R5RenderGraphNode& node,
         program.target_profile = std::string(r5_shader_stage_profile(expected.stage));
         program.recipe_identity = "render_graph";
         program.half_floats = impl_->half_floats;
+        if (impl_->vertex_waves && expected.stage == R5ShaderStage::Vertex)
+            program.defines.push_back({"XRAY_R5_VERTEX_WAVES", "1"});
         xray::shader::CompileRequest request = make_r5_shader_compile_request(
             program, prepend_contract(contract.generated_hlsl, source));
         request.source_name = source_stage->source;

@@ -24,9 +24,9 @@ struct R5SkinSourceVertex
 // R5CanonicalVertex.
 struct R5SkinTargetVertex
 {
-    uint4 positionAndNormalHemi;
-    uint4 uvRigidityAndUv1;
-    uint4 uv1TangentsAndHemi;
+    uint4 positionAndRigidity;
+    uint4 uvNormalAndTangent;
+    uint4 uv1BinormalAndHemi;
 };
 
 typedef vk::BufferPointer<R5SkinSourceVertex, 4> R5SkinSourcePointer;
@@ -84,11 +84,11 @@ void cs_skinning(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
     uint2 uv = uint2(source.uv[0], source.uv[1]);
     R5SkinTargetVertex target;
     // The baked hemisphere is full, and the values of vegetation and LODs are neutral.
-    target.positionAndNormalHemi = uint4(asuint(position), 0xff000000u |
-        r5_pack_direction(r5_skinned_direction(skin, source.normal, float3(0.0, 1.0, 0.0))));
-    target.uvRigidityAndUv1 = uint4(uv, 0u, uv.x);
-    target.uv1TangentsAndHemi = uint4(uv.y,
-        r5_pack_direction(r5_skinned_direction(skin, source.tangent, 0.0)),
+    target.positionAndRigidity = uint4(asuint(position), 0u);
+    target.uvNormalAndTangent = uint4(uv, 0xff000000u |
+        r5_pack_direction(r5_skinned_direction(skin, source.normal, float3(0.0, 1.0, 0.0))),
+        r5_pack_direction(r5_skinned_direction(skin, source.tangent, 0.0)));
+    target.uv1BinormalAndHemi = uint4(uv,
         0xff000000u | r5_pack_direction(r5_skinned_direction(skin, source.binormal, 0.0)),
         asuint(1.0));
     R5SkinTargetPointer(batch.targetAddress + uint64_t(thread) * 48u).Get() = target;

@@ -8,11 +8,8 @@
 // together. A second pass draws those that distort the image into a mask.
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
-XRAY_R5_BINDING_geometries StructuredBuffer<R5GeometryRecord> geometries;
-XRAY_R5_BINDING_dynamicGeometries StructuredBuffer<R5GeometryRecord> dynamicGeometries;
 XRAY_R5_BINDING_instances StructuredBuffer<R5InstanceRecord> instances;
 XRAY_R5_BINDING_draws StructuredBuffer<R5DrawRecord> draws;
-XRAY_R5_BINDING_dynamicVertexData ByteAddressBuffer dynamicVertexData;
 XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
 XRAY_R5_BINDING_materialTextures Texture2D<float4> materialTextures[];
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
@@ -85,36 +82,17 @@ R5TransparentVertexOutput vs_transparent(uint vertexIndex : SV_VertexID,
 {
     R5FrameData frame = frameData[0];
     R5DrawRecord draw = draws[drawIndex];
-    R5InstanceRecord instance = instances[draw.instanceIndex];
+    R5InstanceRecord instance = instances[r5_draw_instance(draw)];
     uint kind = r5_transparent_kind(draw.flags);
     R5TransparentVertexOutput output;
-    float3 localPosition;
-    float3 localNormal;
-    float hemi;
-    uint packedColor = 0u;
-    // As in vs_rigid, only a branch keeps a draw from reading the other buffers.
-    [branch]
-    if ((draw.flags & XRAY_R5_DRAW_DYNAMIC_GEOMETRY) != 0u)
-    {
-        R5GeometryRecord geometry = dynamicGeometries[draw.geometryIndex];
-        localPosition = r5_pull_position(dynamicVertexData, geometry, vertexIndex);
-        localNormal = r5_pull_normal(dynamicVertexData, geometry, vertexIndex);
-        hemi = r5_pull_hemi(dynamicVertexData, geometry, vertexIndex);
-        output.uv = r5_pull_uv0(dynamicVertexData, geometry, vertexIndex);
-        output.lightmapUv = r5_pull_lod_uv1(dynamicVertexData, geometry, vertexIndex);
-        packedColor = dynamicVertexData.Load(r5_vertex_address(
-            geometry, vertexIndex, geometry.normalOffsetBytes));
-    }
-    else
-    {
-        R5GeometryRecord geometry = geometries[draw.geometryIndex];
-        localPosition = r5_pull_physical_position(geometry, vertexIndex);
-        localNormal = r5_pull_physical_normal(geometry, vertexIndex);
-        hemi = r5_pull_physical_hemi(geometry, vertexIndex);
-        output.uv = r5_pull_physical_uv0(geometry, vertexIndex);
-        output.lightmapUv = r5_pull_physical_lod_uv1(geometry, vertexIndex);
-    }
-    float3 worldPosition = r5_transform_position(instance, localPosition);
+    uint64_t vertex = r5_vertex_address(draw.vertexAddress, vertexIndex);
+    R5VertexSurface source = r5_vertex_surface(vertex);
+    // The vertices of a sprite have a color instead.
+    uint packedColor = source.normal;
+    float hemi = r5_upper_byte(source.normal);
+    output.uv = source.uv;
+    output.lightmapUv = r5_vertex_extra(vertex).uv;
+    float3 worldPosition = r5_transform_position(instance, r5_vertex_place(vertex).position);
     float4 clipPosition = r5_draw_clip_position(frame, draw.flags, worldPosition);
     output.position = r5_apply_draw_depth_range(clipPosition, draw.flags);
     output.clipDepth = clipPosition.z;
@@ -122,8 +100,7 @@ R5TransparentVertexOutput vs_transparent(uint vertexIndex : SV_VertexID,
     output.reflection = 0.0;
     output.hemiLight = 0.0;
     output.sunLight = 0.0;
-    output.materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
-        instance.materialIndex : draw.materialIndex;
+    output.materialIndex = r5_draw_material(draw);
     output.drawFlags = draw.flags;
     // effects_sun.vs.
     if (kind == R5_TRANSPARENT_PLAIN_SKY)
@@ -138,7 +115,8 @@ R5TransparentVertexOutput vs_transparent(uint vertexIndex : SV_VertexID,
         return output;
     }
 
-    float3 normal = r5_transform_direction(instance, localNormal);
+    float3 normal = r5_transform_direction(instance,
+        r5_unpack_direction(source.normal));
     // vert.vs and lmape.vs do not swizzle their D3DCOLOR normal, so R4 shades
     // these level surfaces with x and z exchanged.
     if (kind == R5_TRANSPARENT_LEVEL || kind == R5_TRANSPARENT_LEVEL_REFLECTION)

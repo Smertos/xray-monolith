@@ -585,8 +585,6 @@ struct R5RenderDeviceRender::Impl
             {"builtin.environment.colorMap1", "texture2d<environment>"},
             {"builtin.environment.visorCracks", "texture2d<environment>"},
             {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
-            {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
-            {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
             {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
             {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
             {"builtin.scene.grassBlades", "storage_buffer<R5GrassBlade>"},
@@ -616,7 +614,8 @@ struct R5RenderDeviceRender::Impl
         stop_preparing_shaders();
         prepared_shaders = {};
         shaders_stop = false;
-        const auto prepare = [this, half_floats = core->shader_float16()]() noexcept
+        const auto prepare = [this, half_floats = core->shader_float16(),
+                                 vertex_waves = core->vertex_waves()]() noexcept
         {
             xray::profiler::name_thread("R5 shaders");
             try
@@ -624,6 +623,7 @@ struct R5RenderDeviceRender::Impl
                 xray::render::r5::R5RenderGraphShaderCompiler compiler(
                     read_unless_stopped, &shaders_stop, &shader_runtime.cache());
                 compiler.use_half_floats(half_floats);
+                compiler.use_vertex_waves(vertex_waves);
                 xray::render::r5::R5RenderGraphRuntime graph(
                     read_unless_stopped, &shaders_stop, render_graph_builtins(), &compiler);
                 std::string diagnostics;
@@ -1099,6 +1099,7 @@ void R5RenderDeviceRender::Create(HWND, u32& width, u32& height, float& half_wid
         return;
 
     m_impl->graph_shader_compiler.use_half_floats(m_impl->core->shader_float16());
+    m_impl->graph_shader_compiler.use_vertex_waves(m_impl->core->vertex_waves());
     m_impl->load_bootstrap_render_graph();
     m_impl->prepare_gameplay_shaders();
     m_impl->publish_ui_renderer();

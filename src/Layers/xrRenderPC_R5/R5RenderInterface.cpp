@@ -2256,7 +2256,7 @@ struct R5RenderInterface::Impl
     std::unique_ptr<CDetailManager> details;
     std::vector<DetailResource> detail_resources;
     std::vector<xray::render::r5::R5GpuGrassBlade> grass_blades;
-    std::vector<xray::render::r5::R5GpuGrassBatch> grass_batches;
+    std::vector<xray::render::r5::R5SceneGrassBatch> grass_batches;
     std::vector<GrassShadow> grass_shadows;
     // What the thread of the grass gets from the main thread, and tells it.
     std::vector<bool> grass_models;
@@ -7872,7 +7872,7 @@ void R5RenderInterface::describe_shadow_map(const xray::render::r5::FrameLight& 
     else if (moving)
         map.moving = "an object that came, went or moved";
     const R5GameplaySceneSnapshot& scene = m_impl->gameplay_scene_scratch;
-    for (const R5GpuDrawRecord& draw : scene.draws)
+    for (const R5SceneDraw& draw : scene.draws)
     {
         const auto family = static_cast<R5GameplayShaderFamily>(draw.family_index);
         if ((draw.flags & (R5GameplayDrawDomainMask | R5GameplayDrawCameraOnly)) != 0 ||

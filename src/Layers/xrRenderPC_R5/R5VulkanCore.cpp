@@ -1339,6 +1339,7 @@ bool VulkanCore::create_device()
             "R5 requires subgroup arithmetic and ballot in fragment shaders");
         return false;
     }
+    vertex_waves_ = (vulkan11_properties.subgroupSupportedStages & VK_SHADER_STAGE_VERTEX_BIT) != 0;
     const bool descriptor_indexing =
         supported_vulkan12.descriptorIndexing &&
         supported_vulkan12.runtimeDescriptorArray &&
@@ -4308,7 +4309,8 @@ bool VulkanCore::ensure_gameplay_upload_capacity(
     const VkBufferCreateInfo buffer_info = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .size = grown,
-        .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+            VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
     };
     VkResult result = vkCreateBuffer(device_, &buffer_info, nullptr, &buffer);
@@ -4347,6 +4349,9 @@ bool VulkanCore::ensure_gameplay_upload_capacity(
     upload.memory = memory;
     upload.mapped = mapped;
     upload.capacity = grown;
+    const VkBufferDeviceAddressInfo address = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = buffer};
+    upload.address = vkGetBufferDeviceAddress(device_, &address);
     upload.static_revision = 0;
     return true;
 }
@@ -4367,7 +4372,7 @@ void VulkanCore::omit_unusable_gameplay_resources()
     };
     const auto material_usable = [&](std::uint32_t slot)
     {
-        if (slot >= sampled_opaque_materials_.size() ||
+        if (slot > R5GpuDrawMaxIndex || slot >= sampled_opaque_materials_.size() ||
             !sampled_opaque_materials_[slot].occupied)
         {
             return false;
@@ -4393,7 +4398,7 @@ void VulkanCore::omit_unusable_gameplay_resources()
                 });
     };
     std::size_t batches = 0;
-    const auto skin_usable = [&](const R5GpuDrawRecord& draw)
+    const auto skin_usable = [&](const R5SceneDraw& draw)
     {
         const MeshResource& mesh = meshes_[draw.geometry_index];
         const std::uint32_t palette =
@@ -4406,16 +4411,17 @@ void VulkanCore::omit_unusable_gameplay_resources()
             batches <= R5MaxSkinBatches;
     };
     std::uint32_t omitted = omit_unusable_r5_gameplay_draws(gameplay_scene_,
-        [&](const R5GpuDrawRecord& draw)
+        [&](const R5SceneDraw& draw)
         {
             const bool geometry_usable =
                 (draw.flags & R5GameplayDrawDynamicGeometry) != 0 ?
                 draw.geometry_index < gameplay_scene_.dynamic_geometries.size() :
                 mesh_usable(draw.geometry_index) && skin_usable(draw);
-            return geometry_usable && material_usable(draw.material_index);
+            return geometry_usable && draw.instance_index <= R5GpuDrawMaxIndex &&
+                material_usable(draw.material_index);
         });
     std::size_t blade_count = 0;
-    for (R5GpuGrassBatch& batch : gameplay_scene_.grass_batches)
+    for (R5SceneGrassBatch& batch : gameplay_scene_.grass_batches)
     {
         blade_count += batch.blade_count;
         if (batch.index_count == 0 || (mesh_usable(batch.geometry_index) &&
@@ -4522,7 +4528,7 @@ bool VulkanCore::place_draw_indices(std::string& diagnostics)
             static_cast<std::uint32_t>(gameplay_scene_.dynamic_indices.size()), frame_first,
             diagnostics))
         return false;
-    for (R5GpuDrawRecord& draw : gameplay_scene_.draws)
+    for (R5SceneDraw& draw : gameplay_scene_.draws)
     {
         draw.first_index += (draw.flags & R5GameplayDrawDynamicGeometry) != 0 ? frame_first :
             meshes_[draw.geometry_index].canonical_addresses.first_index;
@@ -4540,7 +4546,7 @@ bool VulkanCore::place_skinned_draws(std::string& diagnostics)
     skin_batches_.clear();
     skinned_geometries_.clear();
     VkDeviceSize size = 0;
-    for (R5GpuDrawRecord& draw : gameplay_scene_.draws)
+    for (R5SceneDraw& draw : gameplay_scene_.draws)
     {
         const std::uint32_t palette =
             gameplay_scene_.instances[draw.instance_index].skin_palette_offset;
@@ -4601,7 +4607,7 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     }
     else
         geometry_generations.assign(meshes_.size(), 0);
-    for (const R5GpuDrawRecord& draw : gameplay_scene_.draws)
+    for (const R5SceneDraw& draw : gameplay_scene_.draws)
     {
         if ((draw.flags & R5GameplayDrawDynamicGeometry) != 0 ||
             meshes_[draw.geometry_index].bone_count != 0)
@@ -4609,7 +4615,7 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         geometry_generations[draw.geometry_index] =
             meshes_[draw.geometry_index].generation;
     }
-    for (const R5GpuGrassBatch& batch : gameplay_scene_.grass_batches)
+    for (const R5SceneGrassBatch& batch : gameplay_scene_.grass_batches)
     {
         if (batch.index_count != 0)
         {
@@ -4643,11 +4649,11 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     }
     else
         material_generations.assign(sampled_opaque_materials_.size(), 0);
-    for (const R5GpuDrawRecord& draw : gameplay_scene_.draws)
+    for (const R5SceneDraw& draw : gameplay_scene_.draws)
     {
         material_generations[draw.material_index] = sampled_opaque_materials_[draw.material_index].generation;
     }
-    for (const R5GpuGrassBatch& batch : gameplay_scene_.grass_batches)
+    for (const R5SceneGrassBatch& batch : gameplay_scene_.grass_batches)
     {
         if (batch.index_count != 0)
         {
@@ -4924,8 +4930,6 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         return false;
     const std::vector<R5GpuGeometryRecord>& geometries = gameplay_static_cache_.geometries;
     const std::vector<R5GpuMaterialRecord>& materials = gameplay_static_cache_.materials;
-    const std::vector<R5GpuGeometryRecord>& dynamic_geometries =
-        gameplay_scene_.dynamic_geometries;
     const std::vector<R5CanonicalVertex>& dynamic_vertices =
         gameplay_scene_.dynamic_vertices;
     const std::vector<std::uint16_t>& dynamic_indices =
@@ -4960,21 +4964,36 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
            &gameplay_scene_.sun_shadow, sizeof(gameplay_scene_.sun_shadow), false);
     append(frame_segments, frame_capacity, "builtin.scene.instances", gameplay_scene_.instances.data(),
            gameplay_scene_.instances.size() * sizeof(R5GpuInstanceRecord), false);
-    append(frame_segments, frame_capacity, "builtin.scene.draws", gameplay_scene_.draws.data(), gameplay_scene_.draws.size() * sizeof(R5GpuDrawRecord), false);
+    // Filled below, when the place of all vertices is known.
+    gpu_draws_.resize(gameplay_scene_.draws.size());
+    append(frame_segments, frame_capacity, "builtin.scene.draws", gpu_draws_.data(),
+           gpu_draws_.size() * sizeof(R5GpuDrawRecord), false);
     append(frame_segments, frame_capacity, "builtin.scene.grassBlades",
            gameplay_scene_.grass_blades.data(),
            gameplay_scene_.grass_blades.size() * sizeof(R5GpuGrassBlade), false);
-    append(frame_segments, frame_capacity, "builtin.scene.grassBatches",
-           gameplay_scene_.grass_batches.data(),
-           gameplay_scene_.grass_batches.size() * sizeof(R5GpuGrassBatch), false);
-    append(frame_segments, frame_capacity, "builtin.scene.dynamicGeometries", dynamic_geometries.data(),
-           dynamic_geometries.size() * sizeof(R5GpuGeometryRecord), false);
+    gpu_grass_batches_.clear();
+    for (const R5SceneGrassBatch& batch : gameplay_scene_.grass_batches)
+    {
+        // Without indices, a batch draws nothing, and need not have a mesh.
+        if (batch.index_count == 0)
+            gpu_grass_batches_.emplace_back();
+        else
+        {
+            const R5GpuMaterialRecord& material = materials[batch.material_index];
+            gpu_grass_batches_.push_back({geometries[batch.geometry_index].vertex_address,
+                material.texture_and_sampler[0], material.material_coordinate, batch.wind,
+                batch.wave});
+        }
+    }
+    append(frame_segments, frame_capacity, "builtin.scene.grassBatches", gpu_grass_batches_.data(),
+           gpu_grass_batches_.size() * sizeof(R5GpuGrassBatch), false);
     // record_pending() copies them to the index buffer.
     append(frame_segments, frame_capacity, "indices of the frame", dynamic_indices.data(),
            dynamic_indices.size() * sizeof(std::uint16_t), false);
     gameplay_uploads_[frame_index_].indices_offset = frame_segments.back().offset;
-    append(frame_segments, frame_capacity, "builtin.scene.dynamicVertexData", dynamic_vertices.data(),
+    append(frame_segments, frame_capacity, "vertices of the frame", dynamic_vertices.data(),
            dynamic_vertices.size() * sizeof(R5CanonicalVertex), false);
+    const VkDeviceSize dynamic_vertices_offset = frame_segments.back().offset;
     append(frame_segments, frame_capacity, "builtin.scene.geometries",
            geometries.data(), geometries.size() * sizeof(R5GpuGeometryRecord), false);
     append(frame_segments, frame_capacity, "builtin.scene.materials",
@@ -5003,6 +5022,15 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     GameplayUploadFrame& upload = gameplay_uploads_[frame_index_];
     if (!ensure_gameplay_upload_capacity(upload, frame_capacity, diagnostics))
         return false;
+    for (std::size_t index = 0; index != gpu_draws_.size(); ++index)
+    {
+        const R5SceneDraw& draw = gameplay_scene_.draws[index];
+        const VkDeviceAddress vertices = (draw.flags & R5GameplayDrawDynamicGeometry) != 0 ?
+            upload.address + dynamic_vertices_offset +
+                gameplay_scene_.dynamic_geometries[draw.geometry_index].position_offset_bytes :
+            geometries[draw.geometry_index].vertex_address;
+        gpu_draws_[index] = r5_gpu_draw(draw, vertices, materials[draw.material_index]);
+    }
     set_frame_profile_cpu(FrameProfileStage::SceneBufferPrepare,
         std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - profile_begin).count());
@@ -7405,7 +7433,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             {
                 // SV_InstanceID is the index of the blade.
                 std::uint32_t first = 0;
-                for (const R5GpuGrassBatch& batch : gameplay_scene_.grass_batches)
+                for (const R5SceneGrassBatch& batch : gameplay_scene_.grass_batches)
                 {
                     if (batch.index_count != 0)
                     {
@@ -7425,7 +7453,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                     gameplay_scene_.draws, node.ordered_stream);
                 for (std::uint32_t index = range.first; index != range.end; ++index)
                 {
-                    const R5GpuDrawRecord& draw = gameplay_scene_.draws[index];
+                    const R5SceneDraw& draw = gameplay_scene_.draws[index];
                     vkCmdDrawIndexed(command, draw.index_count, 1, draw.first_index,
                         std::bit_cast<std::int32_t>(draw.vertex_offset), index);
                 }
