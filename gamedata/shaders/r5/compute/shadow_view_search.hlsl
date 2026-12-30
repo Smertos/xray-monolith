@@ -16,8 +16,8 @@ XRAY_R5_BINDING_shadowSearch RWStructuredBuffer<R5ShadowSearch> shadowSearch;
 XRAY_R5_BINDING_gbufferNormal Texture2D<float2> gbufferNormal;
 XRAY_R5_BINDING_gbufferMaterial Texture2D<float4> gbufferMaterial;
 XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
-#ifdef XRAY_R5_BINDING_materialSamplers
-XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
+#ifdef XRAY_R5_BINDING_cellDepths
+XRAY_R5_BINDING_cellDepths StructuredBuffer<R5CellDepths> cellDepths;
 #endif
 #include "compute/screen_cells.hlsl"
 
@@ -76,7 +76,7 @@ void r5_mark_views(uint slot, uint firstView, uint views)
     }
 }
 
-#ifndef XRAY_R5_BINDING_materialSamplers
+#ifndef XRAY_R5_BINDING_cellDepths
 [numthreads(64, 1, 1)]
 void cs_shadow_views_sample(uint3 dispatchThread : SV_DispatchThreadID)
 {
@@ -160,8 +160,8 @@ void cs_shadow_views_find(uint3 dispatchThread : SV_DispatchThreadID)
     }
     if (all(near == 0u))
         return;
-    float2 range = r5_cell_depths(cell).xy;
-    if (range.y <= 0.0)
+    R5CellDepths depths = cellDepths[r5_cell_index(r5_cell_place(dispatchThread.x))];
+    if (depths.nearest >= 1.0)
         return;
 
     // The box around the part of the view between these depths.
@@ -171,8 +171,8 @@ void cs_shadow_views_find(uint3 dispatchThread : SV_DispatchThreadID)
     float2 size = float2(cell.last - cell.first) * texel;
     float3 center = rays.forward + middle.x * rays.right + middle.y * rays.up;
     float3 extent = size.x * abs(rays.right) + size.y * abs(rays.up);
-    float nearest = r5_world_view_depth(frameData[0], range.x);
-    float farthest = r5_world_view_depth(frameData[0], range.y);
+    float nearest = r5_world_view_depth(frameData[0], depths.nearest);
+    float farthest = r5_world_view_depth(frameData[0], depths.farthest);
     float3 low = min((center - extent) * nearest, (center - extent) * farthest);
     float3 high = max((center + extent) * nearest, (center + extent) * farthest);
     // The pixels compute their positions with other rounding errors.

@@ -459,6 +459,16 @@ struct R5LightRecord
     uint pad0;
 };
 
+// What a cell of the screen shows, as if the hands belonged to the world.
+struct R5CellDepths
+{
+    // 1 if the cell shows only the sky.
+    float nearest;
+    float farthest;
+    // 1 if the cell shows any sky, else 0.
+    float sky;
+};
+
 // One bit for each light that can reach the tile of the screen.
 struct R5LightTile
 {

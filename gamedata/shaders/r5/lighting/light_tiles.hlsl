@@ -17,9 +17,11 @@ bool r5_has_light_tiles(uint lightCount)
     return lightCount > 2u;
 }
 
+// A tile covers 2x2 cells of screen_cells.hlsl.
 uint2 r5_light_tile_size(R5FrameData frame)
 {
-    return (uint2(frame.resolutionAndInvResolution.xy) + R5_LIGHT_TILES - 1u) / R5_LIGHT_TILES;
+    const uint2 cells = 2u * R5_LIGHT_TILES;
+    return (uint2(frame.resolutionAndInvResolution.xy) + cells - 1u) / cells * 2u;
 }
 
 uint r5_light_tile_index(uint2 tile)

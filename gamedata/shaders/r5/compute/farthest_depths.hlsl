@@ -32,8 +32,7 @@ void cs_farthest_depths(uint3 dispatchThread : SV_DispatchThreadID, uint member 
         }
     }
     float farthest = -r5_smallest(-depths);
-    uint2 place = r5_cell_place(dispatchThread.x);
-    farthestDepths[place.y * R5_CELLS.x + place.x] = farthest;
+    farthestDepths[r5_cell_index(r5_cell_place(dispatchThread.x))] = farthest;
     uint ofWave = asuint(WaveActiveMax(farthest));
     if (WaveIsFirstLane())
         InterlockedMax(groupFarthest, ofWave);

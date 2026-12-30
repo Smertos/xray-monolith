@@ -1,19 +1,25 @@
 #include "common/abi_types.hlsl"
-#include "common/fog.hlsl"
+#include "common/view_ray.hlsl"
 #include "lighting/light_tiles.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_lights StructuredBuffer<R5LightRecord> lights;
 XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
-XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
+XRAY_R5_BINDING_cellDepths StructuredBuffer<R5CellDepths> cellDepths;
 XRAY_R5_BINDING_lightTiles RWStructuredBuffer<R5LightTile> lightTiles;
+#include "compute/screen_cells.hlsl"
 
-// Shells around the camera that grow by a third, from 0.25 m to 1.7 km. A tile
-// marks the shells of its pixels, so a light between a near and a far surface
-// does not count.
+// Shells around the camera that grow by a third, from 0.25 m to 1.7 km. A tile marks the
+// shells of its four cells, so a light between a near and a far surface seldom counts.
 uint r5_light_shell(float cameraDistance)
 {
     return uint(clamp((log2(max(cameraDistance, 0.001)) + 2.0) * 2.5, 0.0, 31.0));
+}
+
+// A bit for each shell between two distances.
+uint r5_light_shells(float nearest, float farthest)
+{
+    return (~0u << r5_light_shell(nearest)) & (~0u >> (31u - r5_light_shell(farthest)));
 }
 
 struct R5LightSphere
@@ -62,20 +68,21 @@ void cs_light_tiles(uint3 dispatchThread : SV_DispatchThreadID)
     uint2 first = tile * size;
     uint2 last = min(first + size, uint2(frame.resolutionAndInvResolution.xy));
 
+    // The distances of the pixels lie between these, and the pixels compute them with other
+    // rounding errors.
+    float4 corners = float4(first, last) * frame.resolutionAndInvResolution.zwzw * 2.0 - 1.0;
+    float4 lengths = r5_ray_lengths(r5_view_rays(frame), corners.xzxz, corners.yyww);
+    float shortest = r5_smallest(lengths) * 0.998;
+    float longest = -r5_smallest(-lengths) * 1.002;
     uint shells = 0u;
-    for (uint y = first.y; y < last.y; ++y)
+    [unroll]
+    for (uint index = 0u; index < 4u; ++index)
     {
-        for (uint x = first.x; x < last.x; ++x)
-        {
-            float depth = sceneDepth.Load(int3(x, y, 0));
-            if (r5_is_sky(depth))
-                continue;
-            float2 uv = (float2(x, y) + 0.5) * frame.resolutionAndInvResolution.zw;
-            float3 position = r5_lit_position(
-                frame, r5_depth_domain(depth), uv * 2.0 - 1.0, depth);
-            shells |= 1u << r5_light_shell(
-                distance(position, frame.cameraPosition.xyz));
-        }
+        R5CellDepths cell = cellDepths[r5_cell_index(tile * 2u + uint2(index & 1u, index >> 1u))];
+        if (cell.nearest < 1.0)
+            shells |= r5_light_shells(
+                shortest * r5_world_view_depth(frame, cell.nearest) - 0.02,
+                longest * r5_world_view_depth(frame, cell.farthest) + 0.02);
     }
 
     R5LightTile result = (R5LightTile)0;
@@ -86,10 +93,8 @@ void cs_light_tiles(uint3 dispatchThread : SV_DispatchThreadID)
         {
             R5LightSphere sphere = r5_light_sphere(lights[lightIndex]);
             float cameraDistance = distance(sphere.center, frame.cameraPosition.xyz);
-            uint nearest = r5_light_shell(cameraDistance - sphere.radius);
-            uint farthest = r5_light_shell(cameraDistance + sphere.radius);
-            uint reached = (~0u << nearest) & (~0u >> (31u - farthest));
-            if ((shells & reached) == 0u)
+            if ((shells & r5_light_shells(cameraDistance - sphere.radius,
+                    cameraDistance + sphere.radius)) == 0u)
                 continue;
             float4 center = float4(sphere.center, 1.0);
             float4 outside = float4(dot(planes.sides[0], center), dot(planes.sides[1], center),

@@ -21,6 +21,7 @@
     "r5/rendergraphs/nodes/gameplay_grass.json",
     "r5/rendergraphs/nodes/gameplay_wallmarks.json",
     "r5/rendergraphs/nodes/gameplay_sun_views_begin.json",
+    "r5/rendergraphs/nodes/gameplay_cell_depths.json",
     "r5/rendergraphs/nodes/gameplay_sun_views.json",
     "r5/rendergraphs/nodes/gameplay_sun_cull0.json",
     "r5/rendergraphs/nodes/gameplay_sun_cull1.json",
