@@ -140,6 +140,8 @@ struct FrameStatisticsSnapshot
     std::array<FrameStatisticsMetric,
         static_cast<std::size_t>(FrameProfileStage::Count)> cpu = {};
     std::vector<FrameStatisticsNode> nodes;
+    // From the begin of the first node to the end of the last one.
+    FrameStatisticsMetric gpu;
     std::uint64_t completed_frames = 0;
 };
 

@@ -189,6 +189,8 @@ void R5Benchmark::load_graph(std::size_t index, VulkanCore& core, R5ShaderCache&
         if (!Console->GetCommand(name.c_str()))
             return fail_variant(index, "there is no console command " + name);
     }
+    // A setting can change the plan of the graph.
+    apply_settings(index);
     void* const folder = const_cast<std::string*>(&plan.folder);
     R5RenderGraphShaderCompiler compiler(read_variant_file, folder, &cache);
     compiler.use_half_floats(core.shader_float16());
@@ -198,6 +200,7 @@ void R5Benchmark::load_graph(std::size_t index, VulkanCore& core, R5ShaderCache&
     std::string diagnostics;
     if (!variants_[index].graph->stage_reload("r5/rendergraphs/gameplay.json", diagnostics))
         fail_variant(index, std::move(diagnostics));
+    restore_settings();
 }
 
 void R5Benchmark::fail_variant(std::size_t variant, std::string error)
@@ -333,6 +336,8 @@ void R5Benchmark::add_sample(const VulkanCore& core, double frame_ms)
     const profiler::GpuClock clock = profiler::frame_history().gpu_clock();
     turn.gpu_mhz.push_back(clock.known ? clock.mhz : 0.f);
     turn.gpu_limits |= clock.limits;
+    if (core.frame_statistics().gpu.available)
+        turn.gpu_ms.push_back(static_cast<float>(core.frame_statistics().gpu.milliseconds));
     for (const FrameStatisticsNode& node : core.frame_statistics().nodes)
     {
         if (node.gpu.available)
@@ -438,6 +443,7 @@ void R5Benchmark::write(const VulkanCore& core, std::string_view end) const
             json.text("variant", plan_.variants[turn.variant].name);
             json.integer("round", turn.round);
             json.numbers("frame_ms", turn.frame_ms);
+            json.numbers("gpu_ms", turn.gpu_ms);
             json.numbers("gpu_mhz", turn.gpu_mhz);
             json.begin_array("gpu_limits");
             if (clock)
