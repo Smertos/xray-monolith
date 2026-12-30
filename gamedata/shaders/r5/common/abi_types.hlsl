@@ -70,6 +70,7 @@ struct R5FrameData
     float4 environmentHemi;
     // a: specular strength, as in R5LightRecord.
     float4 sunColor;
+    // w: 1 if the sun reaches the view for certain; see r5_sun_reaches_view of the engine.
     float4 sunDirection;
     float4 skyColorAndWeight;
     float4 skyRotationAndPadding;
@@ -448,6 +449,41 @@ struct R5ShadowViewState
 bool r5_draws_shadow_view(R5ShadowViewState state)
 {
     return state.outdated != 0u && state.needed != 0u;
+}
+
+// What the frame reads of a shadow map of the sun; see sun_views.hlsl. Integers, because
+// all threads lower them at once.
+struct R5SunViewState
+{
+    // In the clip space of the map: the smallest x and y, minus the largest x and y.
+    int4 edges;
+    // Minus the largest depth.
+    int farthest;
+    // Of the first map, for all of them: whether a pixel can see the sky at all.
+    uint seesSky;
+    uint2 pad0;
+};
+static const float XRAY_R5_SUN_VIEW_SCALE = 16777216.0;
+
+struct R5SunView
+{
+    // Nothing outside this part of the map is read, nor behind this depth. In clip space:
+    // the smallest x and y, and the largest. If the map is not needed, none is inside.
+    float4 bounds;
+    float farthest;
+    bool needed;
+};
+
+R5SunView r5_sun_view(StructuredBuffer<R5SunViewState> states, uint cascade)
+{
+    R5SunViewState state = states[cascade];
+    R5SunView view;
+    view.needed = states[0].seesSky != 0u && all(state.edges.xy <= -state.edges.zw);
+    view.bounds = view.needed ?
+        float4(state.edges.xy, -state.edges.zw) / XRAY_R5_SUN_VIEW_SCALE :
+        float4(1.0, 1.0, -1.0, -1.0);
+    view.farthest = view.needed ? float(-state.farthest) / XRAY_R5_SUN_VIEW_SCALE : 0.0;
+    return view;
 }
 
 // VkDrawIndirectCommand.

@@ -9,6 +9,7 @@
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_sunShadowData StructuredBuffer<R5SunShadowData> sunShadowData;
+XRAY_R5_BINDING_sunViews StructuredBuffer<R5SunViewState> sunViews;
 XRAY_R5_BINDING_gbufferAlbedo Texture2D<float4> gbufferAlbedo;
 XRAY_R5_BINDING_gbufferNormalGloss Texture2D<float4> gbufferNormalGloss;
 XRAY_R5_BINDING_gbufferMaterial Texture2D<float4> gbufferMaterial;
@@ -115,6 +116,9 @@ float r5_sun_shadow(float3 worldPosition, float3 normal)
     if (viewDistance > shadow.splitDistances.z ||
         (shadow.settings.x & (1u << cascade)) == 0u)
         return 1.0;
+    // The whole picture shows a closed room, and the maps are empty.
+    if (sunViews[0].seesSky == 0u)
+        return 0.0;
 
     float sunCosine = dot(normal, -normalize(frame.sunDirection.xyz));
     float3 slopeOffset = normal * sqrt(saturate(1.0 - sunCosine * sunCosine));

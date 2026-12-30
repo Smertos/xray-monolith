@@ -55,6 +55,9 @@ enough memory for its copy. The main menu has only `final.png`.
   date that the frame did not draw, because its lamp lights nothing in the picture.
   `moving` names the first thing in the view that moves. `draws` and `triangles` are what
   the view draws, or would draw.
+- `sun_shadow_maps_read`: the share of each of the three shadow maps of the sun that the
+  frame reads. All are 0 without a sun, and in a view that shows no sky and nothing that
+  sees the sky, such as a cellar. The maps are not drawn then.
 - `draws`: what the frame submitted, grouped by object, model, shader and textures.
   `seen_by` tells whether the camera or only a shadow map needs it. Grass and the
   interface are not listed.

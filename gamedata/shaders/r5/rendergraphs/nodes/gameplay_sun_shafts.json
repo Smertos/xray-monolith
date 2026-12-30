@@ -10,6 +10,7 @@
     "exposure": {"source": "gameplay_exposure.state", "type": "storage_buffer<R5ExposureState>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
     "sceneDepth": {"source": "gameplay_rigid.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "sunShadowData": {"source": "builtin.frame.sunShadowData", "type": "storage_buffer<R5SunShadowData>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
+    "sunViews": {"source": "gameplay_sun_views_begin.sunViews", "type": "storage_buffer<R5SunViewState>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
     "sunShadow2": {"source": "gameplay_sun_shadow2.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}},
     "sceneColor": {"source": "gameplay_clouds.sceneColor", "type": "image2d<display_color>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "load", "store": "store"}},

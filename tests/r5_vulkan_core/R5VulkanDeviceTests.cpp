@@ -753,6 +753,8 @@ enum class Shaders
     WithoutLightTiles,
     // All leaves are far ones, which one pass draws.
     WithoutNearLeaves,
+    // Every surface may see the sun, so all shadow maps of the sun are drawn.
+    WithoutClosedRooms,
     // The same files, with 32 bits for each value.
     WithoutHalfFloats,
 };
@@ -762,11 +764,16 @@ bool ReadChangedShaderFile(void* context, std::string_view path, std::vector<std
 {
     if (!ReadShaderFile(context, path, bytes))
         return false;
-    constexpr bool Tiles = Variant == Shaders::WithoutLightTiles;
-    if (path.ends_with(Tiles ? "lighting/light_tiles.hlsl" : "compute/cull_classify.hlsl"))
+    constexpr std::array<std::string_view, 3> Change =
+        Variant == Shaders::WithoutLightTiles ? std::array<std::string_view, 3>{
+            "lighting/light_tiles.hlsl", "lightCount > 16u", "lightCount > 999"} :
+        Variant == Shaders::WithoutNearLeaves ? std::array<std::string_view, 3>{
+            "compute/cull_classify.hlsl", "NearLeafDistance = 40.0", "NearLeafDistance = -9e9"} :
+        std::array<std::string_view, 3>{
+            "compute/sun_views.hlsl", "R5_SEES_SKY = 2.5", "R5_SEES_SKY = -99"};
+    if (path.ends_with(Change[0]))
     {
-        constexpr std::string_view Old = Tiles ? "lightCount > 16u" : "NearLeafDistance = 40.0";
-        constexpr std::string_view New = Tiles ? "lightCount > 999" : "NearLeafDistance = -9e9";
+        constexpr std::string_view Old = Change[1], New = Change[2];
         static_assert(Old.size() == New.size());
         const auto found = std::ranges::search(bytes, std::as_bytes(std::span(Old)));
         Require(!found.empty(), std::string(path) + " has changed");
@@ -787,9 +794,12 @@ const R5LoadedRenderGraph& LoadGraph(
         ReadChangedShaderFile<Shaders::WithoutLightTiles>, &root);
     static R5RenderGraphShaderCompiler without_near_leaves(
         ReadChangedShaderFile<Shaders::WithoutNearLeaves>, &root);
+    static R5RenderGraphShaderCompiler without_closed_rooms(
+        ReadChangedShaderFile<Shaders::WithoutClosedRooms>, &root);
     static std::map<std::tuple<std::string, Shaders, bool>, R5RenderGraphRuntime> runtimes;
     R5RenderGraphShaderCompiler& compiler = shaders == Shaders::WithoutLightTiles ? without_tiles :
-        shaders == Shaders::WithoutNearLeaves ? without_near_leaves : shipped;
+        shaders == Shaders::WithoutNearLeaves ? without_near_leaves :
+        shaders == Shaders::WithoutClosedRooms ? without_closed_rooms : shipped;
     compiler.use_half_floats(half_floats);
     R5RenderGraphRuntime& runtime = runtimes.try_emplace(
         {path, shaders, half_floats}, ReadShaderFile, &root,
@@ -5115,6 +5125,209 @@ void NearLeavesLookTheSameInTwoPasses()
     Require(leaf_pixels > 200'000, "the scenes have too few near leaves");
 }
 
+// The frame draws only the parts of the sun's shadow maps that a pixel reads. The CPU looks
+// here at every pixel of random scenes, with the hands and the sun shafts.
+void SunMapsHoldWhatTheFrameReads()
+{
+    ColorDevice device;
+    constexpr int Width = 480;
+    constexpr int Height = 270;
+    device.window.pixel_extent = {Width, Height};
+    RequireStatus(device.core.begin_frame(device.window), Status::SwapchainRecreated, "no new swapchain");
+    device.publish_graph();
+    const auto material = device.core.create_sampled_opaque_material(device.create_solid({.5f, .5f, .5f}));
+    std::mt19937 random(5);
+    const auto between = [&random](float low, float high) {
+        return std::uniform_real_distribution<float>(low, high)(random);
+    };
+    const auto unproject = [](const std::array<float, 16>& matrix, double x, double y, double depth) {
+        std::array<double, 3> result;
+        const auto row = [&](int index) {
+            return matrix[index * 4] * x + matrix[index * 4 + 1] * y +
+                matrix[index * 4 + 2] * (1. - depth) + matrix[index * 4 + 3];
+        };
+        for (int axis = 0; axis != 3; ++axis)
+            result[axis] = row(axis) / row(3);
+        return result;
+    };
+    std::array<int, 3> drawn = {}, skipped = {};
+    int closed_rooms = 0;
+    double smallest_share = 1.;
+    for (int scene_index = 0; scene_index != 40; ++scene_index)
+    {
+        const std::string name = "scene " + std::to_string(scene_index);
+        const bool shafts = scene_index % 4 == 1, room = scene_index % 5 == 2, sky = scene_index % 3 != 0;
+        r4::Scene scene = DaylightScene();
+        const r4::Color sun = r4::normalize({between(-1.f, 1.f), between(-1.f, -.2f), between(-1.f, 1.f)});
+        std::ranges::copy(sun, scene.sun_direction.begin());
+        device.set_environment(scene);
+        look_along_z(device.frame, 1.17f, .66f);
+        device.frame.resolution_and_inverse = {Width, Height, 1.f / Width, 1.f / Height};
+        device.frame.sun_shafts = {shafts ? .5f : 0.f, 15.f, 0.f, 0.f};
+        const auto quality = r5_sun_quality(static_cast<R5SunQuality>(scene_index % 5), 2048);
+        device.sun_shadow = SunShadow(scene, .66f, shafts, quality);
+        device.draws.clear();
+        device.triangles.clear();
+        const auto add = [&](std::array<float, 3> center, float size, float hemi, std::uint32_t flags = 0) {
+            device.add_draw(material, 1.f, 0x0080ff80u | std::to_integer<std::uint32_t>(Unorm(hemi)) << 24,
+                R5GameplayShaderFamily::RigidOpaque, flags);
+            for (auto& vertex : device.triangles.back())
+            {
+                for (std::size_t axis = 0; axis != 3; ++axis)
+                    vertex.position[axis] = center[axis] + between(-size, size);
+                vertex.position[2] = std::max(vertex.position[2], .3f);
+            }
+        };
+        // Things at some distances only, so that some maps are not read.
+        const float nearest = std::array{1.f, 25.f, 50.f, 1.f}[scene_index / 5 % 4];
+        const float farthest = nearest * std::array{4.f, 1.4f, 1.6f, 80.f}[scene_index / 5 % 4];
+        const auto hemi = [&] { return room ? between(0.f, 2.f / 255.f) : between(.1f, 1.f); };
+        for (int thing = 0; thing != 30; ++thing)
+        {
+            const float z = nearest * std::pow(farthest / nearest, between(0.f, 1.f));
+            add({between(-.8f, .8f) * z, between(-.45f, .45f) * z, z}, z * between(.02f, .1f), hemi());
+        }
+        if (!sky)
+        {
+            add({0.f, 0.f, farthest * 1.15f}, .01f, hemi());
+            device.triangles.back()[0].position = {-9.f * farthest, -9.f * farthest, farthest * 1.15f};
+            device.triangles.back()[1].position = {9.f * farthest, -9.f * farthest, farthest * 1.15f};
+            device.triangles.back()[2].position = {0.f, 20.f * farthest, farthest * 1.15f};
+        }
+        if (scene_index % 2 == 0)
+            add({between(-.2f, .2f), between(-.2f, .2f), .6f}, .1f, hemi(),
+                static_cast<std::uint32_t>(RenderDomain::Hud));
+
+        const std::vector<CapturedImage> images = CaptureFrame(device);
+        R5GpuSunViews views;
+        std::memcpy(&views, ImageOf(images, R5CapturedSunViews).bytes.data(), sizeof(views));
+        const CapturedImage& depths = ImageOf(images, "gameplay_rigid.depth");
+        const bool closed = room && !sky;
+        closed_rooms += closed;
+        Require((views[0].sees_sky == 0) == closed, name + ": a closed room is not told from an open place");
+        std::array<int, 3> readers = {};
+        for (std::size_t pixel = 0; pixel != std::size_t{Width} * Height; ++pixel)
+        {
+            float depth;
+            std::memcpy(&depth, depths.bytes.data() + pixel * 4, sizeof(depth));
+            if (depth >= 1.f)
+                continue;
+            const double x = (static_cast<double>(pixel % Width) + .5) / Width * 2. - 1.;
+            const double y = (static_cast<double>(pixel / Width) + .5) / Height * 2. - 1.;
+            // Both projections of this test are the same, so the hands need no other matrix.
+            const auto position = unproject(device.frame.inverse_view_projection, x, y,
+                depth < .02f ? depth / .02 : depth);
+            const double distance = std::sqrt(position[0] * position[0] + position[1] * position[1] +
+                position[2] * position[2]);
+            for (std::size_t map = 0; map != 3; ++map)
+            {
+                const auto& shadow = device.sun_shadow;
+                const double first = map == 0 ? 0. :
+                    shadow.split_distances[map - 1] - shadow.transition_widths[map - 1];
+                const bool surface = distance > first && distance <= shadow.split_distances[map];
+                const bool shaft = shafts && map == 2;
+                readers[map] += surface || shaft;
+                if (closed)
+                    continue;
+                // The reads around a surface, and those of the shafts on the way to it.
+                const double texel = shadow.normal_offsets[map] / 2.1213 * shadow.inverse_extents[map];
+                const double reach = shadow.settings[2] > 1 ? std::max(1.5 * texel,
+                    5. / 2048. * shadow.split_distances[map] * shadow.inverse_extents[map]) : 1.5 * texel;
+                const auto check = [&](double part, double around) {
+                    const auto& matrix = shadow.view_projection[map];
+                    std::array<double, 3> clip;
+                    for (std::size_t row = 0; row != 3; ++row)
+                    {
+                        clip[row] = matrix[row * 4 + 3];
+                        for (std::size_t axis = 0; axis != 3; ++axis)
+                            clip[row] += matrix[row * 4 + axis] * position[axis] * part;
+                    }
+                    const auto& limits = views[map].limits;
+                    for (std::size_t axis = 0; axis != 2; ++axis)
+                    {
+                        const double low = std::max(clip[axis] - 2. * around, -1.);
+                        const double high = std::min(clip[axis] + 2. * around, 1.);
+                        Require(low >= limits[axis] / R5SunViewScale - 1e-6 &&
+                                high <= -limits[axis + 2] / R5SunViewScale + 1e-6,
+                            name + ": pixel " + std::to_string(pixel) + " reads outside map " + std::to_string(map));
+                    }
+                    Require(clip[2] <= -limits[4] / R5SunViewScale + 1e-6,
+                        name + ": a surface is deeper than map " + std::to_string(map) + " says");
+                };
+                if (surface)
+                    check(1., reach);
+                for (int step = 1; shaft && step != 5; ++step)
+                    check(step * .25, texel);
+            }
+        }
+        for (std::size_t map = 0; map != 3; ++map)
+        {
+            const auto& limits = views[map].limits;
+            const double width = -static_cast<double>(limits[0]) - limits[2];
+            const double height = -static_cast<double>(limits[1]) - limits[3];
+            const bool needed = !closed && width >= 0. && height >= 0.;
+            Require(needed || closed || readers[map] == 0, name + ": map " + std::to_string(map) + " is missing");
+            // Rounding at the ends of the maps can add a few readers, but not from far away.
+            Require(!needed || readers[map] != 0 || nearest > 5.f || farthest > 15.f,
+                name + ": map " + std::to_string(map) + " is drawn for nothing");
+            drawn[map] += needed;
+            skipped[map] += !needed;
+            if (needed)
+                smallest_share = std::min(smallest_share, width * height / 4. / R5SunViewScale / R5SunViewScale);
+            // Without draws the map keeps its clear value.
+            const CapturedImage& image = ImageOf(images, "gameplay_sun_shadow" + std::to_string(map) + ".depth");
+            std::vector<float> texels(image.bytes.size() / sizeof(float));
+            std::memcpy(texels.data(), image.bytes.data(), image.bytes.size());
+            Require(needed || std::ranges::all_of(texels, [](float texel) { return texel == 1.f; }),
+                name + ": map " + std::to_string(map) + " was drawn");
+        }
+    }
+    Log.write("sun maps: " + std::to_string(drawn[0]) + " " + std::to_string(drawn[1]) + " " +
+        std::to_string(drawn[2]) + " drawn, " + std::to_string(skipped[0]) + " " + std::to_string(skipped[1]) +
+        " " + std::to_string(skipped[2]) + " not, smallest part " + std::to_string(smallest_share));
+    // A room under a roof looks the same without its maps, also with sun shafts. Then the
+    // back wall sees a little of the sky, and the maps come back in the same frame.
+    r4::Scene scene = DaylightScene();
+    scene.sun_direction = {.3f, -.8f, .52f};
+    device.set_environment(scene);
+    look_along_z(device.frame, 1.17f, .66f);
+    device.frame.resolution_and_inverse = {Width, Height, 1.f / Width, 1.f / Height};
+    device.frame.sun_shafts = {.5f, 15.f, 0.f, 0.f};
+    device.sun_shadow = SunShadow(scene, .66f, true);
+    device.draws.clear();
+    device.triangles.clear();
+    const auto add = [&](const std::array<std::array<float, 3>, 3>& corners, float hemi) {
+        device.add_draw(material, 1.f, ColorDevice::normal_hemi(hemi), R5GameplayShaderFamily::RigidOpaque);
+        for (std::size_t corner = 0; corner != 3; ++corner)
+            device.triangles.back()[corner].position = corners[corner];
+    };
+    // A roof with some thickness, because the offset of a receiver would leave a thin one.
+    for (const float height : {2.f, 6.f})
+        add({{{-300.f, height, -300.f}, {300.f, height, -300.f}, {0.f, height, 600.f}}}, 0.f);
+    add({{{-300.f, -2.f, -300.f}, {300.f, -2.f, -300.f}, {0.f, -2.f, 600.f}}}, 1.f / 255.f);
+    // Or the engine has found that the sun reaches a wall.
+    for (const auto& [hemi, found] : {std::pair{2.f / 255.f, false}, {4.f / 255.f, false}, {0.f, true}})
+    {
+        device.frame.sun_direction[3] = found ? 1.f : 0.f;
+        add({{{-300.f, -300.f, 30.f}, {300.f, -300.f, 30.f}, {0.f, 600.f, 30.f}}}, hemi);
+        device.publish_graph();
+        const std::vector<CapturedImage> images = CaptureFrame(device);
+        R5GpuSunViews views;
+        std::memcpy(&views, ImageOf(images, R5CapturedSunViews).bytes.data(), sizeof(views));
+        Require((views[0].sees_sky != 0) == (hemi > .01f || found), "the maps of the room do not follow its light");
+        device.publish_graph(Shaders::WithoutClosedRooms);
+        const std::vector<CapturedImage> all_maps = CaptureFrame(device);
+        for (const char* source : {"gameplay_lighting.sceneColor", "gameplay_clouds.sceneColor"})
+        {
+            Require(ImageOf(images, source).bytes == ImageOf(all_maps, source).bytes,
+                std::string("a room without shadow maps of the sun looks different in ") + source);
+        }
+        device.draws.pop_back();
+    }
+    Require(closed_rooms > 1 && std::ranges::min(drawn) > 4 && std::ranges::min(skipped) > 4 && smallest_share < .1,
+        "the scenes test too little");
+}
+
 // The first frame of a level still runs the graph of the menu, and a frame can
 // fail. Maps that were due in such a frame must be drawn in the next one.
 void ShadowMapsOfLostFramesAreDrawnLater()
@@ -9252,6 +9465,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("HiddenLampsDrawNoMaps", HiddenLampsDrawNoMaps);
     Run("ShadowViewsMatchTheirPixels", ShadowViewsMatchTheirPixels);
     Run("NearLeavesLookTheSameInTwoPasses", NearLeavesLookTheSameInTwoPasses);
+    Run("SunMapsHoldWhatTheFrameReads", SunMapsHoldWhatTheFrameReads);
     Run("ShadowMapsOfLostFramesAreDrawnLater", ShadowMapsOfLostFramesAreDrawnLater);
     Run("TransparentSurfacesMatchR4", TransparentSurfacesMatchR4);
     Run("DistortionMovesTheImageLikeR4", DistortionMovesTheImageLikeR4);

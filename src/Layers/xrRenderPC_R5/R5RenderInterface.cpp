@@ -2137,6 +2137,8 @@ struct R5RenderInterface::Impl
     std::vector<R5LevelPortal> level_portals;
     std::unique_ptr<CDB::MODEL> level_portal_model;
     CDB::COLLIDER sector_collider;
+    // Until then, the sun reaches the view as r5_sun_reaches_view has found.
+    float sun_in_view_until = 0.f;
     bool static_collection_active = false;
     const CFrustum* static_frustum = nullptr;
     u32 static_frustum_mask = 0;
@@ -6185,6 +6187,31 @@ static float sun_shafts_intensity(const xray::render::r5::FrameEnvironment& envi
         environment.sun_shafts_intensity : 0.f;
 }
 
+bool R5RenderInterface::sun_in_view() noexcept
+{
+    const CDB::MODEL* const model =
+        g_pGameLevel ? g_pGameLevel->ObjectSpace.GetStaticModel() : nullptr;
+    if (!model || !sun_shines(m_impl->frame_environment))
+        return false;
+    CDB::COLLIDER& collider = m_impl->sector_collider;
+    const auto free_distance = [&](const std::array<float, 3>& from,
+                                   const std::array<float, 3>& direction, float range) {
+        Fvector start;
+        Fvector line;
+        start.set(from[0], from[1], from[2]);
+        line.set(direction[0], direction[1], direction[2]);
+        collider.ray_options(CDB::OPT_ONLYNEAREST);
+        collider.ray_query(model, start, line, range);
+        return collider.r_count() == 0 ? range : collider.r_begin()->range;
+    };
+    if (xray::render::r5::r5_sun_reaches_view(
+            sun_cascade_view(m_impl->frame_environment.sun_direction), Device.dwFrame, free_distance))
+    {
+        m_impl->sun_in_view_until = Device.fTimeGlobal + 2.f;
+    }
+    return Device.fTimeGlobal < m_impl->sun_in_view_until;
+}
+
 static xray::render::r5::R5SunCascadeSettings sun_cascade_settings(
     const xray::render::r5::FrameEnvironment& environment)
 {
@@ -7418,7 +7445,7 @@ void R5RenderInterface::Render()
         const float sun_color[4] = {gameplay_scene.frame.sun_color[0],
             gameplay_scene.frame.sun_color[1], gameplay_scene.frame.sun_color[2]};
         gameplay_scene.frame.sun_color[3] = r4_diffuse_to_specular(sun_color);
-        gameplay_scene.frame.sun_direction[3] = 0.f;
+        gameplay_scene.frame.sun_direction[3] = sun_in_view() ? 1.f : 0.f;
         // Lamps use it as well.
         gameplay_scene.sun_shadow.settings[2] = r5_selected_sun_quality().filter;
         const xray::render::r5::R5SunCascadeInput sun_cascade_input =

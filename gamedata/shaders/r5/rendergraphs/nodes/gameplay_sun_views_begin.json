@@ -1,0 +1,10 @@
+{
+  "id": "gameplay_sun_views_begin",
+  "kind": "compute",
+  "program": {"compute": {"source": "r5/compute/sun_views.hlsl", "entry": "cs_sun_views_begin"}},
+  "work": {"source": "builtin.dispatch.compute", "type": "dispatch<compute>", "operation": "dispatch", "elementCount": 3},
+  "inputs": {},
+  "outputs": {
+    "sunViews": {"type": "storage_buffer<R5SunViewState>", "lifetime": "persistent", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
+  }
+}
