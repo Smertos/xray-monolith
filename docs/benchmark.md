@@ -63,6 +63,9 @@ depth, draws, materials and textures.
 Each node has its own time, so a prototype can have many passes. For a very short pass, add
 the same node several times with different ids. A frame can have 128 nodes.
 
+The summary lists the time of every node that the baseline does not have. The total of such a
+variant contains them, so it says "SLOWER"; compare its nodes with each other instead.
+
 ## Read the result
 
 ```

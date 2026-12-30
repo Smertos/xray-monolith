@@ -146,6 +146,8 @@ def evaluate(raw):
                 own = nodes.get(node) or dict.fromkeys(nodes["total"], 0.0)
                 reference = baseline.get(node) or dict.fromkeys(baseline["total"], 0.0)
                 entry = {"gpu_ms": round(statistics.median(own.values()), 4)}
+                if node not in baseline:
+                    entry["new"] = True
                 if name != BASELINE:
                     difference, noise = compare(own, reference)
                     if difference is not None:
@@ -211,7 +213,12 @@ def summary(result):
                 line += "; same picture" + (f" (up to {picture['largest']})" if picture["largest"] else "")
             lines.append(line)
             if name != CONTROL:
-                nodes = [(node, entry) for node, entry in measured["nodes"].items() if certain(entry, 0.02)]
+                new = {node: entry["gpu_ms"] for node, entry in measured["nodes"].items() if entry.get("new")}
+                if new:
+                    lines.append(f"      {sum(new.values()):.3f} ms of that in nodes that the baseline does not have:")
+                    lines += [f"      {node:<34} {time:7.3f} ms  new" for node, time in new.items()]
+                nodes = [(node, entry) for node, entry in measured["nodes"].items()
+                         if node not in new and certain(entry, 0.02)]
                 nodes.sort(key=lambda item: -abs(item[1]["difference_ms"]))
                 lines += [f"      {node:<34} {entry['gpu_ms']:7.3f} ms  {entry['difference_ms']:+7.3f} "
                           f"±{entry['noise_ms']:.3f}" for node, entry in nodes[:6]]
