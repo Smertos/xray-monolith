@@ -256,6 +256,30 @@ void a_monster_does_not_follow_a_destroyed_target()
     require(current.CheckIfMovementCompleted() && current.CheckIfMonsterActionCompleted(),
         "the action of the monster does not end");
 }
+
+void the_engine_finds_script_functions()
+{
+    CScriptEngine& engine = ai().script_engine();
+    require(luaL_dostring(engine.lua(),
+        "function in_globals() end\n"
+        "a_number = 1\n"
+        "outer = {[1] = true, in_table = function() end, inner = {deep = function() end}}\n"
+        "setmetatable(outer, {__index = _G})\n") == 0, "the scripts of the test are wrong");
+    const int top = lua_gettop(engine.lua());
+    for (LPCSTR name : {"in_globals", "_G.in_globals", "outer.in_table", "outer.inner.deep"})
+    {
+        ::luabind::functor<void> function;
+        require(engine.functor(name, function) && function.is_valid(), "a script function is not found");
+    }
+    // A namespace does not lend the functions of its metatable.
+    for (LPCSTR name : {"missing", "a_number", "outer.in_globals", "outer.missing", "outer.inner"})
+    {
+        ::luabind::functor<void> function;
+        require(!engine.functor(name, function), "something else is taken for a script function");
+    }
+    require(engine.object("_G", "a_number", LUA_TNUMBER), "a value of another type is not found");
+    require(lua_gettop(engine.lua()) == top, "a search leaves values on the stack");
+}
 } // namespace stalker_item_tests
 
 int StalkerItemTests(int, char**)
@@ -304,6 +328,7 @@ int StalkerItemTests(int, char**)
     R5RenderDeviceRender device{*platform};
     R5RenderInterface render{device};
     ::Render = &render;
+    the_engine_finds_script_functions();
     CLevel& level = zeroed<CLevel>();
     set_spawn_manager(level, xr_new<CClientSpawnManager>());
     g_pGameLevel = &level;
