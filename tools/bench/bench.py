@@ -23,6 +23,7 @@ BASELINE = "baseline"
 # The same as the baseline. What it seems to gain or lose is only noise.
 CONTROL = "control"
 EYE_HEIGHT = 1.656
+CAMERA_MARK = "bench camera"
 KEPT_PICTURES = 3  # Of the last runs. A run can have 50 MB of them.
 MINIMUM_ROUNDS = 3  # The same as in R5Benchmark.cpp.
 UNKNOWN = 1000.0  # ms, for a single round.
@@ -34,30 +35,66 @@ def names(text):
     return [name for name in text.split(",") if name]
 
 
-def pose(view):
+def view_script(view):
+    """Lua that puts the player at the view, and first logs the camera and the weather until then."""
     x, y, z = view["position"]
     dx, dy, dz = view["direction"]
     yaw, pitch = math.atan2(dx, dz), -math.asin(max(-1, min(1, dy)))
-    return (f"run_string db.actor:set_actor_position(vector():set({x:.3f},{y - EYE_HEIGHT:.3f},{z:.3f})) "
-            f"db.actor:set_actor_direction({yaw:.4f},{pitch:.4f})")
-
-
-def view_commands(view):
-    """Pairs of seconds since the view began and a console command."""
     hours, minutes = map(int, view["time"].split(":"))
-    clock = (f"run_string local d={hours * 60 + minutes}-level.get_time_hours()*60-level.get_time_minutes() "
-             "if d<-30 then d=d+1440 end if d>30 then level.change_game_time(0,math.floor(d/60),d%60) end")
-    weather = f'run_string level.set_weather("{view["weather"]}",true)'
-    # The scripts of the game choose a weather of their own after a jump in time.
-    return [(0, clock), (0.2, weather), (0.2, pose(view)), (2.5, weather), (2.5, pose(view))]
+    return f"""bench_weather = "{view['weather']}"
+if not bench_holds_weather then
+    -- In each frame, because the scripts of the game choose their own after a jump in time.
+    bench_holds_weather = true
+    level.add_call(function()
+        if level.get_weather() ~= bench_weather then level.set_weather(bench_weather, true) end
+        return false
+    end, function() end)
+end
+local actor = db.actor
+if actor then
+    local p, d = device().cam_pos, device().cam_dir
+    printf("%s", string.format("{CAMERA_MARK} {view['name']} %.3f %.3f %.3f %.4f %.4f %.4f %s rain %.2f",
+        p.x, p.y, p.z, d.x, d.y, d.z, level.get_weather(), level.rain_factor()))
+    local minutes = {hours * 60 + minutes} - level.get_time_hours() * 60 - level.get_time_minutes()
+    if minutes < -30 then minutes = minutes + 1440 end
+    if minutes > 30 then level.change_game_time(0, math.floor(minutes / 60), minutes % 60) end
+    actor:set_actor_position(vector():set({x:.3f}, {y - EYE_HEIGHT:.3f}, {z:.3f}))
+    actor:set_actor_direction({yaw:.4f}, {pitch:.4f})
+end
+"""
+
+
+def wrong_views(log, views):
+    """The views whose last logged camera or weather is not as it should be."""
+    cameras = {}
+    for name, numbers, weather in re.findall(rf"{CAMERA_MARK} (\S+)((?: -?[\d.]+){{6}}) (\S+)", log):
+        cameras[name] = [float(number) for number in numbers.split()], weather
+    wrong = {}
+    for view in views:
+        if view["name"] not in cameras:
+            wrong[view["name"]] = "the player was never placed"
+            continue
+        camera, weather = cameras[view["name"]]
+        distance = math.dist(camera[:3], view["position"])
+        turned = math.degrees(math.acos(max(-1, min(1, sum(a * b for a, b in zip(camera[3:], view["direction"]))))))
+        if distance > 1 or turned > 5:
+            wrong[view["name"]] = f"{distance:.1f} m away and turned by {turned:.0f} degrees"
+        elif weather != view["weather"]:
+            wrong[view["name"]] = f"the weather is {weather}"
+    return wrong
 
 
 def write_plan(path, output, options, views, variants):
     lines = [f"output {output}", f"seconds {options.seconds}", f"warm {options.warm}",
              f"measure {options.frames}"]
     for view in views:
+        script = path.with_name(f"view_{view['name']}.lua")
+        script.write_text(view_script(view))
         lines.append(f"view {view['name']}")
-        lines += [f"run {seconds} {command}" for seconds, command in view_commands(view)]
+        # One command for all: the game gives each run_string the same function name, so of two
+        # in one frame, only one runs. The first view begins while the save still loads.
+        for seconds in (0, 4, 8) if view is views[0] else (0, 1, 2.5):
+            lines.append(f'run {seconds} run_string dofile("{script.relative_to(GAME)}")')
     for name in [BASELINE, CONTROL] + variants:
         lines.append(f"variant {name}")
         folder = BENCH / "variants" / name
@@ -73,6 +110,8 @@ def prepare_work(save, all_settings):
     """The game gets a data folder of its own, so the player's saves and settings stay as they are."""
     data, work = GAME / "appdata", BENCH / "work"
     (work / "savedgames").mkdir(parents=True, exist_ok=True)
+    for log in (work / "logs").glob("*.log"):
+        log.unlink()
     for file in (data / "savedgames").glob(save + ".sc*"):
         shutil.copy(file, work / "savedgames")
     if (data / "shaders_cache").is_dir() and not (work / "shaders_cache").exists():
@@ -118,10 +157,12 @@ def evaluate(raw):
         series = {}  # Variant, then node or "total", then round.
         clocks, limits, frames = {}, {}, {}
         for turn in view["turns"]:
-            if not turn["gpu_ms"]:
+            # Builds before #264 have no time of the whole frame.
+            whole = turn.get("gpu_ms") or [sum(values) for values in zip(*turn["node_ms"].values())]
+            if not whole:
                 continue
             times = {node: statistics.median(values) for node, values in turn["node_ms"].items()}
-            total = statistics.median(turn["gpu_ms"])
+            total = statistics.median(whole)
             name = turn["variant"]
             for node, value in [*times.items(), ("total", total)]:
                 series.setdefault(name, {}).setdefault(node, {})[turn["round"]] = value
@@ -175,6 +216,7 @@ def summary(result):
     if result["end"] != "complete":
         lines.append(f"NOT COMPLETE ({result['end']}): the numbers below come from fewer rounds or views.")
     lines += [f"LEFT OUT {name}: {error}" for name, error in result["errors"].items()]
+    lines += [f"WRONG VIEW {name}: {error}" for name, error in result["wrong_views"].items()]
     sums = {}
     for view, variants in result["views"].items():
         baseline = variants[BASELINE]
@@ -226,11 +268,14 @@ def summary(result):
     return "\n".join(lines)
 
 
-def finish(results, power):
+def finish(results, power, views):
     """Turns raw.json of the game into the small result and the summary."""
     raw_path = results / "raw.json"
     raw = json.loads(raw_path.read_text())
-    result = evaluate(raw) | {"power": power}
+    logs = (BENCH / "work" / "logs").glob("*.log")
+    log = "".join(file.read_text(errors="replace") for file in logs)
+    measured = [view for view in views if any(view["name"] == other["name"] and other["turns"] for other in raw["views"])]
+    result = evaluate(raw) | {"power": power, "wrong_views": wrong_views(log, measured)}
     (results / "result.json").write_text(json.dumps(result, indent=1) + "\n")
     with gzip.open(results / "raw.json.gz", "wt") as file:
         json.dump(raw, file)
@@ -294,7 +339,7 @@ def main():
         game_paths.unlink()
     if not (results / "raw.json").is_file():
         sys.exit(f"The game wrote no result (exit code {code}). See {BENCH / 'work' / 'logs'}.")
-    print(finish(results, power))
+    print(finish(results, power, views))
     print(f"\nEverything is in {results}")
 
 

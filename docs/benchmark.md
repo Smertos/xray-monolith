@@ -100,6 +100,8 @@ village: 34.81 ms GPU in 5 rounds, 1150 of 1300 MHz, held back by pl1
   255. `control` can differ a little as well: the drops of rain overlap in another order each
   time, and icons of the interface blink. Then the summary only says whether the variant
   differs more.
+- `WRONG VIEW` means that the camera or the weather was not that of `bench/views.json`. Do not
+  use the times of that view.
 - If the clocks of two variants differ by more than 2 %, the summary says so.
 
 `bench/results/<time>/` contains:
@@ -117,7 +119,8 @@ not publish them.
 
 ## How it measures
 
-For each view, the script sets the weather and the time, and puts the player at the place.
+For each view, the script writes a Lua file that sets the time, holds the weather, puts the
+player at the place, and logs where the camera is.
 The game runs for four seconds, then it stops: no time passes, nothing moves, and the CPU
 submits the same draws in every frame. Then the variants take turns, in every other
 round backwards, until the time of the view is over, but for at least three rounds. So a run with many
