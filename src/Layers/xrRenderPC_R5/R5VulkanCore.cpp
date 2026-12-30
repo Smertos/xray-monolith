@@ -1,4 +1,5 @@
 #include "R5VulkanCore.h"
+#include "R5OrderedDraws.h"
 #include "R5PipelineCacheFile.h"
 #include "R5RenderGraphExecution.h"
 #include "R5RenderGraphVulkanLayout.h"
@@ -7157,9 +7158,14 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         return (node == "gameplay_wet_cull" || node == "gameplay_wet_occlusion") &&
             !gameplay_scene_.wet_cell;
     };
+    // Only a frame that asks for it draws the level into the maps of lamps. Unlike the maps
+    // themselves, it does not wait until a pixel needs it.
+    const bool draws_level_shadows = std::ranges::any_of(gameplay_scene_.local_shadows,
+        [](const R5GpuLocalShadowRecord& view) { return view.redraw == R5ShadowRedrawAll; });
     // A full-screen draw can depend on a stream or on a setting.
     const auto node_draws = [&](const R5RenderGraphFrameGraphicsNode& node) {
-        if (rain_map_stays(node.node_id))
+        if (rain_map_stays(node.node_id) ||
+            (!draws_level_shadows && node.node_id.starts_with("gameplay_level_shadow")))
             return false;
         if (node.operation == R5RenderGraphGraphicsOperation::DrawInstanced)
             return !gameplay_scene_.grass_batches.empty();
@@ -7332,6 +7338,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             execution.nodes[step.index];
         record_barriers(node.image_barriers, node.buffer_barriers, node.memory_reuse);
         if (r5_pass_is_off(node.node_id, gameplay_scene_.frame) ||
+            (node.node_id == "gameplay_pda" && !r5_shows_pda(gameplay_scene_.draws)) ||
             (node.node_id == R5ScaledSceneNode &&
                 generation->resource_plan.scene_extent == R5RenderGraphExtent2D{}))
         {

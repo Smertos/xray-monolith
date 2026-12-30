@@ -10171,6 +10171,9 @@ void PdaScreenMatchesR4()
     };
     Require(difference(device.render_colors(), wall) == 0.f,
         "the screen of the PDA must be invisible while it is off");
+    device.frame.pda_screen = {1.f, 0.f, 1.f, 0.f};
+    const Image black = device.render_colors();
+    Require(difference(black, wall) > .1f, "a screen without a picture is not black");
 
     // A different gradient in each channel, over a part of black.
     static constexpr std::array<std::array<int, 3>, 3> Corners = {
@@ -10294,6 +10297,19 @@ void PdaScreenMatchesR4()
     device.frame.pda_screen = {.8f, 0.f, 1.f, 0.f};
     for (int frame = 0; frame != 4; ++frame)
         check("screen after its UI has closed");
+
+    // Without the screen, nothing clears its image, and then the interface uses it.
+    device.replays_pda = false;
+    device.ui = &ui;
+    const R5GameplayDrawInput screen = device.draws.back();
+    device.draws.pop_back();
+    for (int frame = 0; frame != 3; ++frame)
+        device.render_colors();
+    device.ui = nullptr;
+    Require(difference(device.render_colors(), wall) == 0.f, "the picture has changed without the PDA");
+    device.draws.push_back(screen);
+    device.frame.pda_screen = {1.f, 0.f, 1.f, 0.f};
+    Require(difference(device.render_colors(), black) == 0.f, "the screen shows an old picture");
     Require(!device.core.fatal_failed(), "the PDA was fatal");
 }
 
