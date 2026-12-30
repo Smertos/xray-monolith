@@ -76,22 +76,77 @@ void RequireNoBackslashNames(const fs::path& root)
 }
 
 #if !defined(_WIN32)
-// The text of a mapped file can end where the mapping ends, without a zero.
-void CopyingAMappedLineStaysInTheMapping()
+// Memory behind which nothing can be read, like that of a mapped file.
+class TextAtTheEndOfAPage
 {
-    const std::size_t page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
-    void* const memory = mmap(nullptr, page * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    Require(memory != MAP_FAILED && mprotect(static_cast<char*>(memory) + page, page, PROT_NONE) == 0,
-        "cannot make a mapping");
-    char* const line = static_cast<char*>(memory) + page - 4;
-    std::copy_n("line", 4, line);
+public:
+    explicit TextAtTheEndOfAPage(std::string_view text) : size_(text.size())
+    {
+        memory_ = mmap(nullptr, page_ * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        Require(memory_ != MAP_FAILED && text.size() <= page_ &&
+            mprotect(static_cast<char*>(memory_) + page_, page_, PROT_NONE) == 0, "cannot make a mapping");
+        std::copy(text.begin(), text.end(), data());
+    }
+    ~TextAtTheEndOfAPage() { munmap(memory_, page_ * 2); }
+    TextAtTheEndOfAPage(const TextAtTheEndOfAPage&) = delete;
+    TextAtTheEndOfAPage& operator=(const TextAtTheEndOfAPage&) = delete;
+    char* data() const { return static_cast<char*>(memory_) + page_ - size_; }
+    IReader reader() const { return IReader(data(), static_cast<int>(size_)); }
+
+private:
+    const std::size_t page_ = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+    const std::size_t size_;
+    void* memory_ = nullptr;
+};
+
+void CopyingALineStaysInTheMapping()
+{
+    const TextAtTheEndOfAPage line("line");
     char copy[16];
     char* const destination = copy; // The overload for a pointer.
-    Require(strncpy_s(destination, sizeof(copy), line, 4) == 0 && std::string_view(copy) == "line",
+    Require(strncpy_s(destination, sizeof(copy), line.data(), 4) == 0 && std::string_view(copy) == "line",
         "a line at the end of a mapping was not copied");
-    Require(strncpy_s(destination, 4, line, 4) == ERANGE && std::string_view(copy) == "lin",
+    Require(strncpy_s(destination, 4, line.data(), 4) == ERANGE && std::string_view(copy) == "lin",
         "a line that does not fit was not reported");
-    munmap(memory, page * 2);
+}
+
+void ReadersStayInTheMapping()
+{
+    char buffer[8];
+    xr_string text;
+    shared_str shared;
+
+    const TextAtTheEndOfAPage lines("[a]\r\nb = 1");
+    IReader ini = lines.reader();
+    ini.r_string(text);
+    ini.r_string(buffer, sizeof(buffer));
+    Require(text == "[a]" && std::string_view(buffer) == "b = 1" && ini.eof(), "wrong lines");
+    ini.seek(0);
+    Require(CInifile(&ini).r_u32("a", "b") == 1, "the last line of an .ltx file was not read");
+
+    // The first string is longer than the buffer for the others.
+    const TextAtTheEndOfAPage strings(std::string_view("a long string\0b\0last", 20));
+    const auto last = [&strings]
+    {
+        IReader reader = strings.reader();
+        reader.skip_stringZ();
+        char second[8];
+        reader.r_stringZ(second, sizeof(second));
+        Require(std::string_view(second) == "b", "a string after a long one is wrong");
+        return reader;
+    };
+    IReader reader = last();
+    reader.r_stringZ(buffer, sizeof(buffer));
+    Require(std::string_view(buffer) == "last" && reader.eof(), "wrong characters");
+    reader = last();
+    reader.r_stringZ(text);
+    Require(text == "last" && reader.eof(), "wrong xr_string");
+    reader = last();
+    reader.r_stringZ(shared);
+    Require(std::string_view(shared.c_str()) == "last" && reader.eof(), "wrong shared_str");
+    reader = last();
+    reader.skip_stringZ();
+    Require(reader.eof(), "a string was not skipped");
 }
 #endif
 
@@ -397,7 +452,8 @@ int CorePathTests(int, char**)
     Core._initialize("CorePathTests", nullptr, TRUE, "fsgame.ltx");
 
 #if !defined(_WIN32)
-    CopyingAMappedLineStaysInTheMapping();
+    CopyingALineStaysInTheMapping();
+    ReadersStayInTheMapping();
 #endif
     VerifyPathCreatesDirectoriesForBothSeparators(root);
     LogIsCreatedInANewLogDirectory(root);

@@ -386,6 +386,7 @@ protected:
 	}
 
 	u32 advance_term_string();
+	u32 length_to_zero() const;
 
 public:
 	IC int elapsed() const { return Size - Pos; };
