@@ -2057,16 +2057,21 @@ void OrderedDrawsBlendInPlaceInSubmissionOrder()
 constexpr double Near = 0.1, Far = 100.0, DepthScale = Far / (Far - Near);
 
 // A camera at the origin that looks along z with a 90 degree field of view, so
-// x / z and y / z are the clip-space position.
-void look_along_z(R5GpuFrameData& frame, float tangent_x = 1, float tangent_y = 1)
+// x / z and y / z are the clip-space position. In the game, the near plane of the hands is
+// at 5 mm.
+void look_along_z(R5GpuFrameData& frame, float tangent_x = 1, float tangent_y = 1,
+    double hand_near = Near)
 {
-    const float projection[16] = {1 / tangent_x, 0, 0, 0, 0, 1 / tangent_y, 0, 0,
-        0, 0, static_cast<float>(DepthScale), 1,
-        0, 0, static_cast<float>(-DepthScale * Near), 0};
-    for (auto* matrix : {&frame.view_projection, &frame.hud_view_projection})
-        store_r5_gameplay_matrix(projection, *matrix);
-    for (auto* matrix : {&frame.inverse_view_projection, &frame.inverse_hud_view_projection})
-        store_r5_gameplay_inverse_matrix(projection, *matrix);
+    const auto look = [&](double near_plane, auto& matrix, auto& inverse) {
+        const double scale = Far / (Far - near_plane);
+        const float projection[16] = {1 / tangent_x, 0, 0, 0, 0, 1 / tangent_y, 0, 0,
+            0, 0, static_cast<float>(scale), 1,
+            0, 0, static_cast<float>(-scale * near_plane), 0};
+        store_r5_gameplay_matrix(projection, matrix);
+        store_r5_gameplay_inverse_matrix(projection, inverse);
+    };
+    look(Near, frame.view_projection, frame.inverse_view_projection);
+    look(hand_near, frame.hud_view_projection, frame.inverse_hud_view_projection);
     frame.resolution_and_inverse = {320, 180, 1.f / 320, 1.f / 180};
     frame.fog_parameters = {1000, 2000, 0, 0};
 }
@@ -6008,7 +6013,7 @@ void DepthOfFieldMatchesR4()
     constexpr double Sky = 30;
     std::array<float, 4> distances = {};
     device.frame_setup = [&](R5GpuFrameData& frame) {
-        look_along_z(frame);
+        look_along_z(frame, 1, 1, .005);
         frame.environment_ambient = {.5f, .5f, .5f, 1};
         frame.depth_of_field = distances;
     };
@@ -6866,7 +6871,7 @@ void SunShaftsMatchR4()
     double density = 0, tangent = 1, tangent_y = 1;
     bool adapts = false;
     device.frame_setup = [&](R5GpuFrameData& frame) {
-        look_along_z(frame, static_cast<float>(tangent), static_cast<float>(tangent_y));
+        look_along_z(frame, static_cast<float>(tangent), static_cast<float>(tangent_y), .005);
         for (std::size_t axis = 0; axis != 3; ++axis)
         {
             frame.sun_direction[axis] = sun.sun_direction[axis];
@@ -6882,12 +6887,18 @@ void SunShaftsMatchR4()
     const std::vector<std::uint32_t> materials =
         device.create_color_materials({{{120, 90, 60, 255}}});
     // A wall with sky below it, something right before the camera, and a screen
-    // beside the view that shades the middle of it.
-    const std::array<Quad, 2> scene = {
-        quad(-1, -1, 1, .5, Wall, 0xff80ff80, 0), quad(-1, -1, -.8, -.8, .2, 0xff80ff80, 0)};
+    // beside the view that shades the middle of it. The hands hold a thing 0.6 m away, and
+    // about half of the samples are farther than the 0.3 m that R4 leaves out.
+    constexpr double Hand = .6;
+    const std::array<Quad, 3> scene = {
+        quad(-1, -1, 1, .5, Wall, 0xff80ff80, 0), quad(-1, -1, -.8, -.8, .2, 0xff80ff80, 0),
+        quad(-1, .2, -.8, .4, Hand, 0xff80ff80, 0)};
     const Quad screen({-14.f, -100.f, -5.f, 100.f}, static_cast<float>(Blocker), 0xff80ff80, 0);
-    std::array<R5GameplayDrawInput, 3> draws = {opaque(scene[0], materials[0]),
-        opaque(scene[1], materials[0]), opaque(screen, materials[0])};
+    std::array<R5GameplayDrawInput, 4> draws = {opaque(scene[0], materials[0]),
+        opaque(scene[1], materials[0]), opaque(screen, materials[0]),
+        opaque(scene[2], materials[0])};
+    draws[3].flags = static_cast<std::uint32_t>(RenderDomain::Hud);
+    draws[3].family = R5GameplayShaderFamily::Hud;
     for (int frame = 0; frame != 8; ++frame)
         device.render(draws);
     ScreenshotImage dry, image;
@@ -6914,6 +6925,18 @@ void SunShaftsMatchR4()
     for (const std::uint32_t x : {40U, 160U, 300U})
         expect_light(x, 170, 1, "sun shafts in front of the sky");
     RequirePixel(image, 8, 8, PixelColor(dry, 8, 8), "sun shafts right before the camera");
+
+    for (const std::uint32_t x : {4U, 11U, 18U, 25U})
+    {
+        constexpr std::uint32_t Y = 117;
+        const double jitter_source = (x + .5) * .06711056 + (Y + .5) * .00583715;
+        const double fraction = 52.9829189 * (jitter_source - std::floor(jitter_source));
+        const double jitter = 2 * (fraction - std::floor(fraction)) - 1;
+        int visible = 0;
+        for (int index = 0; index != Samples; ++index)
+            visible += Hand * (1 - index * (Samples - jitter) / (Samples * Samples)) > .3;
+        expect_light(x, Y, static_cast<double>(visible) / Samples, "sun shafts before the hands");
+    }
 
     // The screen reaches from "left" to -5.
     const auto check_shadow = [&](const std::string& view, double wall, double left) {

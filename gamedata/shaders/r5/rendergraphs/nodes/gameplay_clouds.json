@@ -2,18 +2,18 @@
   "id": "gameplay_clouds",
   "kind": "graphics",
   "program": {
-    "vertex": {"source": "r5/environment/clouds.hlsl", "entry": "vs_fullscreen"},
+    "vertex": {"source": "r5/environment/clouds.hlsl", "entry": "vs_clouds"},
     "fragment": {"source": "r5/environment/clouds.hlsl", "entry": "ps_clouds"}
   },
   "inputs": {
-    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
+    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex", "fragment"]}},
     "exposure": {"source": "gameplay_exposure.state", "type": "storage_buffer<R5ExposureState>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
     "litScene": {"source": "gameplay_lighting.sceneColor", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "sky0": {"source": "builtin.environment.sky0", "type": "texture_cube<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "sky1": {"source": "builtin.environment.sky1", "type": "texture_cube<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "sceneDepth": {"source": "gameplay_near_solid_depth.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
-    "cloud0": {"source": "builtin.environment.cloud0", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
-    "cloud1": {"source": "builtin.environment.cloud1", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "cloud0": {"source": "builtin.environment.cloud0", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["vertex", "fragment"]}},
+    "cloud1": {"source": "builtin.environment.cloud1", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["vertex", "fragment"]}},
     "sunDisc": {"source": "builtin.environment.sunDisc", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}}
   },

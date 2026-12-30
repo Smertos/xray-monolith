@@ -1,6 +1,7 @@
 #include "common/abi_types.hlsl"
 #include "common/fog.hlsl"
 #include "common/tonemap.hlsl"
+#include "common/view_ray.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_exposure StructuredBuffer<R5ExposureState> exposure;
@@ -13,16 +14,61 @@ XRAY_R5_BINDING_cloud1 Texture2D<float4> cloud1;
 XRAY_R5_BINDING_sunDisc Texture2D<float4> sunDisc;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 
-struct R5FullscreenOutput
+struct R5CloudVertexOutput
 {
     float4 position : SV_Position;
+    // The ray of r5_view_ray in the space of the cloud dome, and how it changes to the
+    // next pixel.
+    noperspective float3 ray : TEXCOORD0;
+    nointerpolation float3 raySlope : TEXCOORD1;
+    nointerpolation float3 rayDx : TEXCOORD2;
+    nointerpolation float3 rayDy : TEXCOORD3;
+    // Turns the depth into the scale of the ray, and the distance into the fog.
+    nointerpolation float2 depthRow : TEXCOORD4;
+    nointerpolation float2 fogOfDistance : TEXCOORD5;
+    // The mip level of both clouds where "local" moves by 1 from pixel to pixel.
+    nointerpolation float2 cloudLevels : TEXCOORD6;
 };
 
-R5FullscreenOutput vs_fullscreen(uint vertex : SV_VertexID)
+// How often the textures of the clouds repeat.
+static const float2 R5_CLOUD_REPEATS = float2(0.7, 2.8);
+
+// R4 renders a unit hemisphere scaled by (10, 0.4, 10). This is a tenth of the scale, so
+// that x and z need none.
+static const float R5_DOME_HEIGHT = 0.04;
+
+// The sky turns around the vertical axis. In this space the dome is a sphere around the
+// camera, and where the ray meets it is the local position of a vertex of R4.
+float3 r5_to_dome(R5FrameData frame, float3 direction)
 {
-    R5FullscreenOutput output;
-    output.position = float4(vertex == 2 ? 3.0 : -1.0,
-        vertex == 1 ? 3.0 : -1.0, 0.0, 1.0);
+    float sine;
+    float cosine;
+    sincos(-frame.skyRotationAndPadding.x, sine, cosine);
+    return float3(cosine * direction.x + sine * direction.z,
+        direction.y / R5_DOME_HEIGHT, -sine * direction.x + cosine * direction.z);
+}
+
+R5CloudVertexOutput vs_clouds(uint vertex : SV_VertexID)
+{
+    R5FrameData frame = frameData[0];
+    float2 ndc = float2(vertex == 2 ? 3.0 : -1.0, vertex == 1 ? 3.0 : -1.0);
+    R5CloudVertexOutput output;
+    output.position = float4(ndc, 0.0, 1.0);
+    float4x4 toWorld = frame.inverseViewProjection;
+    float2 pixel = 2.0 * frame.resolutionAndInvResolution.zw;
+    output.ray = r5_to_dome(frame, r5_view_ray(frame, toWorld, ndc));
+    output.raySlope = r5_to_dome(frame, r5_view_ray_slope(frame, toWorld));
+    output.rayDx = r5_to_dome(frame,
+        float3(toWorld[0][0], toWorld[1][0], toWorld[2][0]) * pixel.x);
+    output.rayDy = r5_to_dome(frame,
+        float3(toWorld[0][1], toWorld[1][1], toWorld[2][1]) * pixel.y);
+    output.depthRow = toWorld[3].zw;
+    output.fogOfDistance = r5_fog_line(frame);
+    float2 sizes;
+    float height;
+    cloud0.GetDimensions(sizes.x, height);
+    cloud1.GetDimensions(sizes.y, height);
+    output.cloudLevels = log2(sizes * R5_CLOUD_REPEATS);
     return output;
 }
 
@@ -44,7 +90,7 @@ float3 r5_sun_disc(R5FrameData frame, float2 ndc)
         frame.sunDisc.zw);
     if (any(abs(offset) > 1.0))
         return 0.0;
-    float4 source = saturate(sunDisc.SampleGrad(materialSamplers[0], uv,
+    float4 source = saturate(sunDisc.SampleGrad(materialSamplers[XRAY_R5_SAMPLER_LINEAR], uv,
         float2(gradient.x, 0.0), float2(0.0, gradient.y)) * frame.sunDiscColor);
     return source.rgb * source.a;
 }
@@ -69,93 +115,78 @@ float3 r5_sky_color(R5FrameData frame, float3 direction, float scale)
     return r5_tonemap(light * frame.skyColorAndWeight.rgb * 1.7, scale);
 }
 
-struct R5CloudCoordinates
+float3 r5_add_clouds(R5FrameData frame, float3 color, R5CloudVertexOutput input, float scale)
 {
-    float2 position0;
-    float2 position1;
-    float2 dx;
-    float2 dy;
-    float height;
-};
-
-// R4 renders a unit hemisphere scaled by (10, 0.4, 10). Intersecting a centered
-// view ray with that ellipsoid produces the same local position without carrying a
-// dedicated cloud mesh. Every pixel must call this, also one without sky, because
-// the gradients need its neighbors.
-R5CloudCoordinates r5_cloud_coordinates(R5FrameData frame, float3 direction)
-{
+    if (frame.cloudsColor.a <= 0.0001 || input.ray.y <= 0.0)
+        return color;
+    float shorten = rsqrt(dot(input.ray, input.ray));
+    float3 local = input.ray * shorten;
+    // How far "local" moves to the next pixel: the derivatives of the normalized ray.
+    // Those of the hardware need all four pixels, and SampleGrad is slow.
+    float2 dx = input.rayDx.xz - local.xz * dot(local, input.rayDx);
+    float2 dy = input.rayDy.xz - local.xz * dot(local, input.rayDy);
+    float2 levels = input.cloudLevels +
+        0.5 * log2(max(dot(dx, dx), dot(dy, dy)) * shorten * shorten);
     // The wind directions reach R4's clouds.vs in an unswizzled D3DCOLOR, which
     // exchanges the x of one with the y of the other.
     const float2 direction0 = float2(0.38268343, 0.70710678);
     const float2 direction1 = float2(-0.92387953, -0.70710678);
-    float3 localPosition = normalize(direction / float3(10.0, 0.4, 10.0));
     float time = frame.timeAndFrame.x;
-    R5CloudCoordinates output;
-    output.position0 = localPosition.xz * 0.7 + direction0 * time * 0.01;
-    output.position1 = localPosition.xz * 2.8 + direction1 * time * 0.005;
-    output.dx = ddx(localPosition.xz);
-    output.dy = ddy(localPosition.xz);
-    output.height = localPosition.y;
-    return output;
-}
-
-float3 r5_add_clouds(R5FrameData frame, float3 color, R5CloudCoordinates at, float scale)
-{
-    if (frame.cloudsColor.a <= 0.0001 || at.height <= 0.0)
-        return color;
+    // R4 draws the sky without anisotropy.
+    SamplerState linearSampler = materialSamplers[XRAY_R5_SAMPLER_LINEAR];
     // Clouds are not tone mapped; their light only takes the scale.
     float4 clouds = frame.cloudsColor * (
-        cloud0.SampleGrad(materialSamplers[0], at.position0, at.dx * 0.7, at.dy * 0.7) +
-        cloud1.SampleGrad(materialSamplers[0], at.position1, at.dx * 2.8, at.dy * 2.8));
-    clouds.a *= pow(saturate(at.height), 25.0);
+        cloud0.SampleLevel(linearSampler, local.xz * R5_CLOUD_REPEATS.x +
+            direction0 * time * 0.01, levels.x) +
+        cloud1.SampleLevel(linearSampler, local.xz * R5_CLOUD_REPEATS.y +
+            direction1 * time * 0.005, levels.y));
+    // The 25th power of the height.
+    float power2 = local.y * local.y;
+    float power8 = power2 * power2 * power2 * power2;
+    clouds.a *= power8 * power8 * power8 * local.y;
     return lerp(color, saturate(clouds.rgb * scale), saturate(clouds.a));
 }
 
 // R4 draws sky and clouds first, then blends combine_1 over them with the squared
 // fog factor, so distant geometry dissolves into the actual sky. Fog is mixed before
 // tone mapping, the sky after it.
-R5CloudOutput ps_clouds(R5FullscreenOutput input)
+R5CloudOutput ps_clouds(R5CloudVertexOutput input)
 {
     int2 pixel = int2(input.position.xy);
     R5FrameData frame = frameData[0];
     float scale = exposure[0].applied;
-    float2 ndc = input.position.xy * frame.resolutionAndInvResolution.zw * 2.0 - 1.0;
     float depth = sceneDepth.Load(int3(pixel, 0));
     bool isSky = r5_is_sky(depth);
-    float fog = isSky ? 1.0 : r5_fog_factor(frame, ndc, depth);
-    float share = fog * fog;
-    float3 direction = normalize(
-        r5_unproject(frame.inverseViewProjection, ndc, 1.0) -
-        frame.cameraPosition.xyz);
-    float sine;
-    float cosine;
-    sincos(-frame.skyRotationAndPadding.x, sine, cosine);
-    direction = float3(cosine * direction.x + sine * direction.z,
-        direction.y, -sine * direction.x + cosine * direction.z);
-    R5CloudCoordinates cloudsAt = r5_cloud_coordinates(frame, direction);
     float3 color = 0.0;
     float3 bright = 0.0;
+    float share = 1.0;
+    [branch]
+    if (!isSky)
+    {
+        // HUD pixels are a few millimetres away here, so they stay clear.
+        float3 ray = input.ray + input.raySlope * (1.0 - depth);
+        ray.y *= R5_DOME_HEIGHT;
+        float viewDistance = length(ray) /
+            (input.depthRow.x * (1.0 - depth) + input.depthRow.y);
+        float fog = saturate(viewDistance * input.fogOfDistance.x + input.fogOfDistance.y);
+        share = fog * fog;
+        color = lerp(litScene.Load(int3(pixel, 0)).rgb, frame.fogColor.rgb, fog);
+        bright = saturate(max(color, 0.0) * scale / XRAY_R5_BRIGHT_RANGE);
+        color = saturate(r5_tonemap(color, scale));
+    }
     // Below half a step of the 8-bit image nobody sees the sky.
     [branch]
     if (share > 0.5 / 255.0)
     {
-        color = r5_sky_color(frame, direction, scale);
+        float3 sky = r5_sky_color(frame,
+            float3(input.ray.x, input.ray.y * R5_DOME_HEIGHT, input.ray.z), scale);
         // sky2.ps divides the tone-mapped sky; clouds do not reach this image.
-        bright = saturate(color / XRAY_R5_BRIGHT_RANGE);
-        color = saturate(color);
+        bright = lerp(bright, saturate(sky / XRAY_R5_BRIGHT_RANGE), share);
+        sky = saturate(sky);
         if (isSky && frame.sunDiscColor.a > 0.0)
-            color = saturate(color + r5_sun_disc(frame, ndc));
-        color = r5_add_clouds(frame, color, cloudsAt, scale);
-    }
-    else
-        share = 0.0;
-    if (!isSky)
-    {
-        float3 fogged = lerp(litScene.Load(int3(pixel, 0)).rgb,
-            frame.fogColor.rgb, fog);
-        color = lerp(saturate(r5_tonemap(fogged, scale)), color, share);
-        bright = lerp(saturate(max(fogged, 0.0) * scale / XRAY_R5_BRIGHT_RANGE),
-            bright, share);
+            sky = saturate(sky + r5_sun_disc(frame,
+                input.position.xy * frame.resolutionAndInvResolution.zw * 2.0 - 1.0));
+        color = lerp(color, r5_add_clouds(frame, sky, input, scale), share);
     }
 
     R5CloudOutput output;

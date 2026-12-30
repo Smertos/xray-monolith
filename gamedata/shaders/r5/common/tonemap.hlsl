@@ -9,8 +9,9 @@ static const float XRAY_R5_BRIGHT_RANGE = 9.0;
 float3 r5_tonemap(float3 color, float scale)
 {
     color = max(color, 0.0) * scale;
-    const float whiteSquared = 1.7 * 1.7;
-    return color * (1.0 + color / whiteSquared) / (color + 1.0);
+    // color * (1 + color / 1.7^2) / (color + 1), with one operation less for each channel.
+    const float share = 1.0 / (1.7 * 1.7);
+    return share * color + (1.0 - share) - (1.0 - share) / (color + 1.0);
 }
 
 #endif

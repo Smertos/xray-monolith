@@ -1,4 +1,5 @@
 #include "common/abi_types.hlsl"
+#include "common/view_ray.hlsl"
 
 // R4 depth_of_field.ps with the first two passes of phase_blur. None of the three
 // passes runs while r2_dof_enable is off.
@@ -89,15 +90,8 @@ R5DofOutput ps_dof(R5FullscreenOutput input)
     R5FrameData frame = frameData[0];
     float depth = sceneDepth.Load(int3(input.position.xy, 0));
     // The game gives the sky a distance of its own.
-    float viewDepth = frame.depthOfField.w;
-    if (depth < 1.0)
-    {
-        uint domain = depth < XRAY_R5_HUD_DEPTH_SCALE ?
-            XRAY_R5_DRAW_DOMAIN_HUD : XRAY_R5_DRAW_DOMAIN_WORLD;
-        float2 ndc = input.position.xy * frame.resolutionAndInvResolution.zw * 2.0 - 1.0;
-        viewDepth = dot(frame.viewProjection[3],
-            float4(r5_world_position(frame, domain, ndc, depth), 1.0));
-    }
+    float viewDepth = depth < 1.0 ?
+        r5_view_depth(r5_depth_rows(frame), depth) : frame.depthOfField.w;
     float distance = viewDepth - frame.depthOfField.x;
     float amount = saturate(distance * frame.depthOfField.y) +
         saturate(distance * frame.depthOfField.z);

@@ -9,18 +9,12 @@ bool r5_is_sky(float depth)
     return depth >= 1.0;
 }
 
-// R4 combine_1 distance fog: linear from fog_near to fog_far along the view ray.
-// HUD pixels decode as a few millimetres away here, so they stay clear.
-float r5_fog_factor(R5FrameData frame, float2 ndc, float depth)
+// R4 combine_1 distance fog: linear from fog_near to fog_far along the view ray. Clamp
+// distance * x + y.
+float2 r5_fog_line(R5FrameData frame)
 {
-    float fogNear = frame.fogParameters.x;
-    float fogRange = frame.fogParameters.y - fogNear;
-    if (fogRange <= 0.0)
-        return 0.0;
-    float viewDistance = distance(
-        r5_unproject(frame.inverseViewProjection, ndc, depth),
-        frame.cameraPosition.xyz);
-    return saturate((viewDistance - fogNear) / fogRange);
+    float fogRange = frame.fogParameters.y - frame.fogParameters.x;
+    return fogRange > 0.0 ? float2(1.0, -frame.fogParameters.x) / fogRange : 0.0;
 }
 
 #endif

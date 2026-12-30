@@ -153,7 +153,7 @@ R5WaterOutput ps_water(R5WaterVertexOutput input)
     color *= input.light * 2.0;
 
     float alpha = 0.55 + 0.25 * pow(saturate(dot(reflected, view)), 9.0);
-    float waterDepth = r5_scene_view_depth(frame, input.position.xy,
+    float waterDepth = r5_view_depth(r5_depth_rows(frame),
         depthTexture.Load(int3(input.position.xy, 0))) -
         dot(frame.viewProjection[3], float4(input.worldPosition, 1.0));
     if (frame.rendererSettings0.z != 0u)
