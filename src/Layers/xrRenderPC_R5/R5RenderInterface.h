@@ -215,6 +215,22 @@ private:
     bool collect_visual_parts(R5RenderVisual& visual,
         const xray::render::r5::Matrix4x4& model,
         xray::render::r5::RenderDomain domain, u32 depth) noexcept;
+    template <typename WalkChildren>
+    bool collect_lod(R5RenderVisual& visual, const WalkChildren& walk_children) noexcept;
+    bool collect_geometry(R5RenderVisual& visual, const xray::render::r5::Matrix4x4& model,
+        xray::render::r5::RenderDomain domain) noexcept;
+    void report_omitted_visual(const R5RenderVisual& visual) noexcept;
+    // What a walk through the level looks for. Without a frustum, everything is inside.
+    struct LevelView
+    {
+        const CFrustum* frustum = nullptr;
+        u32 mask = 0;
+        bool occlusion = false;
+    };
+    bool add_level_nodes(R5RenderVisual& visual, u32 depth);
+    void prepare_level_walks();
+    void collect_level_nodes(std::size_t first, std::size_t end, const LevelView& view) noexcept;
+    bool collect_level_node(std::size_t index, const LevelView& view) noexcept;
     void add_static_wallmark(const shared_str& texture, const Fvector& contact, float size,
         CDB::TRI* triangle, const Fvector* vertices, float lifetime, bool ignore_range,
         float rotation) noexcept;
@@ -222,17 +238,15 @@ private:
     void render_objects(const xr_vector<ISpatial*>& objects, bool seen);
     // Queues what the shadow maps need beyond the camera view. Returns the
     // number of objects.
-    std::size_t collect_unseen_casters(const xray::render::r5::Matrix4x4& identity);
+    std::size_t collect_unseen_casters();
     // Queues what shelters the visible ground from the rain.
     void plan_rain_maps();
     bool sun_in_view() noexcept;
-    void collect_rain_blockers(const xray::render::r5::Matrix4x4& identity);
-    void collect_level_geometry(
-        const CFrustum& frustum, const xray::render::r5::Matrix4x4& identity);
+    void collect_rain_blockers();
+    void collect_level_geometry(const CFrustum& frustum);
     // Queues the level geometry of one light view, and notes its objects.
-    void collect_casters(
-        const CFrustum& frustum, const xray::render::r5::Matrix4x4& identity);
-    void collect_sun_casters(const xray::render::r5::Matrix4x4& identity);
+    void collect_casters(const CFrustum& frustum);
+    void collect_sun_casters();
     // Starts the frame for the light that reaches moving objects.
     void begin_object_lights(const xr_vector<ISpatial*>& visible);
     // An index into the object lights of the frame.

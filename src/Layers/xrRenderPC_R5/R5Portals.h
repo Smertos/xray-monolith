@@ -26,6 +26,8 @@ struct R5LevelSector final : IRender_Sector
 {
     u32 id = 0;
     R5RenderVisual* root = nullptr;
+    // The place of the root in the nodes of the level.
+    std::size_t first_node = 0;
     std::vector<u16> portals;
 };
 
