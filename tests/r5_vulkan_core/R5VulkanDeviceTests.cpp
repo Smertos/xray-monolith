@@ -4689,7 +4689,7 @@ void ShadowMapsOfLostFramesAreDrawnLater()
     R5ShadowMapCache cache;
     const auto decide = [&] {
         cache.begin_frame(device.core.gameplay_frames_drawn());
-        const bool redraw = cache.redraw({1, 0, 0, 0, 512}, {}, false);
+        const bool redraw = cache.redraw({1, 0, 0, 0, 512}, {}, R5ShadowMapCache::Motion::None);
         device.local_shadows[0].redraw = redraw;
         return redraw;
     };
