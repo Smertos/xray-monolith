@@ -47,12 +47,6 @@
 // exceptions will still be catched when there's
 // no error checking.
 
-// LUABIND_NOT_THREADSAFE
-// this define will make luabind non-thread safe. That is,
-// it will rely on a static variable. You can still have
-// multiple lua states and use coroutines, but only
-// one of your real threads may run lua code.
-
 // If you don't want to use the rtti supplied by C++
 // you can supply your own type-info structure with the
 // LUABIND_TYPE_INFO define. Your type-info structure

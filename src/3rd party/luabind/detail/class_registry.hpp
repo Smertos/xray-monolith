@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include <array>
 #include <typeinfo>
 #include <map>
 
@@ -35,6 +36,7 @@ namespace luabind { namespace detail
 	struct LUABIND_API class_registry
 	{
 		class_registry(lua_State* L);
+		~class_registry();
 
 		static class_registry* get_registry(lua_State* L);
 
@@ -78,6 +80,10 @@ namespace luabind { namespace detail
 #pragma warning(push)
 #pragma warning(disable:4251)
 		CLASS_REGISTRY m_classes;
+
+		// the last answers of find_class, also for types that are not registered
+		struct found { const std::type_info* info = nullptr; class_rep* crep = nullptr; };
+		mutable std::array<found, 256> m_found;
 #pragma warning(pop)
 
 		// this is a lua reference that points to the lua table
