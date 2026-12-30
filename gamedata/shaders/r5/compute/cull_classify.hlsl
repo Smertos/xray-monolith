@@ -196,8 +196,9 @@ bool r5_reaches_sun_view(float4x4 viewProjection, float4 sphere, R5SunView view)
 #endif
 
 #ifdef XRAY_R5_BINDING_farthestDepths
-// Whether solid things hide the whole box of a draw.
-bool r5_hidden_by_solids(R5DrawBox box)
+// Whether no pixel can show the box of a draw: solid things hide it, or it lies beside the
+// picture or between the centers of the pixels, where a GPU draws nothing.
+bool r5_box_unseen(R5DrawBox box)
 {
     if (box.extent.x < 0.0)
         return false;
@@ -221,12 +222,18 @@ bool r5_hidden_by_solids(R5DrawBox box)
         nearest = min(nearest, place.z);
     }
     nearest -= 0.000001;
-    // The pixels that the box touches, and one more on each side.
     uint2 resolution = uint2(frameData[0].resolutionAndInvResolution.xy);
     float2 last = float2(resolution) - 1.0;
+    low = (low * 0.5 + 0.5) * float2(resolution);
+    high = (high * 0.5 + 0.5) * float2(resolution);
+    // The first and the last pixel whose center is in the box. A GPU rounds the corners of
+    // triangles by less than 0.01 pixels.
+    if (any(max(ceil(low - 0.51), 0.0) > min(floor(high - 0.49), last)))
+        return true;
+    // The pixels that the box touches, and one more on each side.
     float2 size = float2(r5_cell_size(resolution));
-    uint2 first = uint2(clamp((low * 0.5 + 0.5) * float2(resolution) - 1.0, 0.0, last) / size);
-    uint2 end = uint2(clamp((high * 0.5 + 0.5) * float2(resolution) + 1.0, 0.0, last) / size);
+    uint2 first = uint2(clamp(low - 1.0, 0.0, last) / size);
+    uint2 end = uint2(clamp(high + 1.0, 0.0, last) / size);
     uint start = 0u;
     uint row = R5_CELLS.x;
     // Large boxes look at blocks of 8x8 cells, and the largest ones count as visible.
@@ -270,7 +277,7 @@ void cs_cull_rest(uint3 dispatchThread : SV_DispatchThreadID)
         return;
     R5DrawBox box = boxes[r5_draw_instance(draw)];
     bool testable = r5_can_be_hidden(draw, box);
-    bool hidden = testable && r5_hidden_by_solids(box);
+    bool hidden = testable && r5_box_unseen(box);
     uint streamIndex;
     if ((draw.surface & XRAY_R5_SURFACE_CUTOUT) == 0u)
     {

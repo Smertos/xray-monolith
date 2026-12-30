@@ -779,7 +779,10 @@ bool ReadChangedShaderFile(void* context, std::string_view path, std::vector<std
         Variant == Shaders::WithoutNearSolids ? std::array<std::string_view, 3>{
             "compute/cull_classify.hlsl", "NearSolidDistance = 40.0", "NearSolidDistance = -9e9"} :
         Variant == Shaders::WithoutHiddenTest ? std::array<std::string_view, 3>{
-            "compute/cull_classify.hlsl", "row + x] >= nearest", "row + x] >= -1.0   "} :
+            "compute/cull_classify.hlsl",
+            // No frame has so many draws. The test must still read the depths.
+            "testable && r5_box_unseen(box);\n    uint streamIndex;",
+            "drawIndex>1e5&&r5_box_unseen(box);uint streamIndex;  "} :
         Variant == Shaders::WithoutBlockerSearch ? std::array<std::string_view, 3>{
             "lighting/deferred_light.hlsl", "R5_SUN_NOTHING = 0.001", "R5_SUN_NOTHING = -99.0"} :
         Variant == Shaders::WithoutLeafOrder ? std::array<std::string_view, 3>{
@@ -6700,8 +6703,15 @@ void HiddenThingsAreNotMissed()
         for (int thing = 0; thing != 700; ++thing)
         {
             const float size = std::exp(between(-4.f, .3f));
-            add_box({between(-40.f, 40.f), between(-15.f, 15.f), between(-3.f, 70.f)},
-                {size * between(.2f, 1.f), size * between(.2f, 1.f), size * between(.2f, 1.f)},
+            std::array<float, 3> extent = {
+                size * between(.2f, 1.f), size * between(.2f, 1.f), size * between(.2f, 1.f)};
+            // Wires, which are long but can lie between the centers of the pixels.
+            if (thing % 5 == 2)
+            {
+                extent = {.003f, .003f, .003f};
+                extent[static_cast<std::size_t>(thing / 5 % 3)] = between(1.f, 8.f);
+            }
+            add_box({between(-40.f, 40.f), between(-15.f, 15.f), between(-3.f, 70.f)}, extent,
                 thing % 4 == 0, thing % 3 == 0);
             // Some have no bounds.
             if (thing % 50 == 7)

@@ -1,5 +1,5 @@
 // The farthest depth in each cell of the picture when all solid things are drawn. A leaf
-// that is farther than that everywhere cannot be seen; see r5_hidden_by_solids.
+// that is farther than that everywhere cannot be seen; see r5_box_unseen.
 #include "common/abi_types.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
@@ -18,20 +18,25 @@ void cs_farthest_depths(uint3 dispatchThread : SV_DispatchThreadID, uint member 
         groupFarthest = 0u;
     GroupMemoryBarrierWithGroupSync();
     R5Cell cell = r5_cell(dispatchThread.x);
-    float farthest = 0.0;
-    float2 texel = frameData[0].resolutionAndInvResolution.zw;
-    for (uint y = cell.first.y; y < cell.last.y; y += 2u)
+    float4 depths = 0.0;
+    uint2 corner;
+    // Four reads at a time wait for the texture unit only once.
+    for (corner.y = cell.first.y; corner.y < cell.last.y; corner.y += 4u)
     {
-        for (uint x = cell.first.x; x < cell.last.x; x += 2u)
+        for (corner.x = cell.first.x; corner.x < cell.last.x; corner.x += 4u)
         {
-            float4 depths = sceneDepth.GatherRed(
-                materialSamplers[XRAY_R5_SAMPLER_POINT_CLAMP], (float2(x, y) + 1.0) * texel);
-            farthest = max(farthest, max(max(depths.x, depths.y), max(depths.z, depths.w)));
+            R5CellGathers gathers = r5_cell_gathers(cell, corner);
+            [unroll]
+            for (uint index = 0u; index < 4u; ++index)
+                depths = max(depths, r5_gather_depths(gathers.uv[index]));
         }
     }
+    float farthest = -r5_smallest(-depths);
     uint2 place = r5_cell_place(dispatchThread.x);
     farthestDepths[place.y * R5_CELLS.x + place.x] = farthest;
-    InterlockedMax(groupFarthest, asuint(farthest));
+    uint ofWave = asuint(WaveActiveMax(farthest));
+    if (WaveIsFirstLane())
+        InterlockedMax(groupFarthest, ofWave);
     GroupMemoryBarrierWithGroupSync();
     if (member == 0u)
         farthestDepths[R5_CELLS.x * R5_CELLS.y + dispatchThread.x / 64u] = asfloat(groupFarthest);
