@@ -142,7 +142,9 @@ Each node has two time stamps. On an Intel GPU, the driver lets the GPU run empt
 stamp after a compute pass. So a compute pass never overlaps with its neighbors, and its
 time contains one such wait. That is about the same for each variant, so a difference inside
 one compute shader is right. The times mislead if a variant has another number of compute
-passes, or if it gains because passes overlap.
+passes, or if it gains because passes overlap. For that, add `--set 'r5_pass_times 0'`: then
+the GPU notes only the time of the whole frame. As a variant of its own, `r5_pass_times 0`
+tells how much the stamps cost.
 
 Some costs of a moving game are missing: new shadow maps of moving things, new textures,
 and all of the CPU. Compare variants with it, and use [Tracy](profiling.md) for the rest.
@@ -153,8 +155,8 @@ and all of the CPU. Compare variants with it, and use [Tracy](profiling.md) for 
 `time_of_day` from the `capture.json` of a [captured frame](frame-capture.md). All views need
 the same level. Keep those with the same time next to each other, because the game must
 live through the hours between them. A view with `"only_by_name": true` runs only with
-`--views`, such as `ground`, which shows much terrain, `road`, which looks far, and `hill_back`, which is `hill` with the
-back turned to it.
+`--views`, such as `ground`, which shows much terrain, `road`, which looks far, and
+`hill_back`, which is `hill` with the back turned to it.
 
 ## Test the benchmark itself
 

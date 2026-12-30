@@ -65,6 +65,9 @@ if not bench_holds_view then
                 level.remove_cam_custom_position_direction()
             elseif bench_frames == 10 then
                 log_camera()
+            elseif bench_frames == 40 then
+                -- The last one counts: a fall or a push can still turn the camera at first.
+                log_camera()
                 bench_frames = nil
             end
         end
@@ -198,8 +201,9 @@ def evaluate(raw):
                         "gpu_limits": sorted(limits[name]), "frame_ms": round(statistics.median(frames[name]), 3)}
             measured["nodes"] = {}
             baseline = series[BASELINE]
-            # A node that one of the two does not have took no time there.
-            for node in sorted({*nodes, *baseline}):
+            # A node that one of the two does not have took no time there. But r5_pass_times 0
+            # leaves only the total.
+            for node in sorted({*nodes, *baseline} if len(nodes) > 1 else nodes):
                 own = nodes.get(node) or dict.fromkeys(nodes["total"], 0.0)
                 reference = baseline.get(node) or dict.fromkeys(baseline["total"], 0.0)
                 entry = {"gpu_ms": round(statistics.median(own.values()), 4)}
