@@ -71,6 +71,9 @@ void CDetailManager::cache_Task(int gx, int gz, Slot* D)
 			poolSI.destroy(D->G[i].items[clr]);
 		D->G[i].items.clear();
 	}
+	// Its draw lists still have the blades that are back in the pool. It makes new lists
+	// before it is drawn again.
+	D->frame = 0;
 
 	if (old_type != stPending)
 	{

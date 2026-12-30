@@ -20,10 +20,11 @@
 #include "R5UIShader.h"
 #include "../../src/Layers/xrRender/xrRender_console.h"
 #include "xrCDB/ISpatial.h"
-#include "Layers/xrRender/DetailFormat.h"
+#include "Layers/xrRender/DetailManager.h"
 #include "GameMtlLib.h"
 #include "IGame_Level.h"
 #include "Properties.h"
+#include "Stats.h"
 #include "xrLevel.h"
 #include "../r5_model_lifetime/R5TestModel.h"
 
@@ -42,6 +43,7 @@
 #include <string>
 #include <thread>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace r5_level_loading_tests
@@ -398,7 +400,7 @@ void save_model_level(const std::string& path)
 // A meadow has it around the camera.
 void save_details(const std::string& path, bool meadow = false)
 {
-    const u32 size = meadow ? 16 : 1;
+    const u32 size = meadow ? 64 : 1;
     CMemoryWriter details;
     chunk(details, 0, [&] {
         for (u32 value : {meadow ? 4u : 3u, 2u, size / 2, size / 2, size, size}) // version, models, offset, size
@@ -788,6 +790,57 @@ void an_empty_cutout_is_not_drawn(Renderer& renderer)
     renderer.render.level_Unload();
 }
 
+// A slot that moves to another place gives its blades back. AddressSanitizer looks here
+// for blades that are drawn after that.
+void only_blades_of_the_slot_are_drawn()
+{
+    CDetailManager details;
+    details.Load();
+    const auto look_from = [&](float z, float direction) {
+        const Fvector eye = {0.f, 0.f, z};
+        Fmatrix view;
+        Fmatrix projection;
+        view.build_camera_dir(eye, {0.f, 0.f, direction}, {0.f, 1.f, 0.f});
+        projection.build_projection(deg2rad(60.f), 1.f, .1f, 100.f);
+        ++Device.dwFrame;
+        Device.vCameraPosition_saved = eye;
+        Device.mFullTransform.mul(projection, view);
+        Device.mFullTransform_saved = Device.mFullTransform;
+        require(details.r5_UpdateVisible(), "the meadow has no grass");
+        // The pool gives a blade to another slot at once, so the slot counts.
+        std::unordered_map<const CDetailManager::SlotItem*, const CDetailManager::SlotPart*> owners;
+        for (u32 slot = 0; slot != dm_cache_size; ++slot)
+            for (const auto& part : details.cache_pool[slot].G)
+                for (const auto* blade : part.items)
+                    owners.emplace(blade, &part);
+        std::size_t drawn = 0;
+        float scale = 0.f;
+        for (const auto& variant : details.m_visibles)
+            for (const auto& model : variant)
+                for (const auto* bucket : model)
+                    for (const auto* blade : *bucket)
+                    {
+                        const auto owner = owners.find(blade);
+                        require(owner != owners.end() && bucket >= owner->second->r_items &&
+                                bucket < owner->second->r_items + 3,
+                            "a slot draws a blade that it does not have");
+                        scale += blade->scale_calculated;
+                        ++drawn;
+                    }
+        require(drawn == 0 || scale > 0.f, "the blades have no size");
+        return drawn;
+    };
+    require(look_from(-50.f, 1.f) > 20, "no grass grows");
+    // All slots move at once and are filled in the same frame.
+    require(look_from(50.f, -1.f) > 20, "the grass of the new place is late");
+    // Most slots move and wait for their blades. The camera looks at their old places.
+    look_from(-40.f, 1.f);
+    // A row of slots moves with each second step.
+    for (float z = 50.f; z > -50.f; z -= 1.f)
+        look_from(z, 1.f);
+    details.Unload();
+}
+
 // Its own thread finds the grass. A thread sanitizer looks here for shared data.
 void grass_grows_beside_the_level(Renderer& renderer)
 {
@@ -797,15 +850,16 @@ void grass_grows_beside_the_level(Renderer& renderer)
     CObjectSpace& space = *new (&level->ObjectSpace) CObjectSpace;
     std::array<Fvector, 4> corners;
     for (std::size_t corner = 0; corner != corners.size(); ++corner)
-        corners[corner].set(corner % 2 == 0 ? -50.f : 50.f, -1.f, corner < 2 ? -50.f : 50.f);
+        corners[corner].set(corner % 2 == 0 ? -70.f : 70.f, -1.f, corner < 2 ? -70.f : 70.f);
     std::array<CDB::TRI, 2> ground = {};
     constexpr u32 faces[2][3] = {{0, 2, 1}, {1, 2, 3}};
     for (std::size_t face = 0; face != ground.size(); ++face)
         std::copy_n(faces[face], 3, ground[face].verts);
     hdrCFORM header = {CFORM_CURRENT_VERSION, 4, 2, {}};
-    header.aabb.set(-50.f, -50.f, -50.f, 50.f, 50.f, 50.f);
+    header.aabb.set(-70.f, -70.f, -70.f, 70.f, 70.f, 70.f);
     space.Create(corners.data(), ground.data(), header, nullptr);
     g_pGameLevel = level;
+    Device.Statistic = xr_new<CStats>();
 
     require(renderer.load("meadow") == 0, "the meadow lost a visual");
     Fmatrix view;
@@ -828,6 +882,7 @@ void grass_grows_beside_the_level(Renderer& renderer)
     }
     std::printf("grass: %d blades\n", grass_blades);
     require(grass_blades > 20, "no grass grows");
+    only_blades_of_the_slot_are_drawn();
     renderer.render.level_Unload();
     g_pGameLevel = nullptr;
 }

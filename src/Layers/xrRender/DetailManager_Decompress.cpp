@@ -218,9 +218,11 @@ void CDetailManager::cache_Decompress(Slot* S)
 
 			// Slope Limit
 			float DotP = terrain_normal.dotproduct(dir);
-			if (DotP > -(1.0f - r_scale.randF(ps_ssfx_terrain_grass_slope * 0.8f, ps_ssfx_terrain_grass_slope))) continue;
-
-			if (y < D.vis.box.min.y) continue;
+			if (DotP > -(1.0f - r_scale.randF(ps_ssfx_terrain_grass_slope * 0.8f, ps_ssfx_terrain_grass_slope)) || y < D.vis.box.min.y)
+			{
+				poolSI.destroy(ItemP);
+				continue;
+			}
 			Item_P.y = y;
 			Item.normal = terrain_normal; // Save terrain normal here to feed the grass shader later.
 
