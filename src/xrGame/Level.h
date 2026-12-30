@@ -313,7 +313,7 @@ public:
 	IC CAutosaveManager& autosave_manager();
     IC CDebugRenderer& debug_renderer();
 	void __stdcall script_gc(); // GC-cycle
-    static int LuaGC(); // GC that will called from Device via Device.LuaGC
+    static int LuaGC(const std::atomic_bool& drawing); // GC that will called from Device via Device.LuaGC
     static void LuaGCDebug(); // GC that will called from Device via Device.LuaGCDebug
 	IC CPHCommander& ph_commander();
 	IC CPHCommander& ph_commander_scripts();

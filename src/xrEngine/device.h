@@ -10,6 +10,7 @@
 //class ENGINE_API CGammaControl;
 
 #include "pure.h"
+#include <atomic>
 //#include "hw.h"
 #include "../xrCore/FTimer.h"
 #include "Stats.h"
@@ -225,8 +226,7 @@ public:
 
 	// LuaGC
 	int LuaGCCount;
-	bool LuaGCDone;
-	fastdelegate::FastDelegate0<int> LuaGC;
+	fastdelegate::FastDelegate1<const std::atomic_bool&, int> LuaGC; // works while the flag is set, returns the number of steps
 	fastdelegate::FastDelegate0<void> LuaGCDebug;
 
 	// Dependent classes
