@@ -786,7 +786,8 @@ bool ReadChangedShaderFile(void* context, std::string_view path, std::vector<std
         Variant == Shaders::WithoutBlockerSearch ? std::array<std::string_view, 3>{
             "lighting/deferred_light.hlsl", "R5_SUN_NOTHING = 0.001", "R5_SUN_NOTHING = -99.0"} :
         Variant == Shaders::WithoutLeafOrder ? std::array<std::string_view, 3>{
-            "compute/order_leaves.hlsl", "R5_ORDERED_LEAVES = 1024u", "R5_ORDERED_LEAVES = 0000u"} :
+            // The shader must still read the depths.
+            "compute/order_leaves.hlsl", "count > R5_ORDERED_LEAVES", "count>alphaDepths[0]*0e0 "} :
         Variant == Shaders::WithoutSunBounds ? std::array<std::string_view, 3>{
             // Twice the edge of a map, of which cs_sun_views_begin takes the half.
             "compute/sun_views.hlsl", "R5_NO_EDGE = 0x7fffffff", "R5_NO_EDGE = -0x2000000"} :

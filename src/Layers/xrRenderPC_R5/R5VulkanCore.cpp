@@ -4567,7 +4567,9 @@ bool VulkanCore::place_skinned_draws(std::string& diagnostics)
             continue;
         const auto [placed, added] = skinned_geometries_.try_emplace(
             std::uint64_t{draw.geometry_index} << 32U | palette,
-            static_cast<std::uint32_t>(geometries.size()));
+            SkinnedGeometry{static_cast<std::uint32_t>(geometries.size()), skin_batches_.size()});
+        SkinnedGeometry& skinned = placed->second;
+        const std::uint32_t shadow_only = (draw.flags & R5GameplayDrawShadowOnly) != 0;
         if (added)
         {
             const MeshResource& mesh = meshes_[draw.geometry_index];
@@ -4577,14 +4579,22 @@ bool VulkanCore::place_skinned_draws(std::string& diagnostics)
                     mesh.canonical_addresses.vertices +
                         VkDeviceSize{first} * sizeof(R5GpuSkinnedVertex),
                     size + VkDeviceSize{first} * sizeof(R5CanonicalVertex),
-                    std::min(mesh.vertex_count - first, R5SkinBatchVertices), palette});
+                    std::min(mesh.vertex_count - first, R5SkinBatchVertices), palette,
+                    shadow_only});
             }
+            skinned.end_batch = skin_batches_.size();
             geometries.push_back({0, 12U, 16U, 24U, 0, 0, sizeof(R5CanonicalVertex),
                 mesh.canonical_addresses.first_index, mesh.vertex_count, mesh.index_count, 0, 0,
                 size});
             size += VkDeviceSize{mesh.vertex_count} * sizeof(R5CanonicalVertex);
         }
-        draw.geometry_index = placed->second;
+        // The camera can show what an earlier draw has only for shadows.
+        else if (!shadow_only)
+        {
+            for (std::size_t batch = skinned.first_batch; batch != skinned.end_batch; ++batch)
+                skin_batches_[batch].shadow_only = 0;
+        }
+        draw.geometry_index = skinned.geometry_index;
     }
     SkinnedVertexBuffer& target = skinned_vertices_[frame_index_];
     if (!ensure_skinned_vertex_capacity(target, size, diagnostics))

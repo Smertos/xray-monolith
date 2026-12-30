@@ -441,7 +441,9 @@ struct R5SkinBatch
     uint vertexCount;
     // In the matrices of the frame.
     uint firstBone;
-    uint2 padding;
+    // Not 0 if only shadow maps show the vertices. They need no directions.
+    uint shadowOnly;
+    uint padding;
 };
 
 struct R5LightRecord
