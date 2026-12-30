@@ -275,7 +275,7 @@ float4 r5_shade_surface(R5FrameData frame, R5TransparentVertexOutput input,
     if (kind == R5_TRANSPARENT_PDA_SCREEN)
         return r5_shade_pda_screen(frame, input.uv);
     float4 source = materialTextures[NonUniformResourceIndex(material.baseTexture)].Sample(
-        materialSamplers[0], input.uv);
+        materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.uv);
     // base_lplanes.ps.
     if (kind == R5_TRANSPARENT_LIGHT_PLANE)
         return float4(source.rgb, source.a * input.color.a);
@@ -319,7 +319,7 @@ R5TransparentOutput ps_transparent(R5TransparentVertexOutput input,
         source = r5_shade_particle(frame, input, material.baseTexture);
     else if (r5_is_sprite(kind))
         source = materialTextures[NonUniformResourceIndex(material.baseTexture)].Sample(
-            materialSamplers[0], input.uv) * input.color;
+            materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.uv) * input.color;
     else
     {
         // R4 culls the back of a surface, but not of a particle. The derivatives
@@ -354,7 +354,7 @@ R5DistortionOutput ps_distortion(R5TransparentVertexOutput input,
         discard;
     float4 source = materialTextures[NonUniformResourceIndex(
         materials[input.materialIndex].baseTexture)].Sample(
-            materialSamplers[0], input.uv);
+            materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.uv);
     source.a *= dot(input.color.rgb, 0.33) * input.fog * input.fog;
 
     R5BlendOutput blended = r5_blend_output(input.drawFlags, source);
@@ -377,7 +377,7 @@ R5FlareOutput ps_flare(R5TransparentVertexOutput input)
 {
     float4 source = materialTextures[NonUniformResourceIndex(
         materials[input.materialIndex].baseTexture)].Sample(
-            materialSamplers[0], input.uv) * input.color;
+            materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.uv) * input.color;
     R5BlendOutput blended = r5_blend_output(input.drawFlags, source);
     R5FlareOutput output;
     output.sceneColor = float4(blended.color, 0.0);

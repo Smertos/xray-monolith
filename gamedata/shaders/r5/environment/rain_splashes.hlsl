@@ -57,7 +57,7 @@ struct R5SplashOutput
 
 R5SplashOutput ps_splash(R5SplashVertex input)
 {
-    float4 texel = rainTexture.Sample(materialSamplers[0], input.uv);
+    float4 texel = rainTexture.Sample(materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.uv);
     float alpha = texel.a * input.alpha;
     if (alpha <= 0.001)
         discard;

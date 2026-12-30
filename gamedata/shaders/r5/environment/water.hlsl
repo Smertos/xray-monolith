@@ -84,8 +84,8 @@ R5WaterVertexOutput vs_water(uint vertexIndex : SV_VertexID,
 float3 r5_water_normal(R5WaterVertexOutput input)
 {
     float3 wave =
-        waterNormal.Sample(materialSamplers[0], input.waveUv.xy).xyz +
-        waterNormal.Sample(materialSamplers[0], input.waveUv.zw).xyz - 1.0;
+        waterNormal.Sample(materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.waveUv.xy).xyz +
+        waterNormal.Sample(materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.waveUv.zw).xyz - 1.0;
     float3 normal = normalize(input.worldNormal);
     float3 dpdx = ddx(input.worldPosition);
     float3 dpdy = ddy(input.worldPosition);
@@ -109,8 +109,8 @@ float3 r5_water_background(R5WaterVertexOutput input, R5FrameData frame,
 {
     int2 pixel = int2(input.position.xy);
     float2 distortion = 0.5 *
-        (waterDistortion.Sample(materialSamplers[0], input.waveUv.xy).xy +
-            waterDistortion.Sample(materialSamplers[0], input.waveUv.zw).xy);
+        (waterDistortion.Sample(materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.waveUv.xy).xy +
+            waterDistortion.Sample(materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.waveUv.zw).xy);
     float2 offset = (distortion - 0.5) * (1.0 - baseAlpha) *
         saturate(5.0 * waterDepth) * (0.5 * 0.5 * 0.05);
     int2 size = int2(frame.resolutionAndInvResolution.xy);
@@ -132,7 +132,7 @@ R5WaterOutput ps_water(R5WaterVertexOutput input)
     R5FrameData frame = frameData[0];
     R5MaterialRecord material = materials[input.materialIndex];
     float4 base = materialTextures[NonUniformResourceIndex(material.baseTexture)]
-        .Sample(materialSamplers[0], input.baseUv);
+        .Sample(materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.baseUv);
     float3 normal = r5_water_normal(input);
     float3 view = normalize(input.worldPosition - frame.cameraPosition.xyz);
     float3 reflected = reflect(view, normal);
@@ -167,7 +167,7 @@ R5WaterOutput ps_water(R5WaterVertexOutput input)
             min(alpha, saturate(waterDepth)));
         if (input.variant == R5_WATER_STUDEN)
         {
-            float4 foam = waterFoam.Sample(materialSamplers[0], input.baseUv);
+            float4 foam = waterFoam.Sample(materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.baseUv);
             foam.rgb *= waterIntensity;
             float depth = saturate(
                 -waterDepth * dot(normalize(input.worldNormal), view));

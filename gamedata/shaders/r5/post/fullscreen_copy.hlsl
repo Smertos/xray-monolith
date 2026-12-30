@@ -196,7 +196,7 @@ float3 r5_screen_effects(int2 pixel)
     if (frame.effectColor.a != 1.0)
     {
         float2 texel = frame.resolutionAndInvResolution.zw * frame.effectNoise.zw;
-        float3 grain = noise.SampleGrad(materialSamplers[0],
+        float3 grain = noise.SampleGrad(materialSamplers[XRAY_R5_SAMPLER_LINEAR],
             frame.effectNoise.xy + screen * frame.effectNoise.zw,
             float2(texel.x, 0.0), float2(0.0, texel.y)).rgb;
         image = lerp(2.0 * image * grain, image, frame.effectColor.a);

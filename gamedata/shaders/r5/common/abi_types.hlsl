@@ -30,7 +30,8 @@ static const uint XRAY_R5_LIGHT_SPOT = 2u;
 // materialSamplers repeat their texture with the filter of the settings, except for these.
 static const uint XRAY_R5_SAMPLER_CLAMP = 1u;
 static const uint XRAY_R5_SAMPLER_POINT_CLAMP = 2u;
-// Repeats without anisotropy, like smp_linear of R4.
+// Repeats without anisotropy, like smp_linear of R4. After the hands, the level and the
+// grass, R4 switches anisotropy off for all samplers, also for smp_base.
 static const uint XRAY_R5_SAMPLER_LINEAR = 3u;
 // Compares with a shadow map. Only for a SamplerComparisonState.
 static const uint XRAY_R5_SAMPLER_SHADOW = 4u;
