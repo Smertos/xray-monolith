@@ -1624,6 +1624,20 @@ bool VulkanCore::create_descriptor_resources()
           device_, &sampler_info, nullptr, &point_clamp_sampler_),
           "vkCreateSampler(point clamp)"))
     return false;
+  // Every desktop GPU can filter this format, but Vulkan does not demand it.
+  VkFormatProperties shadow_format = {};
+  vkGetPhysicalDeviceFormatProperties(
+      physical_device_, VK_FORMAT_D32_SFLOAT, &shadow_format);
+  if ((shadow_format.optimalTilingFeatures &
+       VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0) {
+    sampler_info.magFilter = VK_FILTER_LINEAR;
+    sampler_info.minFilter = VK_FILTER_LINEAR;
+  }
+  sampler_info.compareEnable = VK_TRUE;
+  sampler_info.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+  if (!check(vkCreateSampler(device_, &sampler_info, nullptr, &shadow_sampler_),
+             "vkCreateSampler(shadow)"))
+    return false;
   set_texture_filter(base_sampler_anisotropy_, 0.f);
   if (wrap_sampler_ == VK_NULL_HANDLE)
     return false;
@@ -8034,7 +8048,8 @@ bool VulkanCore::stage_render_graph_layout(
                         write.image.sampler =
                             index == R5GameplaySamplerClamp ? clamp_sampler_ :
                             index == R5GameplaySamplerPointClamp ? point_clamp_sampler_ :
-                            index == R5GameplaySamplerLinear ? linear_sampler_ : wrap_sampler_;
+                            index == R5GameplaySamplerLinear ? linear_sampler_ :
+                            index == R5GameplaySamplerShadow ? shadow_sampler_ : wrap_sampler_;
                         writes.push_back(write);
                     }
                 }
@@ -8411,6 +8426,9 @@ void VulkanCore::shutdown() noexcept
         if (point_clamp_sampler_ != VK_NULL_HANDLE)
             vkDestroySampler(device_, point_clamp_sampler_, nullptr);
         point_clamp_sampler_ = VK_NULL_HANDLE;
+        if (shadow_sampler_ != VK_NULL_HANDLE)
+            vkDestroySampler(device_, shadow_sampler_, nullptr);
+        shadow_sampler_ = VK_NULL_HANDLE;
         for (const TextureSampler& entry : texture_samplers_)
             vkDestroySampler(device_, entry.sampler, nullptr);
         texture_samplers_.clear();

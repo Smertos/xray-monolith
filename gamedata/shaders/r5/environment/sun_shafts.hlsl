@@ -1,6 +1,5 @@
 #include "common/abi_types.hlsl"
 #include "common/fog.hlsl"
-#include "common/shadow_filter.hlsl"
 #include "common/tonemap.hlsl"
 
 // R4 accum_volumetric_sun.ps and combine_volumetric.ps: adds the sun shafts to
@@ -13,7 +12,7 @@ XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
 XRAY_R5_BINDING_sunShadowData StructuredBuffer<R5SunShadowData> sunShadowData;
 XRAY_R5_BINDING_sunViews StructuredBuffer<R5SunViewState> sunViews;
 XRAY_R5_BINDING_sunShadow2 Texture2D<float> sunShadow2;
-XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
+XRAY_R5_BINDING_materialSamplers SamplerComparisonState materialSamplers[16];
 
 struct R5FullscreenOutput
 {
@@ -26,15 +25,6 @@ R5FullscreenOutput vs_fullscreen(uint vertex : SV_VertexID)
     output.position = float4(vertex == 2 ? 3.0 : -1.0,
         vertex == 1 ? 3.0 : -1.0, 0.0, 1.0);
     return output;
-}
-
-// sample_hw_pcf in the far shadow map. Beyond its edge the last texel counts.
-float r5_far_sun_visibility(R5SunShadowData shadow, float3 clip)
-{
-    float2 size;
-    sunShadow2.GetDimensions(size.x, size.y);
-    return r5_shadow_gather(sunShadow2, materialSamplers[XRAY_R5_SAMPLER_POINT_CLAMP],
-        size, clip.xy * 0.5 + 0.5, saturate(clip.z + shadow.depthBias.z));
 }
 
 // How much of the sun the air on a view ray scatters.
@@ -54,8 +44,12 @@ float r5_sun_shafts(R5FrameData frame, float2 position, float2 ndc, float depth)
         XRAY_R5_DRAW_DOMAIN_HUD : XRAY_R5_DRAW_DOMAIN_WORLD;
     float3 surface = r5_world_position(frame, domain, ndc, depth);
     float viewDepth = dot(frame.viewProjection[3], float4(surface, 1.0));
-    float4 end = mul(shadow.viewProjection2, float4(surface, 1.0));
-    float4 start = mul(shadow.viewProjection2, float4(frame.cameraPosition.xyz, 1.0));
+    // The map looks along parallel rays, so the way through it is a straight line.
+    float3 toMap = float3(0.5, 0.5, 1.0);
+    float3 origin = float3(0.5, 0.5, shadow.depthBias.z);
+    float3 end = mul(shadow.viewProjection2, float4(surface, 1.0)).xyz * toMap + origin;
+    float3 start = mul(shadow.viewProjection2,
+        float4(frame.cameraPosition.xyz, 1.0)).xyz * toMap + origin;
     float count = frame.sunShafts.y;
     // R4 reads a random texture here, also between -1 and 1.
     float jitter = 2.0 * frac(52.9829189 *
@@ -68,8 +62,10 @@ float r5_sun_shafts(R5FrameData frame, float2 position, float2 ndc, float depth)
         float part = 1.0 - index * stride;
         if (viewDepth * part > 0.3)
         {
-            float4 clip = lerp(start, end, part);
-            visible += r5_far_sun_visibility(shadow, clip.xyz / clip.w);
+            // sample_hw_pcf of R4. Beyond the edge of the map its last texel counts.
+            float3 place = lerp(start, end, part);
+            visible += sunShadow2.SampleCmpLevelZero(
+                materialSamplers[XRAY_R5_SAMPLER_SHADOW], place.xy, saturate(place.z));
         }
     }
     return density * visible / count;
