@@ -39,6 +39,7 @@
         ]
       }
     },
+    "sunViews": {"source": "gameplay_sun_views_begin.sunViews", "type": "storage_buffer<R5SunViewState>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "geometries": {
       "source": "builtin.scene.geometries",
       "type": "storage_buffer<R5GeometryRecord>",

@@ -125,6 +125,18 @@ bool r5_near_leaf(R5DrawRecord draw, R5MaterialRecord material, float4 sphere)
 }
 #endif
 
+#ifdef XRAY_R5_BINDING_sunShadowData
+// Whether the shadow of a caster can fall on something that the frame shows.
+bool r5_reaches_sun_view(float4x4 viewProjection, float4 sphere, R5SunView view)
+{
+    float3 center = mul(viewProjection, float4(sphere.xyz, 1.0)).xyz;
+    float3 reach = sphere.w * float3(length(viewProjection[0].xyz),
+        length(viewProjection[1].xyz), length(viewProjection[2].xyz));
+    return sphere.w < 0.0 || (all(center.xy + reach.xy >= view.bounds.xy) &&
+        all(center.xy - reach.xy <= view.bounds.zw) && center.z - reach.z <= view.farthest);
+}
+#endif
+
 [numthreads(64, 1, 1)]
 void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 {
@@ -191,6 +203,23 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 #endif
     if (!r5_sphere_visible(viewProjection, sphere))
         return;
+#ifdef XRAY_R5_BINDING_sunShadowData
+    if (!rainView)
+    {
+        // The spheres of trees and grass belong to their rest position; see r5_rigid_vertex.
+        bool tree = draw.familyIndex == XRAY_R5_FAMILY_TREE &&
+            (draw.flags & XRAY_R5_DRAW_TREE_STATIC) == 0u;
+        if (sphere.w >= 0.0 && (tree || draw.familyIndex == XRAY_R5_FAMILY_DETAIL))
+        {
+            float2 wind = tree ? frameData[0].windDirectionAndStrength.xz :
+                instance.vegetationColorScale.xz;
+            sphere.w += length(wind) * (abs(sphere.y - instance.worldRow1.w) + sphere.w);
+        }
+        if (!r5_reaches_sun_view(viewProjection, sphere,
+                r5_sun_view(sunViews, cullConstants.viewIndex - 2u)))
+            return;
+    }
+#endif
 
 #ifdef XRAY_R5_BINDING_opaqueDraws
     r5_emit_caster(draw, draw.materialIndex == XRAY_R5_INVALID_INDEX ?

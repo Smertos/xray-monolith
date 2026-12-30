@@ -6,6 +6,7 @@
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 #ifdef XRAY_R5_BINDING_sunShadowData
 XRAY_R5_BINDING_sunShadowData StructuredBuffer<R5SunShadowData> sunShadowData;
+XRAY_R5_BINDING_sunViews StructuredBuffer<R5SunViewState> sunViews;
 #endif
 #ifdef XRAY_R5_BINDING_localShadows
 XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
@@ -301,32 +302,44 @@ void ps_cutout_depth(R5RigidVertexOutput input)
 #endif
 
 #if defined(XRAY_R5_BINDING_dynamicGeometries) && defined(XRAY_R5_BINDING_sunShadowData)
-R5CasterVertexOutput r5_sun_shadow_vertex(uint vertexIndex,
-    uint visibleDrawIndex, float4x4 viewProjection)
+struct R5SunShadowVertexOutput
+{
+    R5CasterVertexOutput surface;
+    // Drops the triangles beside what the frame reads; leaves there would cost the most.
+    // Clipping would also cut the others, but that changes their depths a little.
+    float4 sides : SV_CullDistance0;
+};
+
+R5SunShadowVertexOutput r5_sun_shadow_vertex(uint vertexIndex,
+    uint visibleDrawIndex, uint cascade, float4x4 viewProjection)
 {
     R5RigidVertexOutput surface = vs_rigid(vertexIndex, visibleDrawIndex);
-    return r5_caster_vertex(surface,
-        mul(viewProjection, float4(surface.worldPosition, 1.0)));
+    float4 clip = mul(viewProjection, float4(surface.worldPosition, 1.0));
+    float4 bounds = r5_sun_view(sunViews, cascade).bounds;
+    R5SunShadowVertexOutput output;
+    output.sides = float4(clip.xy - bounds.xy, bounds.zw - clip.xy);
+    output.surface = r5_caster_vertex(surface, clip);
+    return output;
 }
 
-R5CasterVertexOutput vs_sun_shadow0(uint vertexIndex : SV_VertexID,
+R5SunShadowVertexOutput vs_sun_shadow0(uint vertexIndex : SV_VertexID,
     uint visibleDrawIndex : SV_InstanceID)
 {
-    return r5_sun_shadow_vertex(vertexIndex, visibleDrawIndex,
+    return r5_sun_shadow_vertex(vertexIndex, visibleDrawIndex, 0u,
         sunShadowData[0].viewProjection0);
 }
 
-R5CasterVertexOutput vs_sun_shadow1(uint vertexIndex : SV_VertexID,
+R5SunShadowVertexOutput vs_sun_shadow1(uint vertexIndex : SV_VertexID,
     uint visibleDrawIndex : SV_InstanceID)
 {
-    return r5_sun_shadow_vertex(vertexIndex, visibleDrawIndex,
+    return r5_sun_shadow_vertex(vertexIndex, visibleDrawIndex, 1u,
         sunShadowData[0].viewProjection1);
 }
 
-R5CasterVertexOutput vs_sun_shadow2(uint vertexIndex : SV_VertexID,
+R5SunShadowVertexOutput vs_sun_shadow2(uint vertexIndex : SV_VertexID,
     uint visibleDrawIndex : SV_InstanceID)
 {
-    return r5_sun_shadow_vertex(vertexIndex, visibleDrawIndex,
+    return r5_sun_shadow_vertex(vertexIndex, visibleDrawIndex, 2u,
         sunShadowData[0].viewProjection2);
 }
 
