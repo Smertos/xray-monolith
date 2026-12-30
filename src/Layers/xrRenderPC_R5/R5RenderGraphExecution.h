@@ -6,14 +6,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace xray::render::r5
 {
 struct R5RenderGraphExternalImage
 {
-    std::string source;
+    std::string_view source;
     VkImage image = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
     VkFormat format = VK_FORMAT_UNDEFINED;
@@ -164,6 +166,37 @@ struct R5RenderGraphFrameExecution
     std::vector<R5RenderGraphFrameImageBarrier> final_image_barriers;
 
     bool operator==(const R5RenderGraphFrameExecution&) const = default;
+};
+
+// Keeps a resolved graph while the graph and the images stay the same. The buffers of
+// the frame lie elsewhere each time, so their barriers are updated.
+class R5RenderGraphExecutionCache
+{
+public:
+    // Null after an error.
+    const R5RenderGraphFrameExecution* resolve(
+        const R5RenderGraphVulkanLayoutGeneration& generation,
+        std::uint32_t frame_index,
+        std::span<const R5RenderGraphExternalImage> external_images,
+        std::span<const R5RenderGraphExternalBuffer> external_buffers,
+        std::string& diagnostics);
+
+private:
+    struct FrameBuffer
+    {
+        R5RenderGraphFrameBufferBarrier* barrier = nullptr;
+        std::size_t buffer = 0;
+    };
+
+    bool update_frame_buffers(std::span<const R5RenderGraphExternalBuffer> external_buffers);
+
+    bool valid_ = false;
+    std::uint64_t generation_ = 0;
+    std::uint64_t pipeline_reloads_ = 0;
+    std::uint32_t frame_index_ = 0;
+    std::vector<R5RenderGraphExternalImage> images_;
+    R5RenderGraphFrameExecution execution_;
+    std::vector<FrameBuffer> frame_buffers_;
 };
 
 std::vector<R5RenderGraphVulkanDescriptorWrite>
