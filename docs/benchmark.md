@@ -13,6 +13,7 @@ Start it in the folder of the game:
 bench/bench.py                          # The default variants, all views
 bench/bench.py fast_sky cheap_shadows   # Only these
 bench/bench.py --views village,cellar --seconds 60
+bench/bench.py --set 'r2_sun_quality st_opt_high' fast_sky   # Also for the baseline
 ```
 
 Do not use the computer meanwhile, and connect the power supply. Escape ends the run at
@@ -80,10 +81,11 @@ village: 34.81 ms GPU in 5 rounds, 1150 of 1300 MHz, held back by pl1
 
 - The baseline is the game without changes. `control` is the same once more, so its
   difference shows how good the measurement is.
-- The difference is the median over the rounds, each compared with the baseline of the same
-  round. A variant is faster or slower only if the difference is larger than `±`, which is
-  the range of 95 % certainty, and at least the difference of `control`. With about 60 nodes,
-  one or two can still seem to change by chance.
+- The time of a frame goes from the begin of the first node to the end of the last one. The
+  difference is the median over the rounds, each compared with the baseline of the same round.
+- A variant is faster or slower only if the difference is larger than `±`, which is the range
+  of 95 % certainty, and at least the difference of `control`. With about 60 nodes, one or two
+  can still seem to change by chance.
 - The lines below are the nodes that changed. The times of the nodes add up to that of the
   frame, because the time of a node starts when the one before it has ended. So a node can
   gain what its neighbor loses.

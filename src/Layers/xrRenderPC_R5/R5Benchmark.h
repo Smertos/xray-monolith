@@ -54,6 +54,7 @@ private:
         std::size_t variant = 0;
         std::uint32_t round = 0;
         std::vector<float> frame_ms;
+        std::vector<float> gpu_ms;
         std::vector<float> gpu_mhz;
         std::uint16_t gpu_limits = 0;
         std::map<std::string, std::vector<float>, std::less<>> node_ms;

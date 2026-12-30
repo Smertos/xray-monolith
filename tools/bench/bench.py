@@ -69,7 +69,7 @@ def write_plan(path, output, options, views, variants):
     path.write_text("\n".join(lines) + "\n")
 
 
-def prepare_work(save):
+def prepare_work(save, all_settings):
     """The game gets a data folder of its own, so the player's saves and settings stay as they are."""
     data, work = GAME / "appdata", BENCH / "work"
     (work / "savedgames").mkdir(parents=True, exist_ok=True)
@@ -80,6 +80,7 @@ def prepare_work(save):
     settings = (data / "user.ltx").read_text(errors="surrogateescape")
     # Waiting would let the GPU sleep and change its clock.
     settings += "\nrs_v_sync off\nr5_late_input 0\nr__framelimit 0\nrs_stats off\nrs_cam_pos off\n"
+    settings += "".join(f"{setting}\n" for setting in all_settings)
     (work / "user.ltx").write_text(settings, errors="surrogateescape")
     paths, count = re.subn(r"(?m)^(\$app_data_root\$\s*=[^|]*\|[^|]*\|[^|]*\|)[^|\r\n]*",
                            lambda match: match[1] + " bench\\work\\", (GAME / "fsgame.ltx").read_text(errors="surrogateescape"))
@@ -96,13 +97,6 @@ def power_state():
     if profile.is_file():
         state["profile"] = profile.read_text().strip()
     return state
-
-
-def turn_times(turn):
-    """The median of each node and of the whole frame."""
-    times = {node: statistics.median(values) for node, values in turn["node_ms"].items() if values}
-    frames = [sum(values) for values in zip(*turn["node_ms"].values())]
-    return times, statistics.median(frames) if frames else 0.0
 
 
 def compare(rounds, reference):
@@ -124,9 +118,10 @@ def evaluate(raw):
         series = {}  # Variant, then node or "total", then round.
         clocks, limits, frames = {}, {}, {}
         for turn in view["turns"]:
-            if not turn["frame_ms"]:
+            if not turn["gpu_ms"]:
                 continue
-            times, total = turn_times(turn)
+            times = {node: statistics.median(values) for node, values in turn["node_ms"].items()}
+            total = statistics.median(turn["gpu_ms"])
             name = turn["variant"]
             for node, value in [*times.items(), ("total", total)]:
                 series.setdefault(name, {}).setdefault(node, {})[turn["round"]] = value
@@ -251,6 +246,8 @@ def main():
     parser.add_argument("variants", nargs="*", metavar="VARIANT")
     parser.add_argument("--views", type=names, metavar="A,B", help="of bench/views.json; the default is all")
     parser.add_argument("--save", default=setup["save"], help="the saved game to load (default: %(default)s)")
+    parser.add_argument("--set", action="append", default=[], metavar="'COMMAND VALUE'",
+                        help="a setting for all variants and the baseline; can be repeated")
     parser.add_argument("--seconds", type=float, default=140, help="for all measurements (default: %(default)s)")
     parser.add_argument("--warm", type=int, default=20, help="frames before each measurement (default: %(default)s)")
     parser.add_argument("--frames", type=int, default=12, help="frames of each measurement (default: %(default)s)")
@@ -267,7 +264,7 @@ def main():
     if not (GAME / "appdata" / "savedgames" / f"{options.save}.scop").is_file():
         parser.error(f"there is no saved game {options.save}")
 
-    paths = prepare_work(options.save)
+    paths = prepare_work(options.save, options.set)
     runs = sorted((BENCH / "results").glob("*/"))
     for run in runs[:max(0, len(runs) - KEPT_PICTURES + 1)]:
         for picture in run.glob("*.png"):

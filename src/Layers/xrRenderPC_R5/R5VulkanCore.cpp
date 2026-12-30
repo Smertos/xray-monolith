@@ -2419,7 +2419,10 @@ void VulkanCore::collect_frame_profile(std::uint32_t frame_index) noexcept
             }
             profiler::frame_history().set_gpu_time(
                 sample.history_number, gpu_time.count(), input_delay);
+            detail::update_frame_statistics_metric(frame_statistics_.gpu, gpu_time.count());
         }
+        else
+            frame_statistics_.gpu.available = false;
         const bool profile_gpu = gpu_results_available && synchronize_profiler_clock();
         // The profiler wants to know when a node ran, not only how long.
         const auto profiler_time = [this](std::uint64_t timestamp) {
