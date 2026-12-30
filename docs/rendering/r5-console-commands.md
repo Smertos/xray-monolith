@@ -50,6 +50,21 @@ when no object is left to create, all textures are loaded, and the grass and the
 maps are complete. It draws at least 14: in the first 8, the camera turns around once,
 and then it looks where the player will look. `all_loading_frames 1` draws all 60 again.
 
+## If the picture flickers
+
+`r5_barriers` exists only in R5, and `user.ltx` keeps it. It counts from the next start of
+the game. The GPU works on passes of a frame together if they need nothing from each other.
+If it should wait at a place and does not, the picture flickers or shows wrong blocks,
+perhaps only on some GPUs. Then try the lower values, and report the first one that helps:
+
+| `r5_barriers` | Meaning |
+|---|---|
+| 2, the default | Passes run together |
+| 1 | Each pass waits for those before it, and has a render pass of its own |
+| 0 | Like 1, and the GPU also empties all its caches when passes share memory |
+
+The lower values are slower. If 0 does not help either, the cause is something else.
+
 ## When the game reads the mouse
 
 `r5_late_input` exists only in R5, and `user.ltx` keeps it. While the GPU is the slower

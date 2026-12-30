@@ -998,10 +998,10 @@ bool compiles_json_driven_gameplay_abi_matrix()
                    &R5CompiledRenderGraphNode::id) - compiled.nodes.begin();
     };
     // Memory is shared outside these ranges, so a use they miss corrupts the frame.
-    if (!expect(depth->first_node == node_order("gameplay_near_solid_depth") &&
-                    depth->last_node == node_order("gameplay_fullscreen") &&
-                    indirect->first_node == node_order("gameplay_cull") &&
-                    indirect->last_node == node_order("gameplay_rigid"),
+    if (!expect(depth->first_node <= node_order("gameplay_near_solid_depth") &&
+                    depth->last_node >= node_order("gameplay_fullscreen") &&
+                    indirect->first_node <= node_order("gameplay_cull") &&
+                    indirect->last_node >= node_order("gameplay_rigid"),
             "resource lifetimes must reach from the producer to the last consumer"))
     {
         return false;
@@ -1015,30 +1015,40 @@ bool compiles_json_driven_gameplay_abi_matrix()
         std::string_view("gameplay_rain_streak_prepare"), &R5RenderGraphComputeNodePlan::node_id);
     const auto rain_streak_cull = std::ranges::find(rendering.compute_nodes,
         std::string_view("gameplay_rain_streak_cull"), &R5RenderGraphComputeNodePlan::node_id);
+    // After a compute node. The barrier is at the first node of a batch, often before the
+    // one that needs it.
     const auto find_buffer_barrier = [&synchronization](
-                                         const char* node_id, const char* source)
+                                         const char* source, VkPipelineStageFlags2 destination)
         -> const R5RenderGraphBufferBarrierPlan* {
-        const auto node = std::ranges::find(synchronization.nodes, node_id,
-            &R5RenderGraphNodeSynchronizationPlan::node_id);
-        if (node == synchronization.nodes.end())
-            return nullptr;
-        const auto barrier = std::ranges::find(node->buffer_barriers, source,
-            &R5RenderGraphBufferBarrierPlan::source);
-        return barrier == node->buffer_barriers.end() ? nullptr : &*barrier;
+        for (const R5RenderGraphNodeSynchronizationPlan& node : synchronization.nodes)
+        {
+            for (const R5RenderGraphBufferBarrierPlan& barrier : node.buffer_barriers)
+            {
+                if (barrier.source == source && (barrier.destination_stage_mask & destination) != 0 &&
+                    barrier.source_stage_mask == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT)
+                    return &barrier;
+            }
+        }
+        return nullptr;
     };
     const auto cull_command_barrier = find_buffer_barrier(
-        "gameplay_rain_streak_cull",
-        "gameplay_rain_streak_prepare.streakCommands");
+        "gameplay_rain_streak_prepare.streakCommands", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
     const auto draw_command_barrier = find_buffer_barrier(
-        "gameplay_rain_streaks",
-        "gameplay_rain_streak_prepare.streakCommands");
+        "gameplay_rain_streak_prepare.streakCommands", VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT);
     const auto visible_index_barrier = find_buffer_barrier(
-        "gameplay_rain_streaks",
-        "gameplay_rain_streak_cull.visibleDropIndices");
+        "gameplay_rain_streak_cull.visibleDropIndices", VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT);
+    const std::vector<R5RenderGraphNodeGroup> groups = r5_render_graph_groups(description, compiled);
+    const auto group = [&](const char* node_id) { return groups[node_order(node_id)]; };
+    if (!expect(group("gameplay_sun_shadow_opaque0").batch == group("gameplay_sun_shadow_opaque2").batch &&
+                    group("gameplay_sun_cull0").batch == group("gameplay_sun_cull2").batch &&
+                    group("gameplay_sun_shadow_opaque1").pass == group("gameplay_sun_shadow1").pass &&
+                    group("gameplay_far_leaves").pass == group("gameplay_grass").pass,
+            "the maps of the sun must be drawn together, and passes to the same images merged"))
+    {
+        return false;
+    }
     // The shaders of these passes read the skinned vertices through an address, which
     // no reflection shows. So each of them must say it.
-    std::size_t skinned_writes = 0;
-    std::size_t skinned_reads = 0;
     bool skinned_order = true;
     for (const auto& node : description.nodes)
     {
@@ -1057,19 +1067,12 @@ bool compiles_json_driven_gameplay_abi_matrix()
                 reads_skinned == (pulls_vertices && !without_models) && (!reads_skinned ||
                     node_order(node.id.c_str()) > node_order("gameplay_skinning"));
         }
-        const auto* barrier =
-            find_buffer_barrier(node.id.c_str(), "builtin.scene.skinnedVertices");
-        if (!barrier)
-            continue;
-        skinned_writes += barrier->destination_access_mask ==
-            (VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        skinned_reads +=
-            barrier->source_stage_mask == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT &&
-            (barrier->source_access_mask & VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT) != 0 &&
-            barrier->destination_stage_mask == VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT &&
-            barrier->destination_access_mask == VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
     }
-    if (!expect(skinned_order && skinned_writes == 1U && skinned_reads == 1U,
+    const auto* skinned = find_buffer_barrier(
+        "builtin.scene.skinnedVertices", VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT);
+    if (!expect(skinned_order && skinned &&
+                    skinned->source_stage_mask == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT &&
+                    (skinned->source_access_mask & VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT) != 0,
             "all passes with models must wait for the skinning"))
     {
         return false;
@@ -1495,16 +1498,49 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         });
     // Each name of r5_pass_is_off must exist, or its pass would run for nothing.
     R5GpuFrameData calm;
+    calm.renderer_settings0[0] = R5UntiledLights;
     R5GpuFrameData busy;
     busy.rain_color_and_density[3] = busy.wet_surfaces[0] = busy.sun_shafts[0] =
         busy.depth_of_field[1] = 1.f;
-    busy.renderer_settings1[0] = busy.renderer_settings1[2] = 1;
-    const auto passes_off = [pending](const R5GpuFrameData& frame) {
+    busy.renderer_settings1 = {1, 1, 1, 1};
+    busy.renderer_settings0[0] = R5UntiledLights + 1;
+    R5GpuSunShadowData night;
+    R5GpuSunShadowData day;
+    day.settings[0] = 7;
+    const auto passes_off = [pending](const R5GpuFrameData& frame, const R5GpuSunShadowData& sun) {
         return std::ranges::count_if(pending->description.nodes,
-            [&frame](const auto& node) { return r5_pass_is_off(node.id, frame); });
+            [&](const auto& node) { return r5_pass_is_off(node.id, frame, sun); });
     };
-    if (!expect(pending && passes_off(calm) == 13 && passes_off(busy) == 0,
-            "thirteen passes must stop when nothing needs them"))
+    const auto off = pending ? passes_off(calm, night) : 0;
+    if (off != 46)
+        std::cerr << off << " passes are off\n";
+    if (!expect(off == 46 && passes_off(busy, day) == 0, "passes must stop when nothing needs them"))
+        return false;
+    std::ifstream tiles(root / "r5/lighting/light_tiles.hlsl");
+    const std::string tiles_source{std::istreambuf_iterator<char>(tiles), {}};
+    if (!expect(tiles_source.contains("return lightCount > " + std::to_string(R5UntiledLights) + "u;"),
+            "the renderer and r5_has_light_tiles must agree when the tiles are needed"))
+        return false;
+
+    // A frame without sun, rain, lamps and so on.
+    std::vector<std::uint8_t> active;
+    for (const auto& node : pending->synchronization_plan->nodes)
+        active.push_back(!r5_pass_is_off(node.node_id, calm, night));
+    R5RenderGraphSynchronizationPlan calm_plan;
+    if (!expect(r5_synchronize_active_nodes(*pending->synchronization_plan->uses, active, calm_plan,
+                    diagnostics), "a frame must work without the passes that are off"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+    const auto lighting = std::ranges::find(calm_plan.nodes, std::string_view("gameplay_lighting"),
+        &R5RenderGraphNodeSynchronizationPlan::node_id);
+    if (!expect(calm_plan.nodes.size() == pending->synchronization_plan->nodes.size() - off &&
+                    lighting != calm_plan.nodes.end() &&
+                    std::ranges::any_of(lighting->image_barriers, [](const auto& barrier) {
+                        return barrier.source == "gameplay_sun_shadow_opaque0.depth" &&
+                            barrier.old_layout == VK_IMAGE_LAYOUT_UNDEFINED; }),
+            "images that nobody draws must still get the layout that a shader expects"))
         return false;
     return expect(pending && pending->compiled.nodes.size() == 68U &&
                       has_clouds && has_cloud0 && has_cloud1 &&

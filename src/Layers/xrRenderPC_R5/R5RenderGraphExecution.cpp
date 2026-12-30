@@ -149,18 +149,13 @@ bool resolve_buffer_barriers(
     }
     return true;
 }
-} // namespace
 
-R5RenderGraphFrameBufferBarrier r5_render_graph_clear_to_compute_barrier(
-    const R5RenderGraphFrameBufferClear& clear) noexcept
+void write_depth(R5RenderGraphFrameDepthAttachment& attachment)
 {
-    return {clear.source, clear.buffer, clear.offset, clear.size,
-        VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-        VK_ACCESS_2_TRANSFER_WRITE_BIT,
-        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-        VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
-            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT};
+    attachment.layout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    attachment.store_operation = VK_ATTACHMENT_STORE_OP_STORE;
 }
+} // namespace
 
 std::vector<R5RenderGraphVulkanDescriptorWrite>
 build_r5_render_graph_external_buffer_descriptor_writes(
@@ -189,7 +184,7 @@ build_r5_render_graph_external_buffer_descriptor_writes(
 bool R5RenderGraphFrameGraphicsNode::operator==(
     const R5RenderGraphFrameGraphicsNode& other) const
 {
-    return node_id == other.node_id && operation == other.operation &&
+    return node_id == other.node_id && pass == other.pass && operation == other.operation &&
         render_area.offset.x == other.render_area.offset.x &&
         render_area.offset.y == other.render_area.offset.y &&
         render_area.extent.width == other.render_area.extent.width &&
@@ -212,6 +207,7 @@ bool R5RenderGraphFrameGraphicsNode::operator==(
 
 bool resolve_r5_render_graph_frame_execution(
     const R5RenderGraphVulkanLayoutGeneration& generation,
+    const R5RenderGraphSynchronizationPlan& synchronization_plan,
     std::uint32_t frame_index,
     std::span<const R5RenderGraphExternalImage> external_images,
     std::span<const R5RenderGraphExternalBuffer> external_buffers,
@@ -226,7 +222,8 @@ bool resolve_r5_render_graph_frame_execution(
     }
     if (generation.vulkan_rendering_plan.nodes.size() +
             generation.vulkan_rendering_plan.compute_nodes.size() !=
-        generation.synchronization_plan.nodes.size())
+        generation.synchronization_plan.nodes.size() ||
+        synchronization_plan.nodes.size() > generation.synchronization_plan.nodes.size())
     {
         diagnostics =
             "Render-graph rendering and synchronization node counts disagree";
@@ -237,9 +234,8 @@ bool resolve_r5_render_graph_frame_execution(
     candidate.nodes.reserve(generation.vulkan_rendering_plan.nodes.size());
     candidate.compute_nodes.reserve(
         generation.vulkan_rendering_plan.compute_nodes.size());
-    candidate.steps.reserve(generation.synchronization_plan.nodes.size());
-    for (const R5RenderGraphNodeSynchronizationPlan& synchronization :
-        generation.synchronization_plan.nodes)
+    candidate.steps.reserve(synchronization_plan.nodes.size());
+    for (const R5RenderGraphNodeSynchronizationPlan& synchronization : synchronization_plan.nodes)
     {
         const auto compute = std::ranges::find(
             generation.vulkan_rendering_plan.compute_nodes,
@@ -315,6 +311,7 @@ bool resolve_r5_render_graph_frame_execution(
 
         R5RenderGraphFrameGraphicsNode node;
         node.node_id = rendering->node_id;
+        node.pass = synchronization.pass;
         node.memory_reuse = synchronization.memory_reuse;
         node.operation = rendering->operation;
         node.vertex_count = rendering->vertex_count;
@@ -434,10 +431,22 @@ bool resolve_r5_render_graph_frame_execution(
         }
         candidate.steps.push_back({R5RenderGraphFrameStepKind::Graphics,
             candidate.nodes.size()});
+        // One pass has one layout, also where some of its nodes only test the depth.
+        if (node.depth_attachment && !candidate.nodes.empty() &&
+            candidate.nodes.back().pass == node.pass &&
+            candidate.nodes.back().depth_attachment->layout != node.depth_attachment->layout)
+        {
+            for (R5RenderGraphFrameGraphicsNode& member : candidate.nodes)
+            {
+                if (member.pass == node.pass)
+                    write_depth(*member.depth_attachment);
+            }
+            write_depth(*node.depth_attachment);
+        }
         candidate.nodes.push_back(std::move(node));
     }
     if (!resolve_barriers(generation, frame_index, external_images,
-            generation.synchronization_plan.final_image_barriers,
+            synchronization_plan.final_image_barriers,
             candidate.final_image_barriers, diagnostics))
     {
         return false;
@@ -467,13 +476,15 @@ bool R5RenderGraphExecutionCache::update_frame_buffers(
 }
 
 const R5RenderGraphFrameExecution* R5RenderGraphExecutionCache::resolve(
-    const R5RenderGraphVulkanLayoutGeneration& generation, std::uint32_t frame_index,
+    const R5RenderGraphVulkanLayoutGeneration& generation,
+    const R5RenderGraphSynchronizationPlan& synchronization_plan, std::uint32_t frame_index,
     std::span<const R5RenderGraphExternalImage> external_images,
     std::span<const R5RenderGraphExternalBuffer> external_buffers, std::string& diagnostics)
 {
     // The names of the images can belong to the generation, so it comes first.
     if (valid_ && generation_ == generation.generation &&
-        pipeline_reloads_ == generation.pipeline_reloads && frame_index_ == frame_index &&
+        pipeline_reloads_ == generation.pipeline_reloads &&
+        plan_version_ == synchronization_plan.version && frame_index_ == frame_index &&
         std::ranges::equal(images_, external_images) && update_frame_buffers(external_buffers))
     {
         diagnostics.clear();
@@ -482,8 +493,8 @@ const R5RenderGraphFrameExecution* R5RenderGraphExecutionCache::resolve(
 
     valid_ = false;
     frame_buffers_.clear();
-    if (!resolve_r5_render_graph_frame_execution(generation, frame_index, external_images,
-            external_buffers, execution_, diagnostics))
+    if (!resolve_r5_render_graph_frame_execution(generation, synchronization_plan, frame_index,
+            external_images, external_buffers, execution_, diagnostics))
     {
         return nullptr;
     }
@@ -519,6 +530,7 @@ const R5RenderGraphFrameExecution* R5RenderGraphExecutionCache::resolve(
     images_.assign(external_images.begin(), external_images.end());
     generation_ = generation.generation;
     pipeline_reloads_ = generation.pipeline_reloads;
+    plan_version_ = synchronization_plan.version;
     frame_index_ = frame_index;
     valid_ = reusable;
     return &execution_;

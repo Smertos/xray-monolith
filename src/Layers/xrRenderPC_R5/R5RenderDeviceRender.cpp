@@ -46,6 +46,7 @@
 extern bool IsMainMenuActive(); // IGame_Persistent.cpp
 extern ENGINE_API BOOL g_bRendering;
 extern int ps_r5_late_input;
+extern int ps_r5_barriers;
 extern int ps_r5_render_scale;
 void _InitializeFont(CGameFont*& font, LPCSTR section, u32 flags); // x_ray.cpp
 
@@ -658,6 +659,8 @@ struct R5RenderDeviceRender::Impl
                 xray::render::r5::read_r5_render_graph_vfs, nullptr,
                 render_graph_builtins(),
                 &graph_shader_compiler);
+        graph_runtime->limit_barriers(
+            static_cast<xray::render::r5::R5RenderGraphBarriers>(ps_r5_barriers));
         std::string diagnostics;
         try
         {

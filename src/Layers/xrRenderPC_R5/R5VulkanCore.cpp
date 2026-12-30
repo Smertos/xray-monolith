@@ -6867,6 +6867,70 @@ bool VulkanCore::record_ui_packets(
     return !validation_failed_.load(std::memory_order_relaxed);
 }
 
+namespace
+{
+bool r5_stream_has_work(const R5GameplaySceneSnapshot& scene, R5OrderedStream stream)
+{
+    if (stream == R5OrderedStream::None)
+        return true;
+    const R5DrawRange range = r5_stream_draws(scene.draws, stream);
+    // The pass that moves the image also draws the visor.
+    return range.first != range.end ||
+        (stream == R5OrderedStream::Distortion && scene.frame.visor[0] > 0.f);
+}
+} // namespace
+
+bool VulkanCore::pass_runs(
+    const R5RenderGraphVulkanLayoutGeneration& graph, std::string_view node) const
+{
+    if (r5_pass_is_off(node, gameplay_scene_.frame, gameplay_scene_.sun_shadow))
+        return false;
+    if (node == R5ScaledSceneNode && graph.resource_plan.scene_extent == R5RenderGraphExtent2D{})
+        return false;
+    // Then the maps stay as they are.
+    if ((node == "gameplay_rain_cull" || node == "gameplay_rain_occlusion") &&
+        !gameplay_scene_.draws_drop_map)
+        return false;
+    if ((node == "gameplay_wet_cull" || node == "gameplay_wet_occlusion") && !gameplay_scene_.wet_cell)
+        return false;
+    const auto& compute_nodes = graph.vulkan_rendering_plan.compute_nodes;
+    if (const auto compute = std::ranges::find(compute_nodes, node,
+            &R5RenderGraphVulkanComputeNodePlan::node_id); compute != compute_nodes.end())
+    {
+        if (compute->skin_batches)
+            return !skin_batches_.empty();
+        return compute->element_count != 0U ||
+            r5_stream_draws(gameplay_scene_.draws, R5OrderedStream::None).end != 0U;
+    }
+    const auto& graphics_nodes = graph.vulkan_rendering_plan.nodes;
+    const auto graphics = std::ranges::find(
+        graphics_nodes, node, &R5RenderGraphVulkanGraphicsNodePlan::node_id);
+    if (graphics == graphics_nodes.end())
+        return true;
+    // It must still clear its images.
+    if (std::ranges::any_of(graphics->color_attachments, [](const auto& attachment) {
+            return attachment.load_operation == VK_ATTACHMENT_LOAD_OP_CLEAR; }) ||
+        (graphics->depth_attachment &&
+            graphics->depth_attachment->load_operation == VK_ATTACHMENT_LOAD_OP_CLEAR))
+        return true;
+    if (graphics->operation == R5RenderGraphGraphicsOperation::DrawInstanced)
+        return !gameplay_scene_.grass_batches.empty();
+    return has_commands(graph, node) && r5_stream_has_work(gameplay_scene_, graphics->ordered_stream);
+}
+
+bool VulkanCore::has_commands(
+    const R5RenderGraphVulkanLayoutGeneration& graph, std::string_view node) const
+{
+    const auto& nodes = graph.vulkan_rendering_plan.nodes;
+    const auto found = std::ranges::find(nodes, node, &R5RenderGraphVulkanGraphicsNodePlan::node_id);
+    if (found == nodes.end() ||
+        (found->operation != R5RenderGraphGraphicsOperation::DrawIndirect &&
+            found->operation != R5RenderGraphGraphicsOperation::DrawIndexedIndirect))
+        return true;
+    const std::string_view source = found->work_source;
+    return pass_runs(graph, source.substr(0, source.find('.')));
+}
+
 bool VulkanCore::record_render_graph(VkCommandBuffer command)
 {
     XRAY_PROFILER_ZONE("R5 record graph");
@@ -7007,12 +7071,28 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             VK_ERROR_INITIALIZATION_FAILED, "%s", diagnostics.c_str());
         return false;
     }
+    std::vector<std::uint8_t> active;
+    for (const R5RenderGraphNodeSynchronizationPlan& node : generation->synchronization_plan.nodes)
+        active.push_back(pass_runs(*generation, node.node_id));
+    if (active_passes_.graph != generation->generation || active_passes_.active != active)
+    {
+        if (!r5_synchronize_active_nodes(*generation->synchronization_plan.uses, active,
+                active_passes_.plan, diagnostics))
+        {
+            emit(DiagnosticSeverity::Error, "record_render_graph",
+                VK_ERROR_INITIALIZATION_FAILED, "%s", diagnostics.c_str());
+            return false;
+        }
+        active_passes_.plan.version = ++active_passes_.version;
+        active_passes_.graph = generation->generation;
+        active_passes_.active = std::move(active);
+    }
     auto& resolved_graphs = resolved_graphs_[frame_index_];
     if (resolved_graphs.size() < present_images.size())
         resolved_graphs.resize(present_images.size());
     const R5RenderGraphFrameExecution* const resolved = resolved_graphs[image_index_].resolve(
-        *generation, frame_index_, external_images, gameplay_uploads_[frame_index_].resources,
-        diagnostics);
+        *generation, active_passes_.plan, frame_index_, external_images,
+        gameplay_uploads_[frame_index_].resources, diagnostics);
     if (!resolved)
     {
         emit(DiagnosticSeverity::Error, "record_render_graph",
@@ -7080,7 +7160,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         const VkMemoryBarrier2 reuse = {
             .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
             .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-            .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
+            .srcAccessMask = memory_reuse.source_access_mask,
             .dstStageMask = memory_reuse.destination_stage_mask,
             .dstAccessMask = memory_reuse.destination_access_mask,
         };
@@ -7098,9 +7178,23 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         vkCmdPipelineBarrier2(command, &dependency);
     };
 
-    // The first use of a persistent buffer waits for all earlier commands.
-    for (const VkBuffer buffer : render_graph_layouts_->take_uncleared_buffers())
+    const std::vector<VkBuffer> uncleared_buffers = render_graph_layouts_->take_uncleared_buffers();
+    for (const VkBuffer buffer : uncleared_buffers)
         vkCmdFillBuffer(command, buffer, 0, VK_WHOLE_SIZE, 0);
+    if (!uncleared_buffers.empty())
+    {
+        const VkMemoryBarrier2 cleared = {
+            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+            .srcStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT,
+            .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT};
+        const VkDependencyInfo dependency = {
+            .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            .memoryBarrierCount = 1,
+            .pMemoryBarriers = &cleared};
+        vkCmdPipelineBarrier2(command, &dependency);
+    }
     for (const VkImage image : render_graph_layouts_->take_uncleared_images())
     {
         constexpr VkImageSubresourceRange range = {
@@ -7130,29 +7224,6 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         barrier.newLayout = r5_render_graph_sampled_layout(true);
         vkCmdPipelineBarrier2(command, &dependency);
     }
-
-    // Then nothing is culled or drawn for it.
-    const auto rain_map_stays = [this](std::string_view node) {
-        if (node == "gameplay_rain_cull" || node == "gameplay_rain_occlusion")
-            return !gameplay_scene_.draws_drop_map;
-        return (node == "gameplay_wet_cull" || node == "gameplay_wet_occlusion") &&
-            !gameplay_scene_.wet_cell;
-    };
-    // A full-screen draw can depend on a stream or on a setting.
-    const auto node_draws = [&](const R5RenderGraphFrameGraphicsNode& node) {
-        if (rain_map_stays(node.node_id))
-            return false;
-        if (node.operation == R5RenderGraphGraphicsOperation::DrawInstanced)
-            return !gameplay_scene_.grass_batches.empty();
-        if (node.operation != R5RenderGraphGraphicsOperation::DrawProcedural ||
-            node.ordered_stream == R5OrderedStream::None)
-            return true;
-        const R5DrawRange range = r5_stream_draws(gameplay_scene_.draws, node.ordered_stream);
-        // The pass that moves the image also draws the visor.
-        return range.first != range.end ||
-            (node.ordered_stream == R5OrderedStream::Distortion &&
-                gameplay_scene_.frame.visor[0] > 0.f);
-    };
 
     // Later images can use the same memory, so each is copied after the last node
     // that draws to it.
@@ -7205,8 +7276,26 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         }
     };
 
+    // All counters at once, because a clear between two passes makes the GPU run empty. The
+    // first barriers of the frame wait for it.
+    for (const R5RenderGraphFrameComputeNode& node : execution.compute_nodes)
+    {
+        for (const R5RenderGraphFrameBufferClear& clear : node.buffer_clears)
+            vkCmdFillBuffer(command, clear.buffer, clear.offset, clear.size, clear.value);
+    }
+
+    // The render pass that is still open for the next node.
+    std::optional<std::uint32_t> open_pass;
+    const auto end_pass = [&] {
+        if (open_pass)
+            vkCmdEndRendering(command);
+        open_pass.reset();
+    };
     for (const R5RenderGraphFrameStep& step : execution.steps)
     {
+        if (step.kind == R5RenderGraphFrameStepKind::Compute ||
+            step.index >= execution.nodes.size() || execution.nodes[step.index].pass != open_pass)
+            end_pass();
         const auto node_cpu_begin = std::chrono::steady_clock::now();
         std::string_view node_name;
         std::uint32_t query_index = std::numeric_limits<std::uint32_t>::max();
@@ -7242,42 +7331,23 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             profiler::add_zone(node_name, node_cpu_begin, node_cpu_end);
             profile.nodes.push_back(
                 {std::string(node_name), cpu_ms, query_index});
-            if (!capture_steps.empty())
-                capture_images(static_cast<std::size_t>(&step - execution.steps.data()));
+            const std::size_t position = static_cast<std::size_t>(&step - execution.steps.data());
+            if (!std::ranges::contains(capture_steps, position, &std::pair<VkImage, std::size_t>::second))
+                return;
+            // No later node of the pass draws, because all draw to the same images.
+            end_pass();
+            capture_images(position);
         };
         if (step.kind == R5RenderGraphFrameStepKind::Compute)
         {
             const R5RenderGraphFrameComputeNode& node =
                 execution.compute_nodes[step.index];
-            for (const R5RenderGraphFrameBufferClear& clear :
-                node.buffer_clears)
-            {
-                vkCmdFillBuffer(command, clear.buffer, clear.offset,
-                    clear.size, clear.value);
-            }
-            if (!node.buffer_clears.empty())
-            {
-                std::vector<R5RenderGraphFrameBufferBarrier> clear_barriers;
-                clear_barriers.reserve(node.buffer_clears.size());
-                for (const R5RenderGraphFrameBufferClear& clear :
-                    node.buffer_clears)
-                {
-                    clear_barriers.push_back(
-                        r5_render_graph_clear_to_compute_barrier(clear));
-                }
-                record_barriers({}, clear_barriers);
-            }
             record_barriers(node.image_barriers, node.buffer_barriers, node.memory_reuse);
-            const std::uint32_t element_count = rain_map_stays(node.node_id) ? 0U : node.skin_batches ?
+            const std::uint32_t element_count = node.skin_batches ?
                 static_cast<std::uint32_t>(skin_batches_.size()) : node.element_count != 0U ?
                 node.element_count :
                 r5_stream_draws(gameplay_scene_.draws,
                     R5OrderedStream::None).end;
-            if (element_count == 0U)
-            {
-                finish_profile_node();
-                continue;
-            }
             vkCmdBindPipeline(
                 command, VK_PIPELINE_BIND_POINT_COMPUTE, node.pipeline);
             vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE,
@@ -7300,21 +7370,6 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         const R5RenderGraphFrameGraphicsNode& node =
             execution.nodes[step.index];
         record_barriers(node.image_barriers, node.buffer_barriers, node.memory_reuse);
-        if (r5_pass_is_off(node.node_id, gameplay_scene_.frame) ||
-            (node.node_id == R5ScaledSceneNode &&
-                generation->resource_plan.scene_extent == R5RenderGraphExtent2D{}))
-        {
-            finish_profile_node();
-            continue;
-        }
-        if (!node_draws(node) && std::ranges::none_of(node.color_attachments,
-                [](const R5RenderGraphFrameColorAttachment& attachment) {
-                    return attachment.load_operation == VK_ATTACHMENT_LOAD_OP_CLEAR;
-                }))
-        {
-            finish_profile_node();
-            continue;
-        }
         std::vector<VkRenderingAttachmentInfo> colors;
         colors.reserve(node.color_attachments.size());
         for (const R5RenderGraphFrameColorAttachment& attachment :
@@ -7377,7 +7432,9 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             .pColorAttachments = colors.data(),
             .pDepthAttachment = node.depth_attachment ? &depth : nullptr,
         };
-        vkCmdBeginRendering(command, &rendering);
+        if (open_pass != node.pass)
+            vkCmdBeginRendering(command, &rendering);
+        open_pass = node.pass;
         const VkViewport viewport = {
             .x = static_cast<float>(view.offset.x),
             .y = static_cast<float>(view.offset.y),
@@ -7421,7 +7478,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             {
                 // A stream can hold a scene draw once for each shadow map, so
                 // only its capacity limits the count that culling wrote.
-                if (!gameplay_scene_.draws.empty())
+                if (!gameplay_scene_.draws.empty() && has_commands(*generation, node.node_id))
                 {
                     (indexed ? vkCmdDrawIndexedIndirectCount : vkCmdDrawIndirectCount)(command,
                         node.indirect_buffer, node.indirect_offset, node.indirect_count_buffer,
@@ -7460,14 +7517,14 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                         std::bit_cast<std::int32_t>(draw.vertex_offset), index);
                 }
             }
-            else if (node_draws(node))
+            else if (r5_stream_has_work(gameplay_scene_, node.ordered_stream))
             {
                 vkCmdDraw(command, node.vertex_count, 1, 0, 0);
             }
         }
-        vkCmdEndRendering(command);
         finish_profile_node();
     }
+    end_pass();
     record_barriers(execution.final_image_barriers, {});
     if (!render_graph_execution_reported_)
     {

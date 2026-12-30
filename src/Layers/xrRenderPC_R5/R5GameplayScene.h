@@ -246,28 +246,6 @@ struct R5GpuFrameData
     std::array<float, 4> distortion_area = {};
 };
 
-// Passes whose effect a setting or the weather has switched off. Nothing reads their
-// images then, so the renderer does not begin them.
-constexpr bool r5_pass_is_off(std::string_view node, const R5GpuFrameData& frame) noexcept
-{
-    if (node == "gameplay_rain_occlusion" || node == "gameplay_rain_streaks" ||
-        node == "gameplay_rain_splashes")
-        return frame.rain_color_and_density[3] <= .0001f;
-    if (node == "gameplay_wet_occlusion")
-        return frame.wet_surfaces[0] <= 0.f;
-    if (node == "gameplay_sun_shafts")
-        return frame.sun_shafts[0] <= 0.f;
-    if (node == "gameplay_dof_blur_x" || node == "gameplay_dof_blur_y" || node == "gameplay_dof")
-        return frame.depth_of_field[1] <= 0.f;
-    if (node == "gameplay_smaa_edges" || node == "gameplay_smaa_weights")
-        return frame.renderer_settings1[0] == 0;
-    // They also draw the gas mask.
-    if (node == "gameplay_distortion_scene" || node == "gameplay_distortion_mask" ||
-        node == "gameplay_distortion")
-        return frame.renderer_settings1[2] == 0 && frame.visor[0] <= 0.f;
-    return false;
-}
-
 // The distances of r2_dof and r2_dof_sky for the GPU, as DOFFactor of R4
 // depth_of_field.ps uses them.
 constexpr std::array<float, 4> r4_depth_of_field(
@@ -291,6 +269,42 @@ struct R5GpuSunShadowData
     // of R5SunQualitySettings, and the size of a shadow map of R4.
     std::array<std::uint32_t, 4> settings = {};
 };
+
+// The light shader tests so many lamps for each pixel without the tiles, as
+// r5_has_light_tiles says.
+inline constexpr std::uint32_t R5UntiledLights = 16;
+
+// Passes whose effect a setting, the weather or the scene has switched off. Nothing reads
+// what they write then, so the renderer leaves them out of the frame.
+constexpr bool r5_pass_is_off(std::string_view node, const R5GpuFrameData& frame,
+    const R5GpuSunShadowData& sun) noexcept
+{
+    if (node == "gameplay_sun_shafts")
+        return frame.sun_shafts[0] <= 0.f;
+    if (node.starts_with("gameplay_sun_"))
+        return sun.settings[0] == 0;
+    if (node.starts_with("gameplay_shadow_views") || node.starts_with("gameplay_local_shadow") ||
+        node.starts_with("gameplay_level_shadow"))
+        return frame.renderer_settings1[3] == 0;
+    if (node == "gameplay_light_tiles")
+        return frame.renderer_settings0[0] <= R5UntiledLights;
+    // What is left of the last rain waits in its buffers, less than a second of it.
+    if (node.starts_with("gameplay_rain_"))
+        return frame.rain_color_and_density[3] <= .0001f;
+    if (node == "gameplay_bloom_x" || node == "gameplay_bloom_y")
+        return frame.renderer_settings1[1] == 0;
+    if (node == "gameplay_wet_cull" || node == "gameplay_wet_occlusion")
+        return frame.wet_surfaces[0] <= 0.f;
+    if (node == "gameplay_dof_blur_x" || node == "gameplay_dof_blur_y" || node == "gameplay_dof")
+        return frame.depth_of_field[1] <= 0.f;
+    if (node == "gameplay_smaa_edges" || node == "gameplay_smaa_weights")
+        return frame.renderer_settings1[0] == 0;
+    // They also draw the gas mask.
+    if (node == "gameplay_distortion_scene" || node == "gameplay_distortion_mask" ||
+        node == "gameplay_distortion")
+        return frame.renderer_settings1[2] == 0 && frame.visor[0] <= 0.f;
+    return false;
+}
 
 struct R5GpuRainDropRecord
 {
