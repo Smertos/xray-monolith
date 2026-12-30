@@ -1302,6 +1302,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
     Fbox bounds;
     bounds.set(-1000.f, -1000.f, -1000.f, 1000.f, 1000.f, 1000.f);
     g_SpatialSpace->initialize(bounds);
+    Device.Statistic = xr_new<CStats>();
 
     Renderer renderer;
     if (!stock)
