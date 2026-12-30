@@ -749,7 +749,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     R5CompiledRenderGraph compiled;
     if (!expect(compile_r5_render_graph(description, builtins, compiled, diagnostics),
                 "the typed gameplay ABI graph must dependency-compile") ||
-        !expect(compiled.nodes.size() == 64U,
+        !expect(compiled.nodes.size() == 65U,
                 "the validation outputs must keep every representative family live"))
     {
         std::cerr << diagnostics << '\n';
@@ -839,13 +839,13 @@ bool compiles_json_driven_gameplay_abi_matrix()
             return false;
         }
     }
-    if (!expect(depth_only_count == 5U,
-                "the lamps, the clear of their maps, and three sun cascades need no pixel shader"))
+    if (!expect(depth_only_count == 6U,
+                "near solids, the lamps, the clear of their maps, and three sun cascades need no pixel shader"))
     {
         return false;
     }
-    if (!expect(stage_count == 93U,
-                "the JSON matrix must compile twenty-six compute and thirty-eight graphics programs"))
+    if (!expect(stage_count == 94U,
+                "the JSON matrix must compile twenty-six compute and thirty-nine graphics programs"))
     {
         return false;
     }
@@ -911,6 +911,15 @@ bool compiles_json_driven_gameplay_abi_matrix()
     {
         return false;
     }
+    // Near solids also have two passes, and the first one only needs the position.
+    const auto* solid_depth = artifact_for(artifacts, "gameplay_near_solid_depth");
+    if (!expect(solid_depth && solid_depth->stages.size() == 1 &&
+                    has_invariant_position(solid_depth->stages[0].spirv) &&
+                    has_invariant_position(rigid_vertex_artifact->spirv),
+            "both passes of the near solids must give the same positions"))
+    {
+        return false;
+    }
     // With a discard in the shader, the GPU can write the depth only after it.
     const auto* far_leaves = artifact_for(artifacts, "gameplay_far_leaves");
     if (!expect(far_leaves && rigid->stages.size() == 2 && far_leaves->stages.size() == 2 &&
@@ -946,7 +955,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
         std::string_view("gameplay_cull.visibleDrawCount"),
         &R5RenderGraphBufferResourcePlan::source);
     const auto depth = std::ranges::find(resources.images,
-        std::string_view("gameplay_rigid.depth"), &R5RenderGraphImageResourcePlan::source);
+        std::string_view("gameplay_near_solid_depth.depth"), &R5RenderGraphImageResourcePlan::source);
     const auto rain_depth = std::ranges::find(resources.images,
         std::string_view("gameplay_rain_occlusion.depth"),
         &R5RenderGraphImageResourcePlan::source);
@@ -978,6 +987,8 @@ bool compiles_json_driven_gameplay_abi_matrix()
         std::string_view("gameplay_rain_splashes"), &R5RenderGraphGraphicsNodePlan::node_id);
     const auto rigid_node = std::ranges::find(rendering.nodes,
         std::string_view("gameplay_rigid"), &R5RenderGraphGraphicsNodePlan::node_id);
+    const auto near_solid_depth_node = std::ranges::find(rendering.nodes,
+        std::string_view("gameplay_near_solid_depth"), &R5RenderGraphGraphicsNodePlan::node_id);
     const auto near_leaf_depth_node = std::ranges::find(rendering.nodes,
         std::string_view("gameplay_near_leaf_depth"), &R5RenderGraphGraphicsNodePlan::node_id);
     const auto near_leaves_node = std::ranges::find(rendering.nodes,
@@ -989,7 +1000,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                    &R5CompiledRenderGraphNode::id) - compiled.nodes.begin();
     };
     // Memory is shared outside these ranges, so a use they miss corrupts the frame.
-    if (!expect(depth->first_node == node_order("gameplay_rigid") &&
+    if (!expect(depth->first_node == node_order("gameplay_near_solid_depth") &&
                     depth->last_node == node_order("gameplay_fullscreen") &&
                     indirect->first_node == node_order("gameplay_cull") &&
                     indirect->last_node == node_order("gameplay_rigid"),
@@ -1069,7 +1080,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
                   "the gameplay graph must plan its G-buffer, lighting, and final images") &&
-           expect(resources.buffers.size() == 71U,
+           expect(resources.buffers.size() == 73U,
                   "the gameplay graph must retain scene and persistent rain buffers") &&
            expect(rain_depth != resources.images.end() &&
                       rain_depth->extent == R5RenderGraphExtent2D{512U, 512U} &&
@@ -1095,7 +1106,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       (indirect_count->usage &
                           R5RenderGraphBufferTransferDestination) != 0,
                   "the cull output must expose one clearable indirect count") &&
-           expect(resources.buffer_descriptors.size() == 124U,
+           expect(resources.buffer_descriptors.size() == 126U,
                   "all producer and consumer storage-buffer descriptors must be planned") &&
            expect(rendering.compute_nodes.size() == 26U &&
                       rain_compute != rendering.compute_nodes.end() &&
@@ -1104,7 +1115,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       rain_prepare->element_count == 1U &&
                       rain_streak_cull != rendering.compute_nodes.end() &&
                       rain_streak_cull->element_count == 2500U &&
-                      rendering.nodes.size() == 38U &&
+                      rendering.nodes.size() == 39U &&
                       rigid_node != rendering.nodes.end() &&
                       rigid_node->operation ==
                           R5RenderGraphGraphicsOperation::DrawIndexedIndirect &&
@@ -1118,6 +1129,11 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       rigid_node->depth_attachment->format ==
                           R5RenderGraphImageFormat::D32Float &&
                       // Cheap depth first, and then only what is visible.
+                      near_solid_depth_node != rendering.nodes.end() &&
+                      near_solid_depth_node->color_attachments.empty() &&
+                      near_solid_depth_node->depth_write_enable &&
+                      rigid_node->depth_compare_operation == VK_COMPARE_OP_LESS_OR_EQUAL &&
+                      node_order("gameplay_near_solid_depth") < node_order("gameplay_rigid") &&
                       near_leaf_depth_node != rendering.nodes.end() &&
                       near_leaf_depth_node->color_attachments.empty() &&
                       near_leaf_depth_node->depth_write_enable &&
@@ -1197,15 +1213,15 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       !rain_node->depth_write_enable &&
                       rain_node->depth_attachment &&
                       rain_node->depth_attachment->source ==
-                          "gameplay_rigid.depth" &&
+                          "gameplay_near_solid_depth.depth" &&
                       rain_node->depth_attachment->layout ==
                           VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL &&
                       rain_splash_node != rendering.nodes.end() &&
                       rain_splash_node->depth_attachment &&
                       rain_splash_node->depth_attachment->source ==
-                          "gameplay_rigid.depth",
+                          "gameplay_near_solid_depth.depth",
                   "rain must lower to blended indirect draws with read-only scene depth") &&
-           expect(synchronization.nodes.size() == 64U,
+           expect(synchronization.nodes.size() == 65U,
                   "the gameplay plan must synchronize host scene uploads, compute writes, and indirect reads") &&
            expect(cull_command_barrier &&
                       cull_command_barrier->source_stage_mask ==
@@ -1231,7 +1247,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       descriptor_matches(*rigid_fragment, "materialTextures", 1U, 0U) &&
                       descriptor_matches(*rigid_fragment, "materialSamplers", 1U, 16U),
                   "materials must use an unbounded image table and bounded sampler table") &&
-           expect(cull_compute && cull_compute->descriptors.size() == 11U &&
+           expect(cull_compute && cull_compute->descriptors.size() == 13U &&
                       cull_compute->push_constants.size() == 1U,
                   "culling must retain shared inputs, graph outputs, and small execution constants") &&
            expect(sun_cull_compute &&
@@ -1488,7 +1504,7 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
     if (!expect(pending && passes_off(calm) == 13 && passes_off(busy) == 0,
             "thirteen passes must stop when nothing needs them"))
         return false;
-    return expect(pending && pending->compiled.nodes.size() == 64U &&
+    return expect(pending && pending->compiled.nodes.size() == 65U &&
                       has_clouds && has_cloud0 && has_cloud1 &&
                       has_sky0 && has_sky1 && has_rain &&
                       has_rain_image &&
@@ -1496,7 +1512,7 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
                       pending->synchronization_plan &&
                       pending->rendering_plan &&
                       pending->rendering_plan->compute_nodes.size() == 26U &&
-                      pending->rendering_plan->nodes.size() == 38U,
+                      pending->rendering_plan->nodes.size() == 39U,
         "the runtime gameplay candidate must retain sky, clouds, and rain passes");
 }
 } // namespace r5_gameplay_abi_tests

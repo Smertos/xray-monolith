@@ -42,7 +42,8 @@ XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 
 struct R5RigidVertexOutput
 {
-    // Invariant, because the two passes of the near leaves compare their depths.
+    // Invariant, because near solids and near leaves are drawn twice, and the second pass
+    // compares its depth with that of the first.
     // DXC ignores "precise" here.
     [[vk::ext_decorate(18)]] float4 position : SV_Position;
     float3 worldPosition : TEXCOORD0;
@@ -239,6 +240,21 @@ R5RigidVertexOutput vs_rigid(uint vertexIndex : SV_VertexID,
     uint visibleDrawIndex : SV_InstanceID)
 {
     return r5_rigid_vertex(vertexIndex, draws[visibleDrawIndex]);
+}
+
+struct R5DepthVertexOutput
+{
+    // Must be the position of vs_rigid in every bit; see R5RigidVertexOutput.
+    [[vk::ext_decorate(18)]] float4 position : SV_Position;
+};
+
+// The same draw for a pass without a pixel shader.
+R5DepthVertexOutput vs_solid_depth(uint vertexIndex : SV_VertexID,
+    uint visibleDrawIndex : SV_InstanceID)
+{
+    R5DepthVertexOutput output;
+    output.position = vs_rigid(vertexIndex, visibleDrawIndex).position;
+    return output;
 }
 
 #ifdef XRAY_R5_BINDING_materials

@@ -10,6 +10,7 @@
     "r5/rendergraphs/nodes/gameplay_skinning.json",
     "r5/rendergraphs/nodes/gameplay_cull.json",
     "r5/rendergraphs/nodes/gameplay_leaf_order.json",
+    "r5/rendergraphs/nodes/gameplay_near_solid_depth.json",
     "r5/rendergraphs/nodes/gameplay_rigid.json",
     "r5/rendergraphs/nodes/gameplay_near_leaf_depth.json",
     "r5/rendergraphs/nodes/gameplay_near_leaves.json",

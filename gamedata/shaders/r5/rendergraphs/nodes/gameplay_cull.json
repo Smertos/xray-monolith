@@ -46,6 +46,14 @@
       "type": "storage_buffer<uint>",
       "binding": {"class": "storage_buffer", "visibility": ["compute"]}
     },
+    "nearSolidIndirectDraws": {
+      "type": "draw_stream<near_solids>",
+      "binding": {"class": "storage_buffer", "visibility": ["compute"]}
+    },
+    "nearSolidDrawCount": {
+      "type": "storage_buffer<uint>",
+      "binding": {"class": "storage_buffer", "visibility": ["compute"]}
+    },
     "nearLeafIndirectDraws": {
       "type": "draw_stream<near_leaves>",
       "binding": {"class": "storage_buffer", "visibility": ["compute"]}
