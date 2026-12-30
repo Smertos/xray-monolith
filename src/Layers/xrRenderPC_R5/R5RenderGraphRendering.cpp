@@ -608,6 +608,43 @@ void resize_r5_render_graph_depth_image(std::string_view source, R5RenderGraphEx
     }
 }
 
+void scale_r5_render_graph_scene(R5RenderGraphExtent2D scene, R5RenderGraphResourcePlan& resources,
+    R5RenderGraphRenderingPlan& plan)
+{
+    const auto node = std::ranges::find(
+        plan.nodes, R5ScaledSceneNode, &R5RenderGraphGraphicsNodePlan::node_id);
+    if (node == plan.nodes.end())
+        return;
+    if (scene == R5RenderGraphExtent2D{})
+    {
+        // Nothing draws or reads this image then.
+        node->extent = {1, 1};
+        const auto image = std::ranges::find(resources.images,
+            node->color_attachments.front().source, &R5RenderGraphImageResourcePlan::source);
+        image->extent = node->extent;
+        return;
+    }
+    resources.scene_extent = scene;
+    std::vector<std::string_view> screen_images;
+    for (R5RenderGraphGraphicsNodePlan& other : plan.nodes)
+    {
+        if (other.extent != R5RenderGraphExtent2D{})
+            continue;
+        if (other.operation == R5RenderGraphGraphicsOperation::DrawUi)
+            screen_images.push_back(other.color_attachments.front().source);
+        else if (std::ranges::none_of(other.color_attachments, [](const auto& attachment) {
+                     return attachment.format == R5RenderGraphImageFormat::ExternalPresent; }))
+            other.extent = scene;
+    }
+    for (R5RenderGraphImageResourcePlan& image : resources.images)
+    {
+        if (image.lifetime == R5RenderGraphImageLifetime::Transient &&
+            image.extent == R5RenderGraphExtent2D{} &&
+            !std::ranges::contains(screen_images, image.source))
+            image.extent = scene;
+    }
+}
+
 bool resolve_r5_render_graph_vulkan_rendering_plan(
     const R5RenderGraphRenderingPlan& plan, VkExtent2D extent,
     VkFormat external_present_format,

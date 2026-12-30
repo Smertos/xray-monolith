@@ -313,6 +313,8 @@ public:
     // Sizes of the sun shadow maps, in the same way. The graph file has the sizes for
     // the default quality.
     bool set_sun_shadow_sizes(const std::array<std::uint32_t, 3>& sizes) noexcept;
+    // Width and height of the scene in percent of the screen, in the same way.
+    bool set_render_scale(std::uint32_t percent) noexcept;
     SampledOpaqueMaterialHandle create_sampled_opaque_material(
         TextureHandle texture, TextureHandle lightmap = {},
         R4MaterialRecipe recipe = R4MaterialRecipe::Opaque,
@@ -383,6 +385,8 @@ public:
     void shutdown() noexcept;
 
     PixelExtent extent() const noexcept;
+    // The size in which the active graph draws the scene. The UI has that of extent().
+    PixelExtent scene_extent() const noexcept;
     bool validation_enabled() const noexcept;
     // The shaders can calculate with 16-bit floats.
     bool shader_float16() const noexcept { return shader_float16_; }
@@ -732,6 +736,7 @@ private:
     VkSampler point_clamp_sampler_ = VK_NULL_HANDLE;
     VkSampler shadow_sampler_ = VK_NULL_HANDLE;
     std::array<std::uint32_t, 3> sun_shadow_sizes_ = {};
+    std::uint32_t render_scale_ = 100;
     // The current ones of texture_samplers_, with and without anisotropy.
     VkSampler wrap_sampler_ = VK_NULL_HANDLE;
     VkSampler linear_sampler_ = VK_NULL_HANDLE;

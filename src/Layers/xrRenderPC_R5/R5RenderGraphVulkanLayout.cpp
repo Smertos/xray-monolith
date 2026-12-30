@@ -1556,17 +1556,20 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_graphics_pipelines(
             return false;
         }
 
-        // common/present.hlsl declares this constant; other shaders ignore it.
-        const VkBool32 target_encodes_srgb = std::ranges::any_of(
-            planned.color_attachment_formats, [](VkFormat format) {
+        // common/present.hlsl and post/fullscreen_copy.hlsl declare these constants;
+        // other shaders ignore them.
+        const std::array<VkBool32, 2> present_constants = {
+            std::ranges::any_of(planned.color_attachment_formats, [](VkFormat format) {
                 return format == VK_FORMAT_B8G8R8A8_SRGB ||
                     format == VK_FORMAT_R8G8B8A8_SRGB;
-            });
-        constexpr VkSpecializationMapEntry present_entry = {
-            .constantID = 0, .offset = 0, .size = sizeof(VkBool32)};
+            }),
+            generation.resource_plan.scene_extent != R5RenderGraphExtent2D{}};
+        constexpr std::array<VkSpecializationMapEntry, 2> present_entries = {{
+            {.constantID = 0, .offset = 0, .size = sizeof(VkBool32)},
+            {.constantID = 1, .offset = sizeof(VkBool32), .size = sizeof(VkBool32)}}};
         const VkSpecializationInfo present_specialization = {
-            .mapEntryCount = 1, .pMapEntries = &present_entry,
-            .dataSize = sizeof(target_encodes_srgb), .pData = &target_encodes_srgb};
+            .mapEntryCount = present_entries.size(), .pMapEntries = present_entries.data(),
+            .dataSize = sizeof(present_constants), .pData = present_constants.data()};
 
         std::array<VkShaderModule, 2> modules = {};
         std::array<VkPipelineShaderStageCreateInfo, 2> stages = {};

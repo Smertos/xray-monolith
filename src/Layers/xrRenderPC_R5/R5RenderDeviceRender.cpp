@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <exception>
 #include <limits>
 #include <string>
@@ -42,6 +43,7 @@
 extern bool IsMainMenuActive(); // IGame_Persistent.cpp
 extern ENGINE_API BOOL g_bRendering;
 extern int ps_r5_late_input;
+extern int ps_r5_render_scale;
 void _InitializeFont(CGameFont*& font, LPCSTR section, u32 flags); // x_ray.cpp
 
 namespace
@@ -717,11 +719,13 @@ struct R5RenderDeviceRender::Impl
     // old ones stay on the screen, so a failure is no reason to stop the game.
     void apply_graph_settings()
     {
-        const bool new_filter =
-            core->set_texture_filter(static_cast<float>(ps_r__tf_Anisotropic), ps_r__tf_Mipbias);
+        const bool new_scale = core->set_render_scale(static_cast<std::uint32_t>(ps_r5_render_scale));
+        // A smaller scene would take smaller mip levels, which look blurred on the screen.
+        const bool new_filter = core->set_texture_filter(static_cast<float>(ps_r__tf_Anisotropic),
+            ps_r__tf_Mipbias + std::log2(static_cast<float>(ps_r5_render_scale) / 100.f));
         const bool new_shadows =
             core->set_sun_shadow_sizes(r5_selected_sun_quality().resolutions);
-        if (new_filter || new_shadows)
+        if (new_scale || new_filter || new_shadows)
         {
             forget_kept_graph();
             graph_settings_wait = true;
@@ -1435,6 +1439,12 @@ u32 R5RenderDeviceRender::render_target_width() const noexcept
 u32 R5RenderDeviceRender::render_target_height() const noexcept
 {
     return m_impl->core ? m_impl->core->extent().height : 0;
+}
+
+std::array<u32, 2> R5RenderDeviceRender::scene_size() const noexcept
+{
+    const PixelExtent extent = m_impl->core ? m_impl->core->scene_extent() : PixelExtent{};
+    return {std::max<u32>(extent.width, 1u), std::max<u32>(extent.height, 1u)};
 }
 
 void R5RenderDeviceRender::queue_save_picture(LPCSTR path)

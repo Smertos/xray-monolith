@@ -6268,6 +6268,12 @@ bool VulkanCore::set_sun_shadow_sizes(const std::array<std::uint32_t, 3>& sizes)
     return std::exchange(sun_shadow_sizes_, supported) != supported;
 }
 
+bool VulkanCore::set_render_scale(std::uint32_t percent) noexcept
+{
+    percent = std::clamp(percent, 1U, 100U);
+    return std::exchange(render_scale_, percent) != percent;
+}
+
 bool VulkanCore::sampled_image_ready(TextureHandle handle) const noexcept
 {
     return valid_handle_value(handle) && handle.owner == resource_owner_ &&
@@ -7238,7 +7244,9 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         const R5RenderGraphFrameGraphicsNode& node =
             execution.nodes[step.index];
         record_barriers(node.image_barriers, node.buffer_barriers, node.memory_reuse);
-        if (r5_pass_is_off(node.node_id, gameplay_scene_.frame))
+        if (r5_pass_is_off(node.node_id, gameplay_scene_.frame) ||
+            (node.node_id == R5ScaledSceneNode &&
+                generation->resource_plan.scene_extent == R5RenderGraphExtent2D{}))
         {
             finish_profile_node();
             continue;
@@ -8062,6 +8070,12 @@ bool VulkanCore::stage_render_graph_layout(
                     {sun_shadow_sizes_[index], sun_shadow_sizes_[index]}, sized_resources,
                     sized_rendering);
         }
+        const auto scaled = [this](std::uint32_t size) {
+            return std::max((size * render_scale_ + 50U) / 100U, 1U);
+        };
+        scale_r5_render_graph_scene(render_scale_ == 100U ? R5RenderGraphExtent2D{} :
+                R5RenderGraphExtent2D{scaled(swapchain_extent_.width), scaled(swapchain_extent_.height)},
+            sized_resources, sized_rendering);
         if (!render_graph_layouts_->stage(layout, sized_resources, synchronization,
                 sized_rendering, swapchain_extent_, swapchain_format_, diagnostics))
         {
@@ -8637,6 +8651,15 @@ PixelExtent VulkanCore::extent() const noexcept
   return {
       .width = swapchain_extent_.width,
       .height = swapchain_extent_.height};
+}
+
+PixelExtent VulkanCore::scene_extent() const noexcept
+{
+    const R5RenderGraphVulkanLayoutGeneration* active =
+        render_graph_layouts_ ? render_graph_layouts_->active() : nullptr;
+    const R5RenderGraphExtent2D scene =
+        active ? active->resource_plan.scene_extent : R5RenderGraphExtent2D{};
+    return scene == R5RenderGraphExtent2D{} ? extent() : PixelExtent{scene.width, scene.height};
 }
 
 bool VulkanCore::validation_enabled() const noexcept

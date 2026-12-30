@@ -94,6 +94,7 @@ float ps_r2_gloss_min = 0.0f;
 int ps_ssfx_gloss_method = 0;
 int ps_r5_swaying_lamp_shadows = 0;
 int ps_r5_late_input = 1;
+int ps_r5_render_scale = 100;
 float ps_ssfx_gloss_factor = 0.5f;
 Fvector3 ps_ssfx_gloss_minmax = {0.0f, 0.92f, 0.0f};
 float ps_r2_sun_lumscale = 1.0f;
@@ -7458,8 +7459,10 @@ void R5RenderInterface::Render()
         const auto noise_shift = m_impl->noise_shift.advance(effects, Device.fTimeDelta, noise_tile,
             [](std::uint32_t count)
             { return static_cast<std::uint32_t>(::Random.randI(static_cast<int>(count))); });
-        xray::render::r5::store_r4_screen_effects(effects,
-            {std::max<u32>(Device.dwWidth, 1u), std::max<u32>(Device.dwHeight, 1u)},
+        const std::array<u32, 2> scene_size = m_impl->device.scene_size();
+        const float width = static_cast<float>(scene_size[0]);
+        const float height = static_cast<float>(scene_size[1]);
+        xray::render::r5::store_r4_screen_effects(effects, scene_size,
             noise_tile, noise_shift, gameplay_scene.frame);
         std::copy_n(m_impl->frame_environment.ambient, 3,
             gameplay_scene.frame.forward_ambient_and_water.begin());
@@ -7487,10 +7490,7 @@ void R5RenderInterface::Render()
                 color_get_G(sun->color) / 255.f, color_get_B(sun->color) / 255.f,
                 gameplay_scene.frame.sun_disc[2] != 0.f ? color_get_A(sun->color) / 255.f : 0.f};
         }
-        const float width = static_cast<float>(Device.dwWidth);
-        const float height = static_cast<float>(Device.dwHeight);
-        gameplay_scene.frame.resolution_and_inverse = {
-            width, height, width > 0.f ? 1.f / width : 0.f, height > 0.f ? 1.f / height : 0.f};
+        gameplay_scene.frame.resolution_and_inverse = {width, height, 1.f / width, 1.f / height};
         gameplay_scene.frame.time_and_frame = {Device.fTimeGlobal, Device.fTimeDelta,
             static_cast<float>(Device.dwFrame), 0.f};
         std::copy_n(&m_impl->tree_wind.x, 4,

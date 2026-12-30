@@ -9298,6 +9298,178 @@ UiDraw FullscreenUi(ColorDevice& device, TextureHandle texture, std::uint32_t ar
     return draw;
 }
 
+// r5_enlarged_scene of fullscreen_copy.hlsl, one texel after the other. Texels have three
+// channels from 0 to 1.
+std::array<double, 3> enlarged(const std::vector<std::array<float, 3>>& scene, int width, int height,
+    double x, double y)
+{
+    const auto texel = [&](int column, int row) -> const std::array<float, 3>& {
+        return scene[std::clamp(row, 0, height - 1) * width + std::clamp(column, 0, width - 1)];
+    };
+    const auto green = [&](int column, int row) -> double { return texel(column, row)[1]; };
+    const int left = static_cast<int>(std::floor(x)), top = static_cast<int>(std::floor(y));
+    double across = 0, upright = 0, both = 0;
+    std::array<double, 3> low = {1, 1, 1}, high = {};
+    for (int row = top; row != top + 2; ++row)
+    {
+        for (int column = left; column != left + 2; ++column)
+        {
+            const double share = (1 - std::abs(x - column)) * (1 - std::abs(y - row));
+            const double slope_x = green(column + 1, row) - green(column - 1, row);
+            const double slope_y = green(column, row + 1) - green(column, row - 1);
+            across += share * slope_x * slope_x;
+            upright += share * slope_y * slope_y;
+            both += share * slope_x * slope_y;
+            for (std::size_t channel = 0; channel != 3; ++channel)
+            {
+                low[channel] = std::min<double>(low[channel], texel(column, row)[channel]);
+                high[channel] = std::max<double>(high[channel], texel(column, row)[channel]);
+            }
+        }
+    }
+    const double clarity = std::hypot(across - upright, 2 * both) / (across + upright + .001);
+    const double angle = .5 * std::atan2(2 * both, across - upright);
+    const double shorter = 1 - .6 * std::pow(clarity, 3);
+    std::array<double, 3> color = {};
+    double total = 0;
+    for (int row = top - 1; row != top + 3; ++row)
+    {
+        for (int column = left - 1; column != left + 3; ++column)
+        {
+            const double right = column - x, down = row - y;
+            const double beyond = right * std::cos(angle) + down * std::sin(angle);
+            const double along = down * std::cos(angle) - right * std::sin(angle);
+            const double window = std::max(0., 1 - (right * right + down * down) / 4);
+            const double weight =
+                std::pow(window, 3) * (1 - beyond * beyond - shorter * along * along);
+            total += weight;
+            for (std::size_t channel = 0; channel != 3; ++channel)
+                color[channel] += weight * texel(column, row)[channel];
+        }
+    }
+    for (std::size_t channel = 0; channel != 3; ++channel)
+        color[channel] = std::clamp(color[channel] / total, low[channel], high[channel]);
+    return color;
+}
+
+void TheSceneCanBeSmallerThanTheScreen()
+{
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    scene.sun_color = {};
+    std::vector<TextureHandle> textures;
+    const auto shape = [&](const r4::Color& color, float depth,
+                           const std::array<std::array<float, 2>, 3>& corners) {
+        textures.push_back(device.create_solid(color));
+        device.add_draw(device.create_material(textures.back()), depth,
+            ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque, 0, corners);
+    };
+    device.set_environment(scene);
+    shape({.2f, .2f, .3f}, .9f, {{{-1, -1}, {3, -1}, {-1, 3}}});
+    // Edges in many directions, thin lines, and the edge of the screen.
+    shape({.9f, .5f, .2f}, .8f, {{{-1.f, -1.f}, {-.1f, -.83f}, {-.9f, -.2f}}});
+    shape({.3f, .8f, .4f}, .7f, {{{.05f, -.9f}, {.09f, .3f}, {.45f, -.88f}}});
+    shape({.9f, .9f, .8f}, .6f, {{{.5f, -.9f}, {1.f, -.1f}, {.5f, -.1f}}});
+    shape({.95f, .95f, .1f}, .3f, {{{-.3f, .3f}, {.95f, .52f}, {-.3f, .32f}}});
+    for (int index = 0; index != 24; ++index)
+    {
+        const float left = -.96f + .036f * static_cast<float>(index);
+        shape({.8f, .9f, .7f}, .2f, {{{left, .5f}, {left + .02f, .5f}, {left + .03f, .99f}}});
+    }
+    // An interface with an edge that shows its resolution.
+    textures.push_back(device.create_solid({.8f, .6f, .4f}));
+    UiDraw ui = FullscreenUi(device, textures.back(), 0xffffffffu);
+    const std::array<VertexTL, 3> vertices = {
+        {{{0.f, 0.f, 0.f, 1.f}}, {{130.f, 7.f, 0.f, 1.f}}, {{20.f, 90.f, 0.f, 1.f}}}};
+    ui.vertices = vertices.data();
+    device.ui = &ui;
+
+    const auto resize = [&device](std::uint32_t percent) {
+        if (device.core.set_render_scale(percent))
+            device.publish_graph();
+        const PixelExtent size = device.core.scene_extent();
+        const auto width = static_cast<float>(size.width), height = static_cast<float>(size.height);
+        device.frame.resolution_and_inverse = {width, height, 1.f / width, 1.f / height};
+        return size;
+    };
+    const auto captured = [&device](const char* source) {
+        device.core.request_capture();
+        device.render_image();
+        std::vector<CapturedImage> images;
+        Require(device.core.take_capture(images), "no capture");
+        const auto image = std::ranges::find(images, std::string_view(source), &CapturedImage::source);
+        Require(image != images.end(), std::string(source) + " is not in the capture");
+        return *image;
+    };
+    for (int frame = 0; frame != 500 && (frame < 4 || !std::ranges::all_of(textures,
+             [&](TextureHandle texture) { return device.core.sampled_image_ready(texture); })); ++frame)
+        device.render_image();
+
+    Require(resize(100).width == Image::Width, "the scene of 100 % has another size");
+    const Image full = device.render_colors();
+    const CapturedImage interface = captured("gameplay_pda.color");
+    for (const auto& [percent, width, height] : {std::tuple{77u, 246, 139}, {67u, 214, 121}, {50u, 160, 90}})
+    {
+        const std::string name = "scene of " + std::to_string(percent) + " %";
+        const PixelExtent size = resize(percent);
+        Require(size.width == static_cast<std::uint32_t>(width) &&
+                size.height == static_cast<std::uint32_t>(height), name + ": wrong size");
+        const Image actual = device.render_colors();
+        const CapturedImage image = captured("gameplay_clouds.sceneColor");
+        Require(image.extent.width == size.width && image.extent.height == size.height,
+            name + ": the images of the scene have another size");
+        std::vector<std::array<float, 3>> texels;
+        for (std::size_t offset = 0; offset != image.bytes.size(); offset += 4)
+        {
+            texels.push_back({std::to_integer<int>(image.bytes[offset]) / 255.f,
+                std::to_integer<int>(image.bytes[offset + 1]) / 255.f,
+                std::to_integer<int>(image.bytes[offset + 2]) / 255.f});
+        }
+        const CapturedImage scaled_interface = captured("gameplay_pda.color");
+        Require(scaled_interface.extent.width == Window.pixel_extent.width &&
+                scaled_interface.bytes == interface.bytes, name + ": the interface changed");
+        int covered = 0, wrong = 0, changed = 0;
+        float largest = 0;
+        for (int y = 0; y != Image::Height; ++y)
+        {
+            for (int x = 0; x != Image::Width; ++x)
+            {
+                // Half floats; the interface is opaque or absent.
+                const std::size_t alpha = (std::size_t{static_cast<unsigned>(y)} * Image::Width + x) * 8 + 7;
+                const bool is_interface = interface.bytes[alpha] != std::byte{};
+                covered += is_interface;
+                const auto expected = enlarged(texels, width, height,
+                    (x + .5) * width / Image::Width - .5, (y + .5) * height / Image::Height - .5);
+                float error = 0.f, change = 0.f;
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                {
+                    const float value = actual.at(x, y)[channel];
+                    change = std::max(change, std::abs(value - full.at(x, y)[channel]));
+                    error = std::max(error, is_interface ? std::abs(value - full.at(x, y)[channel]) :
+                        std::abs(value - static_cast<float>(expected[channel])));
+                }
+                largest = std::max(largest, error);
+                wrong += error > 1.1f / 255.f;
+                changed += change > 8.f / 255.f;
+            }
+        }
+        const std::string result = name + ": " + std::to_string(covered) + " pixels of the interface, " +
+            std::to_string(changed) + " changed, " + std::to_string(wrong) + " wrong, by up to " +
+            std::to_string(largest * 255.f);
+        Log.write(result);
+        Require(covered > 1000 && changed > 500 && wrong == 0, result);
+    }
+    resize(100);
+    Require(device.render_colors().pixels == full.pixels, "the picture of 100 % did not come back");
+
+    // The menu has no scene, and its interface keeps its size as well.
+    device.core.set_render_scale(50);
+    device.graph_path = "r5/rendergraphs/bootstrap.json";
+    device.publish_graph();
+    Require(device.core.scene_extent().width == Window.pixel_extent.width, "the menu became smaller");
+    Require(!device.core.fatal_failed(), "a scaled scene was fatal");
+}
+
 // A texture that has not arrived, or never will, must not turn its surface white.
 void TexturesThatAreNotThereAreNeverWhite()
 {
@@ -10000,6 +10172,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("TransparentSurfacesMatchR4", TransparentSurfacesMatchR4);
     Run("DistortionMovesTheImageLikeR4", DistortionMovesTheImageLikeR4);
     Run("AntialiasingMatchesSmaa", AntialiasingMatchesSmaa);
+    Run("TheSceneCanBeSmallerThanTheScreen", TheSceneCanBeSmallerThanTheScreen);
     Run("ScreenEffectsMatchR4", ScreenEffectsMatchR4);
     Run("VisorMatchesR4", VisorMatchesR4);
     Run("PictureSettingsMatchR4", PictureSettingsMatchR4);
