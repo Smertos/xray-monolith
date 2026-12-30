@@ -228,6 +228,36 @@ jobs:
               path: /home/runner/package/symbols
               retention-days: ${{ github.event_name == 'pull_request' && 14 || 30 }}
 
+  # The job above compiles many sources together with Clang. This one compiles
+  # each changed source on its own with GCC, as a release does, and so finds a
+  # missing include before the merge.
+  changed-sources-gcc:
+    if: github.event_name == 'pull_request'
+    concurrency:
+      group: changed-sources-gcc-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: sudo --preserve-env tools/ci/run-in-toolchain {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The pull request merged into its base, and the base.
+          fetch-depth: 2
+      - *restore-toolchain
+      - *build-toolchain
+      - *mount-toolchain
+
+      - name: Configure
+        run: |
+          cmake --preset linux-r5-vulkan -DXRAY_UNITY_BUILD=OFF -DXRAY_ENABLE_CCACHE=OFF \
+            -DCMAKE_REQUIRE_FIND_PACKAGE_PNG=ON
+
+      - name: Check the changed sources
+        run: tools/ci/check-changed-sources _build/cmake/linux-r5-vulkan HEAD^1
+
   # Finds memory errors, undefined behaviour and data races that change no test
   # result. Too slow for pull requests.
   sanitizers:
