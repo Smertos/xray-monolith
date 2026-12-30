@@ -23,14 +23,18 @@
 #include "../../xrEngine/GameFont.h"
 #include "../../xrImageCodec/ImageCodec.h"
 #include "../../xrProfiler/FrameHistory.h"
+#include "../../xrProfiler/Profiler.h"
 #include "../../xrPlatformRuntime/PlatformRuntime.h"
 #include "../xrRender/xrRender_console.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <exception>
 #include <limits>
 #include <string>
+#include <system_error>
+#include <thread>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -460,6 +464,7 @@ struct R5RenderDeviceRender::Impl
     {
         if (core)
             write_save_picture(true);
+        stop_preparing_shaders();
         destroy_interface();
         destroy_ui_renderer();
         ui_state.set_extent({});
@@ -510,72 +515,127 @@ struct R5RenderDeviceRender::Impl
             compiled, results.size() - compiled);
     }
 
+    static std::vector<xray::render::r5::R5RenderGraphBuiltin> render_graph_builtins()
+    {
+        return {
+            {"builtin.draw_stream.ui", "draw_stream<ui>"},
+            {"builtin.draw_stream.captured_ui", "draw_stream<ui>"},
+            {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
+            {"builtin.draw_stream.grass", "draw_stream<instanced>"},
+            {"builtin.draw_stream.water", "draw_stream<ordered>"},
+            {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
+            {"builtin.draw_stream.distortion", "draw_stream<ordered>"},
+            {"builtin.draw_stream.flares", "draw_stream<ordered>"},
+            {"builtin.draw.procedural", "draw<procedural>"},
+            {"builtin.dispatch.compute", "dispatch<compute>"},
+            {"builtin.frame.data", "storage_buffer<R5FrameData>"},
+            {"builtin.frame.sunShadowData", "storage_buffer<R5SunShadowData>"},
+            {"builtin.frame.drawCount", "uint"},
+            {"builtin.frame.viewIndex", "uint"},
+            {"builtin.frame.rainViewIndex", "uint"},
+            {"builtin.frame.sunCascade0ViewIndex", "uint"},
+            {"builtin.frame.sunCascade1ViewIndex", "uint"},
+            {"builtin.frame.sunCascade2ViewIndex", "uint"},
+            {"builtin.frame.gamma", "float"},
+            {"builtin.frame.brightness", "float"},
+            {"builtin.frame.contrast", "float"},
+            {"builtin.frame.wetViewIndex", "uint"},
+            {"builtin.environment.cloud0", "texture2d<environment>"},
+            {"builtin.environment.cloud1", "texture2d<environment>"},
+            {"builtin.environment.sky0", "texture_cube<environment>"},
+            {"builtin.environment.sky1", "texture_cube<environment>"},
+            {"builtin.environment.environment0", "texture_cube<environment>"},
+            {"builtin.environment.environment1", "texture_cube<environment>"},
+            {"builtin.environment.materialCurves", "texture3d<environment>"},
+            {"builtin.environment.rain", "texture2d<environment>"},
+            {"builtin.environment.waterNormal", "texture2d<environment>"},
+            {"builtin.environment.waterDistortion", "texture2d<environment>"},
+            {"builtin.environment.waterFoam", "texture2d<environment>"},
+            {"builtin.environment.sunDisc", "texture2d<environment>"},
+            {"builtin.environment.reflectionWeapon", "texture_cube<environment>"},
+            {"builtin.environment.reflectionWindow", "texture_cube<environment>"},
+            {"builtin.environment.reflectionCone", "texture_cube<environment>"},
+            {"builtin.environment.smaaArea", "texture2d<environment>"},
+            {"builtin.environment.smaaSearch", "texture2d<environment>"},
+            {"builtin.environment.noise", "texture2d<environment>"},
+            {"builtin.environment.waterFlow", "texture2d<environment>"},
+            {"builtin.environment.waterSplashes", "texture2d_array<environment>"},
+            {"builtin.environment.colorMap0", "texture2d<environment>"},
+            {"builtin.environment.colorMap1", "texture2d<environment>"},
+            {"builtin.environment.visorCracks", "texture2d<environment>"},
+            {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
+            {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
+            {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
+            {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
+            {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
+            {"builtin.scene.grassBlades", "storage_buffer<R5GrassBlade>"},
+            {"builtin.scene.grassBatches", "storage_buffer<R5GrassBatch>"},
+            {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
+            {"builtin.scene.localShadows", "storage_buffer<R5LocalShadowRecord>"},
+            {"builtin.scene.materialSamplers", "sampler_array<16>"},
+            {"builtin.scene.materialTextures", "sampled_image_array"},
+            {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
+            {"builtin.scene.skinBatches", "storage_buffer<R5SkinBatch>"},
+            {"builtin.scene.skinnedVertices", "storage_buffer<R5CanonicalVertex>"},
+            {"builtin.scene.skins", "storage_buffer<R5SkinMatrix>"}
+        };
+    }
+
+    static bool read_unless_stopped(void* stop, std::string_view path, std::vector<std::byte>& bytes)
+    {
+        return !*static_cast<const std::atomic<bool>*>(stop) &&
+            xray::render::r5::read_r5_render_graph_vfs(nullptr, path, bytes);
+    }
+
+    // Compiles the shaders of the game while the menu is open or a level loads. They only go
+    // to the shader cache: the switch to the graph of the game reads and checks them there as
+    // always, compiles what is missing, and reports the errors.
+    void prepare_gameplay_shaders()
+    {
+        stop_preparing_shaders();
+        prepared_shaders = {};
+        shaders_stop = false;
+        const auto prepare = [this, half_floats = core->shader_float16()]() noexcept
+        {
+            xray::profiler::name_thread("R5 shaders");
+            try
+            {
+                xray::render::r5::R5RenderGraphShaderCompiler compiler(
+                    read_unless_stopped, &shaders_stop, &shader_runtime.cache());
+                compiler.use_half_floats(half_floats);
+                xray::render::r5::R5RenderGraphRuntime graph(
+                    read_unless_stopped, &shaders_stop, render_graph_builtins(), &compiler);
+                std::string diagnostics;
+                graph.stage_reload(GameplayRenderGraph, diagnostics);
+                prepared_shaders = compiler.statistics();
+            }
+            catch (const std::exception&)
+            {
+            }
+        };
+        try
+        {
+            shader_thread = std::thread(prepare);
+        }
+        catch (const std::system_error&)
+        {
+            // The switch compiles all of them.
+        }
+    }
+
+    void stop_preparing_shaders() noexcept
+    {
+        shaders_stop = true;
+        if (shader_thread.joinable())
+            shader_thread.join();
+    }
+
     void load_bootstrap_render_graph()
     {
         graph_runtime =
             std::make_unique<xray::render::r5::R5RenderGraphRuntime>(
                 xray::render::r5::read_r5_render_graph_vfs, nullptr,
-                std::vector<xray::render::r5::R5RenderGraphBuiltin>{
-                    {"builtin.draw_stream.ui", "draw_stream<ui>"},
-                    {"builtin.draw_stream.captured_ui", "draw_stream<ui>"},
-                    {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
-                    {"builtin.draw_stream.grass", "draw_stream<instanced>"},
-                    {"builtin.draw_stream.water", "draw_stream<ordered>"},
-                    {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
-                    {"builtin.draw_stream.distortion", "draw_stream<ordered>"},
-                    {"builtin.draw_stream.flares", "draw_stream<ordered>"},
-                    {"builtin.draw.procedural", "draw<procedural>"},
-                    {"builtin.dispatch.compute", "dispatch<compute>"},
-                    {"builtin.frame.data", "storage_buffer<R5FrameData>"},
-                    {"builtin.frame.sunShadowData", "storage_buffer<R5SunShadowData>"},
-                    {"builtin.frame.drawCount", "uint"},
-                    {"builtin.frame.viewIndex", "uint"},
-                    {"builtin.frame.rainViewIndex", "uint"},
-                    {"builtin.frame.sunCascade0ViewIndex", "uint"},
-                    {"builtin.frame.sunCascade1ViewIndex", "uint"},
-                    {"builtin.frame.sunCascade2ViewIndex", "uint"},
-                    {"builtin.frame.gamma", "float"},
-                    {"builtin.frame.brightness", "float"},
-                    {"builtin.frame.contrast", "float"},
-                    {"builtin.frame.wetViewIndex", "uint"},
-                    {"builtin.environment.cloud0", "texture2d<environment>"},
-                    {"builtin.environment.cloud1", "texture2d<environment>"},
-                    {"builtin.environment.sky0", "texture_cube<environment>"},
-                    {"builtin.environment.sky1", "texture_cube<environment>"},
-                    {"builtin.environment.environment0", "texture_cube<environment>"},
-                    {"builtin.environment.environment1", "texture_cube<environment>"},
-                    {"builtin.environment.materialCurves", "texture3d<environment>"},
-                    {"builtin.environment.rain", "texture2d<environment>"},
-                    {"builtin.environment.waterNormal", "texture2d<environment>"},
-                    {"builtin.environment.waterDistortion", "texture2d<environment>"},
-                    {"builtin.environment.waterFoam", "texture2d<environment>"},
-                    {"builtin.environment.sunDisc", "texture2d<environment>"},
-                    {"builtin.environment.reflectionWeapon", "texture_cube<environment>"},
-                    {"builtin.environment.reflectionWindow", "texture_cube<environment>"},
-                    {"builtin.environment.reflectionCone", "texture_cube<environment>"},
-                    {"builtin.environment.smaaArea", "texture2d<environment>"},
-                    {"builtin.environment.smaaSearch", "texture2d<environment>"},
-                    {"builtin.environment.noise", "texture2d<environment>"},
-                    {"builtin.environment.waterFlow", "texture2d<environment>"},
-                    {"builtin.environment.waterSplashes", "texture2d_array<environment>"},
-                    {"builtin.environment.colorMap0", "texture2d<environment>"},
-                    {"builtin.environment.colorMap1", "texture2d<environment>"},
-                    {"builtin.environment.visorCracks", "texture2d<environment>"},
-                    {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
-                    {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
-                    {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
-                    {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
-                    {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
-                    {"builtin.scene.grassBlades", "storage_buffer<R5GrassBlade>"},
-                    {"builtin.scene.grassBatches", "storage_buffer<R5GrassBatch>"},
-                    {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
-                    {"builtin.scene.localShadows", "storage_buffer<R5LocalShadowRecord>"},
-                    {"builtin.scene.materialSamplers", "sampler_array<16>"},
-                    {"builtin.scene.materialTextures", "sampled_image_array"},
-                    {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
-                    {"builtin.scene.skinBatches", "storage_buffer<R5SkinBatch>"},
-                    {"builtin.scene.skinnedVertices", "storage_buffer<R5CanonicalVertex>"},
-                    {"builtin.scene.skins", "storage_buffer<R5SkinMatrix>"}},
+                render_graph_builtins(),
                 &graph_shader_compiler);
         std::string diagnostics;
         try
@@ -708,6 +768,13 @@ struct R5RenderDeviceRender::Impl
     {
         if (!core || !graph_runtime || recording || core->extent().width == 0)
             return false;
+        // A level must not appear without the graph of the game, so wait for the rest.
+        if (root_path == GameplayRenderGraph && shader_thread.joinable())
+        {
+            shader_thread.join();
+            Msg("* R5 graph shader stages before the switch: %zu compiled, %zu from cache",
+                prepared_shaders.compiled, prepared_shaders.cached);
+        }
         std::string diagnostics;
         try
         {
@@ -857,6 +924,10 @@ struct R5RenderDeviceRender::Impl
         graph_shader_compiler;
     std::unique_ptr<xray::render::r5::R5RenderGraphRuntime>
         graph_runtime;
+    std::thread shader_thread;
+    std::atomic<bool> shaders_stop = false;
+    // Of the thread, when it has ended.
+    xray::render::r5::R5RenderGraphShaderStatistics prepared_shaders;
     std::unique_ptr<VulkanCore> core;
     R5DebugRender debug_renderer;
     R5RenderTarget target;
@@ -975,6 +1046,7 @@ void R5RenderDeviceRender::Create(HWND, u32& width, u32& height, float& half_wid
 
     m_impl->graph_shader_compiler.use_half_floats(m_impl->core->shader_float16());
     m_impl->load_bootstrap_render_graph();
+    m_impl->prepare_gameplay_shaders();
     m_impl->publish_ui_renderer();
     m_impl->update_dimensions(width, height, half_width, half_height);
 }
