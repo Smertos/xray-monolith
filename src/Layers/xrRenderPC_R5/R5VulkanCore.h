@@ -367,6 +367,8 @@ public:
 
     PixelExtent extent() const noexcept;
     bool validation_enabled() const noexcept;
+    // The shaders can calculate with 16-bit floats.
+    bool shader_float16() const noexcept { return shader_float16_; }
     // What the swapchain was created for.
     bool vsync() const noexcept { return vsync_; }
     // The surface was lost, and begin_frame() tries to make it again.
@@ -691,6 +693,7 @@ private:
     bool khr_surface_maintenance1_enabled_ = false;
     bool ext_surface_maintenance1_enabled_ = false;
     bool memory_budget_enabled_ = false;
+    bool shader_float16_ = false;
     bool calibrated_timestamps_enabled_ = false;
     VkCommandPool command_pool_ = VK_NULL_HANDLE;
     VkCommandPool sampled_image_command_pool_ = VK_NULL_HANDLE;

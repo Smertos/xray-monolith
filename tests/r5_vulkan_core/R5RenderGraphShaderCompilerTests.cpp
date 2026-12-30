@@ -3,11 +3,14 @@
 #include "R5ShaderCache.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -131,6 +134,21 @@ bool contains_ascii(std::span<const std::byte> bytes, std::string_view text)
     const auto begin = reinterpret_cast<const char*>(bytes.data());
     return std::search(begin, begin + bytes.size(), text.begin(), text.end()) !=
         begin + bytes.size();
+}
+
+// Whether the module declares the capability Float16.
+bool uses_float16(std::span<const std::byte> spirv)
+{
+    std::vector<std::uint32_t> words(spirv.size() / sizeof(std::uint32_t));
+    std::memcpy(words.data(), spirv.data(), words.size() * sizeof(std::uint32_t));
+    for (std::size_t at = 5; at + 1 < words.size() && words[at] >> 16U != 0U;
+        at += words[at] >> 16U)
+    {
+        constexpr std::uint32_t OpCapability = 2U << 16U | 17U, Float16 = 9U;
+        if (words[at] == OpCapability && words[at + 1] == Float16)
+            return true;
+    }
+    return false;
 }
 
 R5RenderGraphBinding binding(std::string resource_class)
@@ -329,6 +347,51 @@ void main()
     storage.entries.clear();
     storage.read_only = true;
     return compile(1, 0, "a cache that cannot be written must not fail the shader");
+}
+
+bool half_has_16_bits_only_on_request()
+{
+    MemoryShaderVfs vfs;
+    vfs.files.emplace("r5/tests/cull.hlsl", R"hlsl(
+XRAY_R5_BINDING_instances StructuredBuffer<uint> instances;
+XRAY_R5_BINDING_draws RWStructuredBuffer<uint> draws;
+
+[numthreads(1, 1, 1)]
+void main()
+{
+    half value = half(instances[0]);
+    draws[0] = uint(value * value);
+}
+)hlsl");
+    MemoryCacheStorage storage;
+    R5ShaderCache cache(storage);
+    const R5RenderGraphNode node = compute_node();
+    // The second round must find both variants in the cache.
+    for (const bool cached : {false, true})
+    {
+        for (const bool half_floats : {true, false})
+        {
+            R5RenderGraphShaderCompiler compiler(MemoryShaderVfs::read, &vfs, &cache);
+            compiler.use_half_floats(half_floats);
+            R5RenderGraphShaderContract contract;
+            R5RenderGraphShaderArtifact artifact;
+            std::string diagnostics;
+            if (!build_r5_render_graph_shader_contract(node, contract, diagnostics) ||
+                !compiler.compile(node, contract, artifact, diagnostics))
+            {
+                std::cerr << diagnostics << '\n';
+                return expect(false, "a shader with half must compile");
+            }
+            if (!expect(uses_float16(artifact.stages[0].spirv) == half_floats,
+                    "half must have 16 bits exactly when the device has them") ||
+                !expect(compiler.statistics().cached == (cached ? 1U : 0U),
+                    "the cache must keep both variants apart"))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 bool compiles_and_validates_real_graphics_stage_outputs()
@@ -698,6 +761,7 @@ int R5RenderGraphShaderCompilerTests(int, char**)
 
     const bool passed = compiles_reflects_and_validates_real_spirv() &&
                         compiles_again_only_after_a_change() &&
+                        half_has_16_bits_only_on_request() &&
                         compiles_and_validates_real_graphics_stage_outputs() &&
                         rejects_drift_and_preserves_prior_artifacts() &&
                         rejects_missing_and_unsafe_stage_sources() &&

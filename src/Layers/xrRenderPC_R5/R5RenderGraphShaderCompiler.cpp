@@ -99,6 +99,7 @@ struct R5RenderGraphShaderCompiler::Impl
     void* context = nullptr;
     R5ShaderCache* cache = nullptr;
     R5RenderGraphShaderStatistics statistics;
+    bool half_floats = false;
     xray::shader::DxcCompiler compiler;
     R5ShaderSourceProvider includes;
 };
@@ -114,6 +115,11 @@ R5RenderGraphShaderCompiler::~R5RenderGraphShaderCompiler() = default;
 bool R5RenderGraphShaderCompiler::available() const noexcept
 {
     return impl_->compiler.available();
+}
+
+void R5RenderGraphShaderCompiler::use_half_floats(bool enabled) noexcept
+{
+    impl_->half_floats = enabled;
 }
 
 const R5RenderGraphShaderStatistics& R5RenderGraphShaderCompiler::statistics() const noexcept
@@ -175,6 +181,7 @@ bool R5RenderGraphShaderCompiler::compile(const R5RenderGraphNode& node,
         program.entry_point = expected.entry_point;
         program.target_profile = std::string(r5_shader_stage_profile(expected.stage));
         program.recipe_identity = "render_graph";
+        program.half_floats = impl_->half_floats;
         xray::shader::CompileRequest request = make_r5_shader_compile_request(
             program, prepend_contract(contract.generated_hlsl, source));
         request.source_name = source_stage->source;
