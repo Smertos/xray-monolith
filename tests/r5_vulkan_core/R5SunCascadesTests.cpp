@@ -453,6 +453,52 @@ bool rejects_invalid_basis_or_settings()
         expect(!build_r5_sun_cascades(input, settings, cascades),
             "cascade distances must be strictly increasing");
 }
+
+// A corridor of 65 m. The camera looks at its closed end, and the other one can be open.
+bool finds_the_sun_through_a_far_opening()
+{
+    const auto frames_until_found = [](bool open, std::array<float, 3> toward_sun, float forward) {
+        const R5FreeDistance free_distance = [&](const std::array<float, 3>& from,
+                                                 const std::array<float, 3>& direction, float range) {
+            constexpr std::array<float, 3> low = {-2.f, -2.f, -5.f};
+            constexpr std::array<float, 3> high = {2.f, 2.f, 60.f};
+            float distance = range;
+            bool through_the_opening = false;
+            for (std::size_t axis = 0; axis != 3; ++axis)
+            {
+                if (direction[axis] == 0.f)
+                    continue;
+                const float end = direction[axis] > 0.f ? high[axis] : low[axis];
+                const float reached = std::max((end - from[axis]) / direction[axis], 0.f);
+                if (reached < distance)
+                {
+                    distance = reached;
+                    through_the_opening = axis == 2 && direction[axis] > 0.f;
+                }
+            }
+            return through_the_opening && open ? range : distance;
+        };
+        R5SunCascadeInput view = reference_input();
+        view.camera_position = {};
+        view.camera_forward = {0.f, 0.f, forward};
+        view.camera_right = {forward, 0.f, 0.f};
+        view.camera_up = {0.f, 1.f, 0.f};
+        view.sun_direction = {-toward_sun[0], -toward_sun[1], -toward_sun[2]};
+        for (int frame = 0; frame != 1000; ++frame)
+        {
+            if (r5_sun_reaches_view(view, static_cast<std::uint32_t>(frame), free_distance))
+                return frame;
+        }
+        return -1;
+    };
+    return expect(frames_until_found(true, {0.f, .01f, 1.f}, -1.f) == 0,
+               "a wall in the light of a low sun must be found at once") &&
+        expect(frames_until_found(false, {0.f, .01f, 1.f}, -1.f) == -1 &&
+                frames_until_found(true, {0.f, 1.f, .1f}, -1.f) == -1,
+            "a room that the sun does not reach must stay dark") &&
+        expect(frames_until_found(true, {0.f, 1.f, .1f}, 1.f) >= 0,
+            "a view through the opening must count as open");
+}
 } // namespace r5_sun_cascades_tests
 
 int R5SunCascadesTests(int, char**)
@@ -467,6 +513,7 @@ int R5SunCascadesTests(int, char**)
             holds_exactly_the_casters_of_visible_receivers(false) &&
             holds_exactly_the_casters_of_visible_receivers(true) &&
             holds_the_depth_of_distant_casters() &&
+            finds_the_sun_through_a_far_opening() &&
             rejects_invalid_basis_or_settings() ?
         0 :
         1;

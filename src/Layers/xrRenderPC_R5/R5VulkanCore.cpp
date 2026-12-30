@@ -20,6 +20,7 @@
 #include <cstring>
 #include <limits>
 #include <new>
+#include <tuple>
 #include <utility>
 
 namespace xray::render::r5
@@ -7583,13 +7584,18 @@ Status VulkanCore::end_frame_impl()
     }
     if (const auto* const layout = active_render_graph_layout(); capture && layout)
     {
-        const auto views = std::ranges::find(layout->buffers, std::string_view(R5CapturedShadowViews),
-            &R5RenderGraphVulkanBufferResource::source);
-        if (views != layout->buffers.end())
+        for (const auto& [source, node, size] : {
+                 std::tuple{R5CapturedShadowViews, "gameplay_shadow_views_find", 8U * R5ShadowViewStates},
+                 std::tuple{R5CapturedSunViews, "gameplay_sun_views",
+                     static_cast<std::uint32_t>(sizeof(R5GpuSunViews))}})
         {
+            const auto views = std::ranges::find(layout->buffers, std::string_view(source),
+                &R5RenderGraphVulkanBufferResource::source);
+            if (views == layout->buffers.end())
+                continue;
             capture_readback_.record(command, memory_allocator_, views->for_frame(frame_index_),
-                {.source = views->source, .node = "gameplay_shadow_views_find",
-                    .format = VK_FORMAT_R32G32_UINT, .extent = {R5ShadowViewStates, 1}});
+                {.source = views->source, .node = node,
+                    .format = VK_FORMAT_R32G32_UINT, .extent = {size / 8, 1}});
         }
     }
     if (std::exchange(save_picture_update_, false) && !frame_aborted_ && swapchain_transfer_source_)

@@ -3,6 +3,7 @@
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 #ifdef XRAY_R5_BINDING_sunShadowData
 XRAY_R5_BINDING_sunShadowData StructuredBuffer<R5SunShadowData> sunShadowData;
+XRAY_R5_BINDING_sunViews StructuredBuffer<R5SunViewState> sunViews;
 #endif
 XRAY_R5_BINDING_instances StructuredBuffer<R5InstanceRecord> instances;
 XRAY_R5_BINDING_sourceDraws StructuredBuffer<R5DrawRecord> sourceDraws;
@@ -159,8 +160,9 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
         if (!rainView)
         {
             uint cascade = 1u << (cullConstants.viewIndex - 2u);
-            // Without a sun there is nothing to draw.
-            if ((sunShadowData[0].settings.x & cascade) == 0u)
+            // Without a sun there is nothing to draw, nor for a map that no pixel reads.
+            if ((sunShadowData[0].settings.x & cascade) == 0u ||
+                !r5_sun_view(sunViews, cullConstants.viewIndex - 2u).needed)
                 return;
             grassShadow = (sunShadowData[0].settings.y & cascade) != 0u;
         }

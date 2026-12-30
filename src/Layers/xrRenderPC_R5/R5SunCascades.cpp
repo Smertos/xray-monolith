@@ -312,4 +312,40 @@ bool build_r5_sun_caster_volume(const R5SunCascadeInput& input,
         -highest - settings.distance_toward_sun};
     return true;
 }
+
+bool r5_sun_reaches_view(const R5SunCascadeInput& view, std::uint32_t frame,
+    const R5FreeDistance& free_distance)
+{
+    constexpr float Sight = 200.f;
+    constexpr float TowardSun = 1200.f;
+    Vec3 toward_sun;
+    if (!normalize(scale(view.sun_direction, -1.f), toward_sun))
+        return false;
+    for (std::uint32_t line = 0; line != 4; ++line)
+    {
+        // Spreads the lines evenly over the picture and the time.
+        const double index = frame * 4. + line;
+        const auto part = [index](double step) {
+            return static_cast<float>(index * step - std::floor(index * step)); };
+        const float up = (part(.5698402910) * 2.f - 1.f) * view.tangent_half_vertical_fov;
+        const float right = (part(.7548776662) * 2.f - 1.f) * view.tangent_half_vertical_fov *
+            view.aspect_ratio;
+        Vec3 sight;
+        if (!normalize(add(view.camera_forward, add(scale(view.camera_right, right),
+                           scale(view.camera_up, up))), sight))
+        {
+            return false;
+        }
+        const float distance = free_distance(view.camera_position, sight, Sight);
+        if (distance >= Sight)
+            return true;
+        for (const float along : {std::max(distance - .05f, 0.f), distance * part(.6180339887)})
+        {
+            const Vec3 place = add(view.camera_position, scale(sight, along));
+            if (free_distance(place, toward_sun, TowardSun) >= TowardSun)
+                return true;
+        }
+    }
+    return false;
+}
 } // namespace xray::render::r5

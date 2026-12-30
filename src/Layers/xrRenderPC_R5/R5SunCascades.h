@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string_view>
 
 namespace xray::render::r5
@@ -98,4 +99,14 @@ struct R5SunCasterVolume
 // casters of all cascades, as cull_frustum of R4 render_sun_cascade does for one.
 bool build_r5_sun_caster_volume(const R5SunCascadeInput& input,
     const R5SunCascadeSettings& settings, R5SunCasterVolume& output);
+
+// Looks along four lines of sight, others in each frame, for a place in the sun: the
+// surface at the end and a point in the air. It finds a wall that a low sun reaches through
+// a far opening. Such an opening is too small for the light of the sky that the level
+// stores, by which gameplay_sun_views tells closed rooms.
+// The callback returns how far one can go from a point, at most the given range.
+using R5FreeDistance = std::function<float(const std::array<float, 3>& from,
+    const std::array<float, 3>& direction, float range)>;
+bool r5_sun_reaches_view(const R5SunCascadeInput& view, std::uint32_t frame,
+    const R5FreeDistance& free_distance);
 } // namespace xray::render::r5

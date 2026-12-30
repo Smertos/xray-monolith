@@ -11,6 +11,7 @@ XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_exposure StructuredBuffer<R5ExposureState> exposure;
 XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
 XRAY_R5_BINDING_sunShadowData StructuredBuffer<R5SunShadowData> sunShadowData;
+XRAY_R5_BINDING_sunViews StructuredBuffer<R5SunViewState> sunViews;
 XRAY_R5_BINDING_sunShadow2 Texture2D<float> sunShadow2;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 
@@ -45,6 +46,9 @@ float r5_sun_shafts(R5FrameData frame, float2 position, float2 ndc, float depth)
     R5SunShadowData shadow = sunShadowData[0];
     if (r5_is_sky(depth) || (shadow.settings.x & 4u) == 0u)
         return density;
+    // See r5_sun_shadow.
+    if (sunViews[0].seesSky == 0u)
+        return 0.0;
 
     uint domain = depth < XRAY_R5_HUD_DEPTH_SCALE ?
         XRAY_R5_DRAW_DOMAIN_HUD : XRAY_R5_DRAW_DOMAIN_WORLD;

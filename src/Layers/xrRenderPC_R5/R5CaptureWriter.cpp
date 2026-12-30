@@ -217,6 +217,29 @@ std::bitset<R5ShadowViewStates> take_waiting_shadow_maps(std::vector<CapturedIma
     return waiting;
 }
 
+// The share of each shadow map of the sun that the frame reads, or 0 for one that it did
+// not draw.
+std::array<float, 3> take_sun_shadow_shares(std::vector<CapturedImage>& images)
+{
+    std::array<float, 3> shares = {};
+    const auto found = std::ranges::find(images, R5CapturedSunViews, &CapturedImage::source);
+    if (found == images.end())
+        return shares;
+    R5GpuSunViews views = {};
+    std::memcpy(&views, found->bytes.data(), std::min(sizeof(views), found->bytes.size()));
+    images.erase(found);
+    for (std::size_t index = 0; index != views.size(); ++index)
+    {
+        const auto& limits = views[index].limits;
+        const auto size = [&](std::size_t axis) {
+            return std::max(-static_cast<float>(limits[axis]) - static_cast<float>(limits[axis + 2]), 0.f) /
+                R5SunViewScale / 2.f;
+        };
+        shares[index] = views[0].sees_sky ? size(0) * size(1) : 0.f;
+    }
+    return shares;
+}
+
 void write_shadow_maps(CaptureJson& json, const std::vector<R5CapturedShadowMap>& maps,
     const std::bitset<R5ShadowViewStates>& waiting)
 {
@@ -437,6 +460,7 @@ void R5CaptureWriter::start(const VulkanCore& core, std::vector<CapturedImage> i
         FS.update_path(folder, "$app_data_root$", name_.c_str());
         job->folder = static_cast<const char*>(native_path(folder));
         const auto waiting_maps = take_waiting_shadow_maps(images);
+        const auto sun_shares = take_sun_shadow_shares(images);
         job->images = std::move(images);
         job->correction = core.output_correction();
         job->camera.near_plane = near_plane_of(Device.mProject.m);
@@ -461,6 +485,7 @@ void R5CaptureWriter::start(const VulkanCore& core, std::vector<CapturedImage> i
         write_history(json);
         write_settings(json);
         write_shadow_maps(json, shadow_maps, waiting_maps);
+        json.numbers("sun_shadow_maps_read", sun_shares);
         write_draws(json, draws);
 
         state_ = State::Writing;
