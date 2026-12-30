@@ -8,7 +8,7 @@
   },
   "outputs": {
     "color": {
-      "type": "image2d<scene_color>",
+      "type": "image2d<display_color>",
       "extent": "frame",
       "lifetime": "transient",
       "binding": {
