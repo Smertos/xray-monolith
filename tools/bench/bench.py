@@ -218,9 +218,11 @@ def summary(result):
     if result["end"] != "complete":
         lines.append(f"NOT COMPLETE ({result['end']}): the numbers below come from fewer rounds or views.")
     lines += [f"LEFT OUT {name}: {error}" for name, error in result["errors"].items()]
-    lines += [f"WRONG VIEW {name}: {error}" for name, error in result["wrong_views"].items()]
+    lines += [f"FAILED VIEW {name}: {error}. Its times are left out here." for name, error in result["wrong_views"].items()]
     sums = {}
     for view, variants in result["views"].items():
+        if view in result["wrong_views"]:
+            continue
         baseline = variants[BASELINE]
         lines += ["", f"{view}: {baseline['total']['gpu_ms']:.2f} ms GPU in {baseline['rounds']} rounds"
                   + (f", {baseline['gpu_mhz']} of {result['gpu_clock_maximum_mhz']} MHz" if baseline["gpu_mhz"] else "")

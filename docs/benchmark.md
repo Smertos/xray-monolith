@@ -100,8 +100,8 @@ village: 34.81 ms GPU in 5 rounds, 1150 of 1300 MHz, held back by pl1
   255. `control` can differ a little as well: the drops of rain overlap in another order each
   time, and icons of the interface blink. Then the summary only says whether the variant
   differs more.
-- `WRONG VIEW` means that the camera or the weather was not that of `bench/views.json`. Do not
-  use the times of that view.
+- `FAILED VIEW` means that the camera or the weather was not that of `bench/views.json`. The
+  summary leaves out the times of that view.
 - If the clocks of two variants differ by more than 2 %, the summary says so.
 
 `bench/results/<time>/` contains:
