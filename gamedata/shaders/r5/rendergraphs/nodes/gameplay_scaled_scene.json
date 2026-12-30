@@ -15,7 +15,7 @@
     "colorMap0": {"source": "builtin.environment.colorMap0", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "colorMap1": {"source": "builtin.environment.colorMap1", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}},
-    "sceneColor": {"source": "gameplay_clouds.sceneColor", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
+    "sceneColor": {"source": "gameplay_lighting.sceneColor", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
   },
   "outputs": {
     "color": {"type": "image2d<display_color>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "discard", "store": "store"}}

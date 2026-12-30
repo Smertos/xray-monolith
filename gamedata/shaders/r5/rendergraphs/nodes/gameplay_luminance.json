@@ -5,7 +5,7 @@
   "work": {"source": "builtin.dispatch.compute", "type": "dispatch<compute>", "operation": "dispatch", "elementCount": 65536},
   "inputs": {
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
-    "brightColor": {"source": "gameplay_clouds.brightColor", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["compute"]}},
+    "brightColor": {"source": "gameplay_lighting.brightColor", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["compute"]}},
     "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["compute"]}},
     "tiles": {"source": "gameplay_exposure.tiles", "type": "storage_buffer<R5LuminanceTile>", "access": "read_write", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
   },

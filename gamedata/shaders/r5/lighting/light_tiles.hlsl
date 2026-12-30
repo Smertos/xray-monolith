@@ -11,10 +11,10 @@ uint r5_light_count(R5FrameData frame)
     return min(frame.rendererSettings0.x, XRAY_R5_MAX_LIGHTS);
 }
 
-// The search costs as much as about ten lights at every pixel.
+// The search costs as much as one or two lights that every pixel asks in vain.
 bool r5_has_light_tiles(uint lightCount)
 {
-    return lightCount > 16u;
+    return lightCount > 2u;
 }
 
 uint2 r5_light_tile_size(R5FrameData frame)
