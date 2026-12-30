@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 # Draw and light the opaque world. The registers of the first two are almost used up.
-REQUIRED = {"ps_surface", "ps_deferred", "ps_near_leaf", "ps_cutout_depth"}
+REQUIRED = {"ps_solid", "ps_cutout", "ps_deferred", "ps_near_leaf", "ps_cutout_depth"}
 ALDER_LAKE_GT2 = "0x46a6"
 
 

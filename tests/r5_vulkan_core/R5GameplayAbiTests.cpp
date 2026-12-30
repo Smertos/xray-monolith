@@ -312,6 +312,24 @@ bool has_invariant_position(std::span<const std::byte> spirv)
     return positions.size() == 1 && invariant.contains(*positions.begin());
 }
 
+// Whether a pixel shader can take away its pixel, as clip() does.
+bool can_discard(std::span<const std::byte> spirv)
+{
+    std::vector<std::uint32_t> words(spirv.size() / sizeof(std::uint32_t));
+    std::memcpy(words.data(), spirv.data(), words.size() * sizeof(std::uint32_t));
+    for (std::size_t index = 5; index < words.size() && words[index] >> 16U != 0;
+         index += words[index] >> 16U)
+    {
+        constexpr std::uint32_t OpKill = 252;
+        constexpr std::uint32_t OpTerminateInvocation = 4416;
+        constexpr std::uint32_t OpDemoteToHelperInvocation = 5380;
+        const std::uint32_t opcode = words[index] & 0xffffU;
+        if (opcode == OpKill || opcode == OpTerminateInvocation || opcode == OpDemoteToHelperInvocation)
+            return true;
+    }
+    return false;
+}
+
 bool has_dont_flatten_selection(std::span<const std::byte> spirv)
 {
     if (spirv.size() % sizeof(std::uint32_t) != 0)
@@ -811,6 +829,14 @@ bool compiles_json_driven_gameplay_abi_matrix()
                     leaf_depth->stages[0].spirv == leaves->stages[0].spirv &&
                     has_invariant_position(leaves->stages[0].spirv),
             "both passes of the near leaves must give the same positions"))
+    {
+        return false;
+    }
+    // With a discard in the shader, the GPU can write the depth only after it.
+    const auto* far_leaves = artifact_for(artifacts, "gameplay_far_leaves");
+    if (!expect(far_leaves && rigid->stages.size() == 2 && far_leaves->stages.size() == 2 &&
+                    !can_discard(rigid->stages[1].spirv) && can_discard(far_leaves->stages[1].spirv),
+            "only surfaces with an alpha test may discard pixels"))
     {
         return false;
     }
