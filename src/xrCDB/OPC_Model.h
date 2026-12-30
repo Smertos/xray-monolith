@@ -37,6 +37,7 @@ struct OPCODE_API OPCODECREATE
 		bool				CollisionHull;	//!< true => use convex hull + GJK
 #endif // __MESHMERIZER_H__
 	bool KeepOriginal; //!< true => keep a copy of the original tree (debug purpose)
+	udword Helpers; //!< Number of other threads that help to build
 };
 
 class OPCODE_API OPCODE_Model

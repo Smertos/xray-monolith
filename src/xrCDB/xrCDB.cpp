@@ -7,6 +7,9 @@
 #include "xrCDB.h"
 #include "profiler.h"
 
+#include <algorithm>
+#include <thread>
+
 #ifdef USE_ARENA_ALLOCATOR
 static const u32	s_arena_size = (128+16)*1024*1024;
 static char			s_fake_array[s_arena_size];
@@ -114,6 +117,13 @@ void MODEL::build(Fvector* V, int Vcnt, TRI* T, int Tcnt, build_callback* bc, vo
 	}
 }
 
+// The number of other threads that help to build a tree. A third one would save little, and
+// two threads load textures at the same time.
+static u32 tree_helpers(int triangles)
+{
+	return triangles < 32 * 1024 ? 0 : std::min(2u, std::thread::hardware_concurrency() / 4);
+}
+
 void MODEL::build_internal(Fvector* V, int Vcnt, TRI* T, int Tcnt, build_callback* bc, void* bcp)
 {
 	PROF_EVENT();
@@ -160,6 +170,7 @@ void MODEL::build_internal(Fvector* V, int Vcnt, TRI* T, int Tcnt, build_callbac
 	OPCC.NoLeaf = true;
 	OPCC.Quantized = false;
 	// if (Memory.debug_mode) OPCC.KeepOriginal = true;
+	OPCC.Helpers = tree_helpers(tris_count);
 
 	tree = CNEW(OPCODE_Model)();
 	if (!tree->Build(OPCC))
