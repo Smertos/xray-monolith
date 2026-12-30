@@ -900,11 +900,15 @@ bool R5SkeletalVisual::load_motions(LPCSTR name, IReader& reader)
     {
         string_path path;
         MotionsSlot slot;
+        // Models share their motions. Unpacking the file of a character again
+        // takes longer than the rest of its model.
+        const bool loaded = g_pMotionsContainer->has(reference);
         IReader* motion_reader = nullptr;
-        if (FS.exist(path, "$level$", reference) || FS.exist(path, "$game_meshes$", reference))
+        if (!loaded &&
+            (FS.exist(path, "$level$", reference) || FS.exist(path, "$game_meshes$", reference)))
             motion_reader = FS.r_open(path);
-        const bool created =
-            motion_reader && slot.motions.create(reference, motion_reader, &bones_);
+        const bool created = (loaded || motion_reader) &&
+            slot.motions.create(reference, motion_reader, &bones_);
         if (motion_reader)
             FS.r_close(motion_reader);
         if (created)
