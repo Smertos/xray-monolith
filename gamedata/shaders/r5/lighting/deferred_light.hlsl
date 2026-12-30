@@ -2,6 +2,7 @@
 #include "common/fog.hlsl"
 #include "common/material.hlsl"
 #include "common/shadow_filter.hlsl"
+#include "common/sun_maps.hlsl"
 #include "common/surface.hlsl"
 #include "lighting/light_tiles.hlsl"
 #include "lighting/shadow_view.hlsl"
@@ -108,13 +109,8 @@ float r5_sun_shadow(float3 worldPosition, float3 normal)
 {
     R5FrameData frame = frameData[0];
     R5SunShadowData shadow = sunShadowData[0];
-    if ((shadow.settings.x & 7u) == 0u)
-        return 1.0;
     float viewDistance = distance(worldPosition, frame.cameraPosition.xyz);
-    uint cascade = viewDistance <= shadow.splitDistances.x ? 0u :
-        (viewDistance <= shadow.splitDistances.y ? 1u : 2u);
-    if (viewDistance > shadow.splitDistances.z ||
-        (shadow.settings.x & (1u << cascade)) == 0u)
+    if ((shadow.settings.x & 7u) == 0u || viewDistance > shadow.splitDistances.z)
         return 1.0;
     // The whole picture shows a closed room, and the maps are empty.
     if (sunViews[0].seesSky == 0u)
@@ -122,41 +118,38 @@ float r5_sun_shadow(float3 worldPosition, float3 normal)
 
     float sunCosine = dot(normal, -normalize(frame.sunDirection.xyz));
     float3 slopeOffset = normal * sqrt(saturate(1.0 - sunCosine * sunCosine));
-    // Five texels in the maps of R4, which are 20, 40, and 160 m wide. The cascades
-    // of R5 end at the same distances, but their maps are wider.
+    // Five texels in the maps of R4.
     float3 reach = 5.0 / float(max(shadow.settings.w, 1u)) *
-        shadow.splitDistances.xyz * shadow.inverseExtents.xyz;
-    float visibility = 1.0;
-    float share = 1.0;
-    // Near the end of a cascade the next one shows through.
-    if (cascade < 2u)
-    {
-        float split = cascade == 0u ? shadow.splitDistances.x : shadow.splitDistances.y;
-        float transition = cascade == 0u ?
-            shadow.transitionWidths.x : shadow.transitionWidths.y;
-        share = 1.0 - saturate((viewDistance - (split - transition)) /
-            max(transition, 0.0001));
-    }
+        R5_SUN_MAPS_OF_R4 * shadow.inverseExtents.xyz;
+    float visibility = 0.0;
+    // What the maps before leave to the next one.
+    float rest = 1.0;
+    float share = r5_sun_map_share(shadow, 0u,
+        mul(shadow.viewProjection0, float4(worldPosition, 1.0)).xy, viewDistance);
     [branch]
-    if (cascade == 0u)
-        visibility = r5_sample_sun_shadow_map(sunShadow0,
+    if (share > 0.0)
+    {
+        visibility = share * r5_sample_sun_shadow_map(sunShadow0,
             shadow.viewProjection0, worldPosition,
             slopeOffset * shadow.normalOffsets.x, shadow.depthBias.x, reach.x);
+        rest = 1.0 - share;
+    }
+    share = rest * r5_sun_map_share(shadow, 1u,
+        mul(shadow.viewProjection1, float4(worldPosition, 1.0)).xy, viewDistance);
     [branch]
-    if (cascade == 1u || (cascade == 0u && share < 1.0))
+    if (share > 0.0)
     {
-        float middle = r5_sample_sun_shadow_map(sunShadow1,
+        visibility += share * r5_sample_sun_shadow_map(sunShadow1,
             shadow.viewProjection1, worldPosition,
             slopeOffset * shadow.normalOffsets.y, shadow.depthBias.y, reach.y);
-        visibility = cascade == 0u ? lerp(middle, visibility, share) : middle;
+        rest -= share;
     }
     [branch]
-    if (cascade == 2u || (cascade == 1u && share < 1.0))
+    if (rest > 0.0)
     {
-        float far = r5_sample_sun_shadow_map(sunShadow2,
+        visibility += rest * r5_sample_sun_shadow_map(sunShadow2,
             shadow.viewProjection2, worldPosition,
             slopeOffset * shadow.normalOffsets.z, shadow.depthBias.z, reach.z);
-        visibility = cascade == 1u ? lerp(far, visibility, share) : far;
     }
     return visibility;
 }

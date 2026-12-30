@@ -4383,13 +4383,11 @@ R5SunCascadeInput SunView(const r4::Scene& scene)
 }
 
 R5GpuSunShadowData SunShadow(const r4::Scene& scene, float tangent_half_vertical_fov = .66f,
-    bool last_covers_camera = false,
     const R5SunQualitySettings& quality = r5_sun_quality(R5SunQuality::Medium, 2048))
 {
     R5SunCascadeInput view = SunView(scene);
     view.tangent_half_vertical_fov = tangent_half_vertical_fov;
     R5SunCascadeSettings settings = default_r5_sun_cascade_settings();
-    settings.last_covers_camera = last_covers_camera;
     settings.resolutions = quality.resolutions;
     R5SunCascadeSet cascades;
     Require(build_r5_sun_cascades(view, settings, cascades),
@@ -5181,7 +5179,7 @@ void SunMapsHoldWhatTheFrameReads()
         device.frame.resolution_and_inverse = {Width, Height, 1.f / Width, 1.f / Height};
         device.frame.sun_shafts = {shafts ? .5f : 0.f, 15.f, 0.f, 0.f};
         const auto quality = r5_sun_quality(static_cast<R5SunQuality>(scene_index % 5), 2048);
-        device.sun_shadow = SunShadow(scene, .66f, shafts, quality);
+        device.sun_shadow = SunShadow(scene, .66f, quality);
         device.draws.clear();
         device.triangles.clear();
         const auto add = [&](std::array<float, 3> center, float size, float hemi, std::uint32_t flags = 0) {
@@ -5270,12 +5268,22 @@ void SunMapsHoldWhatTheFrameReads()
                 depth < .02f ? depth / .02 : depth);
             const double distance = std::sqrt(position[0] * position[0] + position[1] * position[1] +
                 position[2] * position[2]);
+            const auto& shadow = device.sun_shadow;
+            // r5_sun_map_share of sun_maps.hlsl.
+            double rest = distance <= shadow.split_distances[2] ? 1. : 0.;
             for (std::size_t map = 0; map != 3; ++map)
             {
-                const auto& shadow = device.sun_shadow;
-                const double first = map == 0 ? 0. :
-                    shadow.split_distances[map - 1] - shadow.transition_widths[map - 1];
-                const bool surface = distance > first && distance <= shadow.split_distances[map];
+                double border = .98;
+                for (std::size_t row = 0; map != 2 && row != 2; ++row)
+                {
+                    const float* values = shadow.view_projection[map].data() + row * 4;
+                    border = std::min(border, .98 - std::abs(values[0] * position[0] +
+                        values[1] * position[1] + values[2] * position[2] + values[3]));
+                }
+                const double share = map == 2 ? 1. : std::clamp(std::min(border / .1,
+                    (shadow.split_distances[map] - distance) / shadow.transition_widths[map]), 0., 1.);
+                const bool surface = rest * share > 0.;
+                rest *= 1. - share;
                 const bool shaft = shafts && map == 2;
                 readers[map] += surface || shaft;
                 if (closed)
@@ -5283,7 +5291,7 @@ void SunMapsHoldWhatTheFrameReads()
                 // The reads around a surface, and those of the shafts on the way to it.
                 const double texel = shadow.normal_offsets[map] / 2.1213 * shadow.inverse_extents[map];
                 const double reach = shadow.settings[2] > 1 ? std::max(1.5 * texel,
-                    5. / 2048. * shadow.split_distances[map] * shadow.inverse_extents[map]) : 1.5 * texel;
+                    5. / 2048. * std::array{20., 40., 160.}[map] * shadow.inverse_extents[map]) : 1.5 * texel;
                 const auto check = [&](double part, double around) {
                     const auto& matrix = shadow.view_projection[map];
                     std::array<double, 3> clip;
@@ -5361,7 +5369,7 @@ void SunMapsHoldWhatTheFrameReads()
     look_along_z(device.frame, 1.17f, .66f);
     device.frame.resolution_and_inverse = {Width, Height, 1.f / Width, 1.f / Height};
     device.frame.sun_shafts = {.5f, 15.f, 0.f, 0.f};
-    device.sun_shadow = SunShadow(scene, .66f, true);
+    device.sun_shadow = SunShadow(scene);
     device.draws.clear();
     device.triangles.clear();
     const auto add = [&](const std::array<std::array<float, 3>, 3>& corners, float hemi) {
@@ -5393,7 +5401,7 @@ void SunMapsHoldWhatTheFrameReads()
         device.draws.pop_back();
     }
     Require(closed_rooms > 1 && std::ranges::min(drawn) > 4 && std::ranges::min(skipped) > 4 && smallest_share < .1 &&
-            spared > 1'000'000,
+            spared > 500'000,
         "the scenes test too little");
 }
 
@@ -6119,6 +6127,91 @@ void OrderedLeavesCastTheSameShadows()
     }
 }
 
+// A ground without anything above it must not shade itself in any of the three maps, nor
+// where they meet, and a roof must shade all of it, up to the end of the last map.
+void SunMapsMeetWithoutSeams()
+{
+    ColorDevice device;
+    constexpr int Width = 480;
+    constexpr int Height = 270;
+    device.window.pixel_extent = {Width, Height};
+    RequireStatus(device.core.begin_frame(device.window), Status::SwapchainRecreated, "no new swapchain");
+    device.publish_graph();
+    const auto material = device.core.create_sampled_opaque_material(device.create_solid({.5f, .5f, .5f}));
+    std::array<std::size_t, 3> users = {};
+    for (const std::array<float, 3> sun : {std::array{.3f, -.9f, .2f}, {.8f, -.5f, -.4f}, {-.6f, -.3f, .7f},
+             {.95f, -.12f, .1f}, {.1f, -.15f, -.95f}, {0.f, -1.f, .01f}})
+    {
+        for (const R5SunQuality quality : {R5SunQuality::Low, R5SunQuality::Medium, R5SunQuality::Ultra})
+        {
+            const std::string name = "sun " + std::to_string(sun[0]) + " " + std::to_string(sun[1]) +
+                " at quality " + std::to_string(static_cast<int>(quality));
+            r4::Scene scene = DaylightScene();
+            std::ranges::copy(r4::normalize({sun[0], sun[1], sun[2]}), scene.sun_direction.begin());
+            device.set_environment(scene);
+            look_along_z(device.frame, 1.17f, .66f);
+            device.frame.resolution_and_inverse = {Width, Height, 1.f / Width, 1.f / Height};
+            const R5SunQualitySettings settings = r5_sun_quality(quality, 2048);
+            if (device.core.set_sun_shadow_sizes(settings.resolutions))
+                device.publish_graph();
+            device.sun_shadow = SunShadow(scene, .66f, settings);
+            device.draws.clear();
+            device.triangles.clear();
+            const auto add = [&](float height, std::uint32_t flags) {
+                // Its normal points up.
+                device.add_draw(material, 1.f, 0xff80ff80u, R5GameplayShaderFamily::RigidOpaque, flags);
+                device.triangles.back()[0].position = {-4000.f, height, -4000.f};
+                device.triangles.back()[1].position = {4000.f, height, -4000.f};
+                device.triangles.back()[2].position = {0.f, height, 6000.f};
+            };
+            const auto sunlight = [&](const char* what, bool lit) {
+                const auto capture = [&] {
+                    device.publish_graph();
+                    return CaptureFrame(device);
+                };
+                const std::vector<CapturedImage> images = capture();
+                const std::uint32_t maps = std::exchange(device.sun_shadow.settings[0], 0U);
+                const auto color = device.frame.sun_color;
+                if (!lit)
+                    device.frame.sun_color = {};
+                const std::vector<CapturedImage> expected = capture();
+                device.sun_shadow.settings[0] = maps;
+                device.frame.sun_color = color;
+                const CapturedImage& depths = ImageOf(images, "gameplay_rigid.depth");
+                const auto& left = ImageOf(images, "gameplay_lighting.sceneColor").bytes;
+                const auto& right = ImageOf(expected, "gameplay_lighting.sceneColor").bytes;
+                const std::size_t size = left.size() / (std::size_t{Width} * Height);
+                std::size_t wrong = 0;
+                for (int pixel = 0; pixel != Width * Height; ++pixel)
+                {
+                    float depth;
+                    std::memcpy(&depth, depths.bytes.data() + pixel * 4, sizeof(depth));
+                    if (depth >= 1.f)
+                        continue;
+                    // The ground is 2 m below the camera.
+                    const double y = ((pixel / Width + .5) / Height * 2 - 1) * .66;
+                    const double z = 2 / std::abs(y);
+                    const double x = ((pixel % Width + .5) / Width * 2 - 1) * 1.17 * z;
+                    const double distance = std::sqrt(x * x + 4 + z * z);
+                    if (distance > 159)
+                        continue;
+                    ++users[distance < 8 ? 0 : distance < 39 ? 1 : 2];
+                    wrong += std::memcmp(left.data() + pixel * size, right.data() + pixel * size, size) != 0;
+                }
+                Require(wrong == 0, name + ": " + std::to_string(wrong) + " pixels of " + what);
+            };
+            add(-2.f, 0);
+            sunlight("a free ground are dark", true);
+            for (const float height : {3.f, 5.f})
+                add(height, R5GameplayDrawShadowOnly);
+            sunlight("a ground under a roof are lit", false);
+        }
+    }
+    Log.write("ground: " + std::to_string(users[0]) + " near, " + std::to_string(users[1]) + " middle, " +
+        std::to_string(users[2]) + " far pixels");
+    Require(std::ranges::min(users) > 50'000, "the ground does not use all maps");
+}
+
 // accum_volumetric_sun.ps and combine_volumetric.ps.
 void SunShaftsMatchR4()
 {
@@ -6130,7 +6223,7 @@ void SunShaftsMatchR4()
     constexpr int Samples = 15;
     constexpr double Wall = 20, Blocker = 4;
     double density = 0, tangent = 1, tangent_y = 1;
-    bool adapts = false, covers_camera = true;
+    bool adapts = false;
     device.frame_setup = [&](R5GpuFrameData& frame) {
         look_along_z(frame, static_cast<float>(tangent), static_cast<float>(tangent_y));
         for (std::size_t axis = 0; axis != 3; ++axis)
@@ -6143,7 +6236,7 @@ void SunShaftsMatchR4()
         if (adapts)
             frame.display_parameters = {1.5f, 1.f, .5f, 1.f / 6.f};
         device.scene.sun_shadow =
-            SunShadow(sun, std::min(static_cast<float>(tangent_y), .66f), covers_camera);
+            SunShadow(sun, std::min(static_cast<float>(tangent_y), .66f));
     };
     const std::vector<std::uint32_t> materials =
         device.create_color_materials({{{120, 90, 60, 255}}});
@@ -6218,36 +6311,30 @@ void SunShaftsMatchR4()
     };
     check_shadow("wide", Wall, -14);
 
-    // The shadows on surfaces must not depend on the map of the shafts. This wall
-    // is in the range of the last map, and the shadow of the screen falls on it.
+    // This wall is in the range of the last map, and the shadow of the screen falls on it.
     constexpr double DistantWall = 80;
     const Quad distant_wall = quad(-1, -1, 1, 1, DistantWall, PackedTowardCamera, 0);
     draws[0] = opaque(distant_wall, materials[0]);
     density = 0;
-    const ScreenshotImage with_shafts = device.capture(draws);
-    covers_camera = false;
-    const ScreenshotImage usual = device.capture(draws);
-    covers_camera = true;
-    const Color lit = PixelColor(usual, 160, 90);
+    const ScreenshotImage distant = device.capture(draws);
+    const Color lit = PixelColor(distant, 160, 90);
     int inside = 0;
     for (std::uint32_t x = 0; x != 320; ++x)
     {
         const double crossing =
             ((x + .5) / 160 - 1) * DistantWall - .75 * (DistantWall - Blocker);
-        // The filter covers three texels of 0.45 m, and the maps differ by one.
+        // The filter covers three texels of 0.45 m.
         if (std::min(std::abs(crossing + 14), std::abs(crossing + 5)) < 2)
             continue;
         const bool shaded = crossing > -14 && crossing < -5;
         inside += shaded;
-        const Color color = PixelColor(usual, x, 90);
+        const Color color = PixelColor(distant, x, 90);
         Require(shaded ? color[0] < lit[0] - .05 : color == lit,
             "the shadow of the screen on a distant wall is wrong at " + std::to_string(x));
-        RequirePixel(with_shafts, x, 90, color, "the map for sun shafts changed a shadow");
     }
     Require(inside >= 5, "too few pixels lie in the shadow of the screen");
-    // A scope: 15 degrees high, with the sun from the side. The usual last map
-    // holds only what is more than 23 m away, and the screen shades the air
-    // before that.
+    // A scope: 15 degrees high, with the sun from the side. The screen shades the air
+    // right before the camera.
     constexpr double FarWall = 40;
     const Quad far_wall = quad(-1, -1, 1, 1, FarWall, 0xff80ff80, 0);
     const Quad wide_screen(
@@ -6777,7 +6864,7 @@ void SunShadowsFollowTheQuality()
         if (device.core.set_sun_shadow_sizes(settings.resolutions))
             device.publish_graph();
         device.set_environment(scene);
-        device.sun_shadow = SunShadow(scene, .66f, false, settings);
+        device.sun_shadow = SunShadow(scene, .66f, settings);
         device.draws.clear();
         device.triangles.clear();
         device.add_draw(material, scene.depth, PackedTowardCamera,
@@ -9608,6 +9695,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("NearLeavesLookTheSameInTwoPasses", NearLeavesLookTheSameInTwoPasses);
     Run("SunMapsHoldWhatTheFrameReads", SunMapsHoldWhatTheFrameReads);
     Run("OrderedLeavesCastTheSameShadows", OrderedLeavesCastTheSameShadows);
+    Run("SunMapsMeetWithoutSeams", SunMapsMeetWithoutSeams);
     Run("ShadowMapsOfLostFramesAreDrawnLater", ShadowMapsOfLostFramesAreDrawnLater);
     Run("TransparentSurfacesMatchR4", TransparentSurfacesMatchR4);
     Run("DistortionMovesTheImageLikeR4", DistortionMovesTheImageLikeR4);

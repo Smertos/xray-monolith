@@ -38,8 +38,10 @@ bool quality_sets_the_map_sizes()
             sum += std::uint64_t{size} * size;
         return sum;
     };
-    return expect(r5_sun_quality(R5SunQuality::Low, 2048).resolutions == Sizes{1024, 768, 512} &&
-                r5_sun_quality(R5SunQuality::Medium, 1536).resolutions == Sizes{1536, 1152, 768} &&
+    return expect(r5_sun_quality(R5SunQuality::Low, 2048).resolutions == Sizes{512, 512, 512} &&
+                r5_sun_quality(R5SunQuality::Medium, 1536).resolutions == Sizes{768, 768, 768} &&
+                r5_sun_quality(R5SunQuality::High, 2048).resolutions == Sizes{1024, 1024, 2048} &&
+                r5_sun_quality(R5SunQuality::Ultra, 2048).resolutions == Sizes{1536, 1536, 2048} &&
                 r5_sun_quality(R5SunQuality::Extreme, 4096).resolutions == Sizes{4096, 4096, 4096},
                "each quality must have its map sizes") &&
         expect(pixels(R5SunQuality::Low) * 4 == pixels(R5SunQuality::Medium),
@@ -50,25 +52,24 @@ bool quality_sets_the_map_sizes()
             "the launcher must set the size of the maps");
 }
 
-bool uses_r4_default_ranges()
+bool sets_the_widths_of_the_maps()
 {
     R5SunCascadeSet cascades;
     const R5SunCascadeInput input = reference_input();
     const R5SunCascadeSettings settings = default_r5_sun_cascade_settings();
     return expect(settings.resolutions ==
-                std::array<std::uint32_t, 3>{2048u, 1536u, 1024u},
-               "default resolutions must fit two frames inside 64 MiB") &&
+                std::array<std::uint32_t, 3>{1024u, 1024u, 1024u},
+               "the default quality must use half the size of the maps of R4") &&
         expect(build_r5_sun_cascades(input, settings, cascades),
                "a finite camera and sun must build cascades") &&
         expect(cascades.valid_mask == 0x7u,
             "all three default cascades must be valid") &&
-        expect(cascades.cascades[0].near_distance == .1f &&
-                cascades.cascades[0].far_distance == 20.f &&
-                cascades.cascades[1].near_distance == 20.f &&
+        expect(cascades.cascades[0].inverse_extent == 1.f / 20.f &&
+                cascades.cascades[1].inverse_extent == 1.f / 64.f &&
+                cascades.cascades[0].far_distance == 40.f &&
                 cascades.cascades[1].far_distance == 40.f &&
-                cascades.cascades[2].near_distance == 40.f &&
                 cascades.cascades[2].far_distance == 160.f,
-            "default cascade ranges must retain the R4 20/40/160 contract") &&
+            "the near map must be as wide as in R4, and the sun must end where it does") &&
         expect(std::ranges::all_of(cascades.cascades,
                    [](const R5SunCascade& cascade) {
                        return cascade.inverse_extent > 0.f &&
@@ -112,6 +113,76 @@ bool moves_after_crossing_a_shadow_texel()
         expect(first.cascades[0].view_projection !=
                 second.cascades[0].view_projection,
             "camera movement past one texel must advance the near projection");
+}
+
+// The first two maps, for any view: their texels lie at the same places of the world, so
+// edges of shadows do not swim while the camera walks, turns or zooms. The camera and
+// what is right before it are inside.
+bool fixed_maps_keep_their_texels()
+{
+    std::uint32_t state = 7;
+    const auto random = [&state](float low, float high) {
+        state = state * 1664525u + 1013904223u;
+        return low + (high - low) * static_cast<float>(state >> 8) / 16777216.f;
+    };
+    const R5SunCascadeSettings settings = default_r5_sun_cascade_settings();
+    for (int sun = 0; sun != 40; ++sun)
+    {
+        R5SunCascadeInput input = reference_input();
+        const float azimuth = random(-3.1f, 3.1f), height = random(.02f, 1.55f);
+        input.sun_direction = {std::cos(height) * std::sin(azimuth), -std::sin(height),
+            std::cos(height) * std::cos(azimuth)};
+        R5SunCascadeSet first;
+        for (int view = 0; view != 100; ++view)
+        {
+            const float yaw = random(-3.1f, 3.1f), pitch = random(-1.5f, 1.5f);
+            input.camera_position = {random(-900, 900), random(-40, 40), random(-900, 900)};
+            input.camera_forward = {std::sin(yaw) * std::cos(pitch), std::sin(pitch),
+                std::cos(yaw) * std::cos(pitch)};
+            input.camera_right = {std::cos(yaw), 0.f, -std::sin(yaw)};
+            input.camera_up = {-std::sin(yaw) * std::sin(pitch), std::cos(pitch),
+                -std::cos(yaw) * std::sin(pitch)};
+            input.tangent_half_vertical_fov = random(.02f, .8f);
+            R5SunCascadeSet maps;
+            if (!expect(build_r5_sun_cascades(input, settings, maps), "every view must have maps"))
+                return false;
+            if (view == 0)
+                first = maps;
+            for (std::size_t map = 0; map != 2; ++map)
+            {
+                const auto& matrix = maps.cascades[map].view_projection;
+                const auto& usual = first.cascades[map].view_projection;
+                const auto place = [&](float distance, std::size_t row) {
+                    float value = matrix[row * 4 + 3];
+                    for (std::size_t axis = 0; axis != 3; ++axis)
+                    {
+                        value += matrix[row * 4 + axis] * (input.camera_position[axis] +
+                            input.camera_forward[axis] * distance);
+                    }
+                    return value;
+                };
+                for (std::size_t row = 0; row != 2; ++row)
+                {
+                    const double texels = (static_cast<double>(matrix[row * 4 + 3]) -
+                        usual[row * 4 + 3]) * settings.resolutions[map] / 2.;
+                    if (!expect(std::equal(matrix.begin() + row * 4, matrix.begin() + row * 4 + 3,
+                                    usual.begin() + row * 4),
+                            "a map must not turn or change its scale with the camera") ||
+                        !expect(std::abs(texels - std::round(texels)) < .05,
+                            "a map must move by whole texels") ||
+                        // R5_SUN_MAP_END less R5_SUN_MAP_BLEND in sun_maps.hlsl.
+                        !expect(std::abs(place(0.f, row)) < .88f,
+                            "the near part of a map must hold the camera") ||
+                        !expect(std::abs(place(settings.widths[map] * .25f, row)) < .98f,
+                            "a map must hold what is right before the camera"))
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    return true;
 }
 
 using Vec3d = std::array<double, 3>;
@@ -200,8 +271,7 @@ bool biases_every_slope_without_losing_contact()
         const R5SunCascade& cascade = cascades.cascades[index];
         const double texel =
             1. / (cascade.inverse_extent * settings.resolutions[index]);
-        const double view_distance =
-            (cascade.near_distance + cascade.far_distance) * .5;
+        const double view_distance = .25 / cascade.inverse_extent;
         for (double degrees : {0., 20., 45., 60., 75., 85.})
         {
             const double slope = degrees * 3.14159265358979323846 / 180.;
@@ -242,13 +312,10 @@ bool biases_every_slope_without_losing_contact()
         expect(keeps_contact, "a nearby occluder must still cast a full shadow");
 }
 
-// Compares the caster volume with its definition: a point belongs to it if its
-// shadow falls on something in the camera frustum.
-// The sun shafts look up every point between the camera and a surface.
-bool covers_whole_view_rays_when_asked()
+// The sun shafts look up every point between the camera and a surface in the last map. It
+// also serves surfaces that the other maps do not hold.
+bool last_map_covers_whole_view_rays()
 {
-    R5SunCascadeSettings settings = default_r5_sun_cascade_settings();
-    bool misses_without = false;
     // Up to 70 degrees. Far corners of a wider view leave the depth of the map.
     for (const float half_height : {.02f, .09f, .13f, .18f, .25f, .5f, .7f})
     {
@@ -275,12 +342,9 @@ bool covers_whole_view_rays_when_asked()
                 }
                 return true;
             };
-            settings.last_covers_camera = false;
-            R5SunCascadeSet without, with;
-            const bool built = build_r5_sun_cascades(input, settings, without);
-            settings.last_covers_camera = true;
-            if (!expect(built && build_r5_sun_cascades(input, settings, with),
-                    "both kinds of cascades must build"))
+            R5SunCascadeSet maps;
+            if (!expect(build_r5_sun_cascades(input, default_r5_sun_cascade_settings(), maps),
+                    "every view must have maps"))
             {
                 return false;
             }
@@ -290,32 +354,22 @@ bool covers_whole_view_rays_when_asked()
                 {
                     const float height = across * half_height * distance;
                     const float width = height * input.aspect_ratio;
-                    if (!expect(inside(with.cascades[2], width, height, distance) &&
-                                inside(with.cascades[2], -width, height, distance),
+                    if (!expect(inside(maps.cascades[2], width, height, distance) &&
+                                inside(maps.cascades[2], -width, height, distance),
                             "the last map must hold whole view rays"))
                     {
                         return false;
                     }
-                    misses_without |= !inside(without.cascades[2], width, height, distance);
                 }
-            }
-            const R5SunCascade& changed = with.cascades[2];
-            const R5SunCascade& usual = without.cascades[2];
-            if (!expect(with.cascades[0].view_projection == without.cascades[0].view_projection &&
-                        with.cascades[1].view_projection == without.cascades[1].view_projection &&
-                        changed.near_distance == usual.near_distance &&
-                        changed.far_distance == usual.far_distance &&
-                        changed.transition_width == usual.transition_width,
-                    "surfaces must use the maps at the same distances"))
-            {
-                return false;
             }
         }
     }
-    return expect(misses_without, "the usual last map must not already hold them");
+    return true;
 }
 
-bool holds_exactly_the_casters_of_visible_receivers(bool last_covers_camera)
+// Compares the caster volume with its definition: a point belongs to it if its
+// shadow falls on something in the camera frustum.
+bool holds_exactly_the_casters_of_visible_receivers()
 {
     using Vector = std::array<float, 3>;
     const auto along = [](const Vector& origin, const Vector& direction, float distance) {
@@ -325,8 +379,7 @@ bool holds_exactly_the_casters_of_visible_receivers(bool last_covers_camera)
     const auto dot = [](const Vector& left, const Vector& right) {
         return left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
     };
-    R5SunCascadeSettings settings = default_r5_sun_cascade_settings();
-    settings.last_covers_camera = last_covers_camera;
+    const R5SunCascadeSettings settings = default_r5_sun_cascade_settings();
     std::uint32_t state = 1;
     const auto random = [&state](float low, float high) {
         state = state * 1664525u + 1013904223u;
@@ -417,7 +470,7 @@ bool holds_the_depth_of_distant_casters()
     }
     for (const R5SunCascade& cascade : cascades.cascades)
     {
-        for (const float receiver : {cascade.near_distance, cascade.far_distance})
+        for (const float receiver : {0.f, cascade.far_distance})
         {
             for (const float toward_sun : {0.f, 1000.f})
             {
@@ -451,7 +504,7 @@ bool rejects_invalid_basis_or_settings()
     return expect(rejects_direction,
                "a zero sun direction must be rejected") &&
         expect(!build_r5_sun_cascades(input, settings, cascades),
-            "cascade distances must be strictly increasing");
+            "cascade distances must not decrease");
 }
 
 // A corridor of 65 m. The camera looks at its closed end, and the other one can be open.
@@ -505,13 +558,13 @@ int R5SunCascadesTests(int, char**)
 {
     using namespace r5_sun_cascades_tests;
 
-    return quality_sets_the_map_sizes() && uses_r4_default_ranges() &&
+    return quality_sets_the_map_sizes() && sets_the_widths_of_the_maps() &&
+            fixed_maps_keep_their_texels() &&
             remains_stable_below_one_shadow_texel() &&
             moves_after_crossing_a_shadow_texel() &&
             biases_every_slope_without_losing_contact() &&
-            covers_whole_view_rays_when_asked() &&
-            holds_exactly_the_casters_of_visible_receivers(false) &&
-            holds_exactly_the_casters_of_visible_receivers(true) &&
+            last_map_covers_whole_view_rays() &&
+            holds_exactly_the_casters_of_visible_receivers() &&
             holds_the_depth_of_distant_casters() &&
             finds_the_sun_through_a_far_opening() &&
             rejects_invalid_basis_or_settings() ?

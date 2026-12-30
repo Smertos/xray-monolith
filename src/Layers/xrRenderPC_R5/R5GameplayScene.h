@@ -277,7 +277,7 @@ constexpr std::array<float, 4> r4_depth_of_field(
 struct R5GpuSunShadowData
 {
     std::array<std::array<float, 16>, 3> view_projection = {};
-    std::array<float, 4> split_distances = {20.f, 40.f, 160.f, 0.f};
+    std::array<float, 4> split_distances = {};
     std::array<float, 4> inverse_extents = {};
     std::array<float, 4> depth_bias = {};
     std::array<float, 4> transition_widths = {};

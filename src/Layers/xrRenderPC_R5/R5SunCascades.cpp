@@ -78,7 +78,8 @@ bool valid_settings(const R5SunCascadeInput& input,
     for (std::size_t i = 0; i != R5SunCascadeCount; ++i)
     {
         if (!finite(settings.split_distances[i]) ||
-            settings.split_distances[i] <= previous ||
+            settings.split_distances[i] < previous ||
+            !finite(settings.widths[i]) || settings.widths[i] < 0.f ||
             settings.resolutions[i] == 0)
             return false;
         previous = settings.split_distances[i];
@@ -90,24 +91,23 @@ bool valid_settings(const R5SunCascadeInput& input,
 R5SunCascadeSettings default_r5_sun_cascade_settings()
 {
     R5SunCascadeSettings settings;
-    settings.split_distances = {20.f, 40.f, 160.f};
+    // R4 has 20, 40 and 160 m. The middle map is wider here, because it has half the
+    // texels, and the last one holds the whole view for the sun shafts.
+    settings.widths = {20.f, 64.f, 0.f};
+    settings.split_distances = {40.f, 40.f, 160.f};
     settings.resolutions = r5_sun_quality(R5SunQuality::Medium, 2048u).resolutions;
     return settings;
 }
 
 R5SunQualitySettings r5_sun_quality(R5SunQuality quality, std::uint32_t map_size)
 {
-    // Graph images are allocated once per frame in flight. At 2048, the tiers of
-    // Medium keep two D32 frame sets below 64 MiB.
-    const auto tiers = [](std::uint32_t size) {
-        return std::array<std::uint32_t, R5SunCascadeCount>{size, size / 4u * 3u, size / 2u};
-    };
+    const std::uint32_t quarter = map_size / 4u;
     switch (quality)
     {
-    case R5SunQuality::Low: return {tiers(map_size / 2u), 1u};
-    case R5SunQuality::Medium: return {tiers(map_size), 0u};
-    case R5SunQuality::High: return {{map_size, map_size, map_size}, 12u};
-    case R5SunQuality::Ultra: return {{map_size, map_size, map_size}, 20u};
+    case R5SunQuality::Low: return {{quarter, quarter, quarter}, 1u};
+    case R5SunQuality::Medium: return {{quarter * 2u, quarter * 2u, quarter * 2u}, 0u};
+    case R5SunQuality::High: return {{quarter * 2u, quarter * 2u, map_size}, 12u};
+    case R5SunQuality::Ultra: return {{quarter * 3u, quarter * 3u, map_size}, 20u};
     default: return {{map_size, map_size, map_size}, 32u};
     }
 }
@@ -148,30 +148,43 @@ bool build_r5_sun_cascades(const R5SunCascadeInput& input,
 
     const float depth_range = settings.distance_toward_sun + settings.distance_from_sun;
     const float inverse_depth = 1.f / depth_range;
-    float cascade_near = input.near_distance;
     for (std::size_t cascade_index = 0;
          cascade_index != R5SunCascadeCount; ++cascade_index)
     {
         const float cascade_far = settings.split_distances[cascade_index];
-        const float slice_near = settings.last_covers_camera &&
-                cascade_index + 1 == R5SunCascadeCount ? 0.f : cascade_near;
-        const float center_distance = (slice_near + cascade_far) * .5f;
-        const float half_depth = (cascade_far - slice_near) * .5f;
-        const float far_half_height =
-            cascade_far * input.tangent_half_vertical_fov;
-        const float far_half_width = far_half_height * input.aspect_ratio;
-
-        // The enclosing sphere depends only on the slice shape. Camera
-        // translation therefore cannot make the orthographic extent breathe.
-        const float radius = std::sqrt(half_depth * half_depth +
-            far_half_height * far_half_height +
-            far_half_width * far_half_width);
-        const float extent = std::ceil(radius * 16.f) / 16.f;
-        if (!finite(extent) || extent <= 0.f)
+        // Neither moves nor turns of the camera change the extent. Its texels would
+        // slide over the ground otherwise.
+        float extent = settings.widths[cascade_index] * .5f;
+        Vec3 center = input.camera_position;
+        if (extent > 0.f)
+        {
+            // Along each axis of the map, the camera and the four edges of the view end
+            // at the same distance from the borders. So the map holds as much of the view
+            // as it can. The camera stays inside the part that r5_sun_map_share gives to
+            // this map alone.
+            for (const Vec3& axis : {light_right, light_up})
+            {
+                const float ahead = dot(camera_forward, axis);
+                const float aside = input.tangent_half_vertical_fov *
+                    (std::abs(dot(camera_right, axis)) * input.aspect_ratio +
+                        std::abs(dot(camera_up, axis)));
+                const float low = std::min(ahead - aside, 0.f);
+                const float high = std::max(ahead + aside, 0.f);
+                center = add(center, scale(axis, .86f * extent * (low + high) / (high - low)));
+            }
+        }
+        else
+        {
+            // A sphere around the view, from the camera on.
+            const float half_height = cascade_far * input.tangent_half_vertical_fov;
+            const float half_width = half_height * input.aspect_ratio;
+            extent = std::ceil(16.f * std::sqrt(cascade_far * cascade_far * .25f +
+                half_height * half_height + half_width * half_width)) / 16.f;
+            center = add(center, scale(camera_forward, cascade_far * .5f));
+        }
+        if (!finite(extent) || !finite(center))
             return false;
 
-        const Vec3 center = add(input.camera_position,
-            scale(camera_forward, center_distance));
         const float shadow_texel =
             (2.f * extent) / static_cast<float>(settings.resolutions[cascade_index]);
         const float depth_texel = depth_range / 65536.f;
@@ -181,7 +194,6 @@ bool build_r5_sun_cascades(const R5SunCascadeInput& input,
             snap(dot(center, light_forward), depth_texel);
 
         R5SunCascade& cascade = output.cascades[cascade_index];
-        cascade.near_distance = cascade_near;
         cascade.far_distance = cascade_far;
         cascade.inverse_extent = 1.f / (2.f * extent);
         // The 3x3 filter compares a receiver with texel centers up to 1.5
@@ -193,8 +205,7 @@ bool build_r5_sun_cascades(const R5SunCascadeInput& input,
         // Half a texel more absorbs shading normals that differ from the
         // geometry, such as detail normals and vegetation.
         cascade.depth_bias = -.5f * shadow_texel * inverse_depth;
-        cascade.transition_width =
-            (cascade_far - cascade_near) * settings.transition_fraction;
+        cascade.transition_width = cascade_far * settings.transition_fraction;
 
         const float inverse_extent = 1.f / extent;
         cascade.view_projection = {
@@ -213,7 +224,6 @@ bool build_r5_sun_cascades(const R5SunCascadeInput& input,
             0.f, 0.f, 0.f, 1.f};
 
         output.valid_mask |= 1u << cascade_index;
-        cascade_near = cascade_far;
     }
     return true;
 }

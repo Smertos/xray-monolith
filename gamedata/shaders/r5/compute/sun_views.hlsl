@@ -2,6 +2,7 @@
 // drawn. R4 draws all maps in full, also in a cellar.
 #include "common/abi_types.hlsl"
 #include "common/fog.hlsl"
+#include "common/sun_maps.hlsl"
 
 XRAY_R5_BINDING_sunViews RWStructuredBuffer<R5SunViewState> sunViews;
 static const int R5_NO_EDGE = 0x7fffffff;
@@ -55,7 +56,7 @@ float2 r5_sun_view_reach(uint cascade)
     // The offset fits 1.5 texels on both axes.
     float texel = shadow.normalOffsets[cascade] / 2.1213203 * inverseExtent;
     float reach = shadow.settings.z > 1u ? 5.0 / float(max(shadow.settings.w, 1u)) *
-        shadow.splitDistances[cascade] * inverseExtent : 0.0;
+        R5_SUN_MAPS_OF_R4[cascade] * inverseExtent : 0.0;
     float offset = shadow.normalOffsets[cascade] * max((reach / texel + 1.0) / 1.5, 1.0);
     return float2(offset * inverseExtent + reach + 3.0 * texel, offset);
 }
@@ -99,14 +100,30 @@ void cs_sun_views(uint3 dispatchThread : SV_DispatchThreadID)
     R5SunShadowData shadow = sunShadowData[0];
     float4x4 projections[3] = {
         shadow.viewProjection0, shadow.viewProjection1, shadow.viewProjection2};
+    // Surfaces that are nearer use only the maps before; see r5_sun_map_share.
+    float unserved = nearest;
     [unroll]
     for (uint cascade = 0u; cascade < 3u; ++cascade)
     {
-        // r5_sun_shadow blends the end of a map with the next one.
-        float from = cascade == 0u ? 0.0 :
-            shadow.splitDistances[cascade - 1u] - shadow.transitionWidths[cascade - 1u] - 0.02;
-        from = max(from, nearest);
+        float from = unserved;
         float to = min(farthest, shadow.splitDistances[cascade]);
+        [branch]
+        if (cascade < 2u)
+        {
+            // The rays leave the map, and before that the part that only this map serves.
+            float leaves = 0.0;
+            float alone = shadow.splitDistances[cascade] - shadow.transitionWidths[cascade];
+            [unroll]
+            for (corner = 0u; corner < 4u; ++corner)
+            {
+                leaves = max(leaves, r5_sun_map_exit(projections[cascade], camera,
+                    rays[corner], R5_SUN_MAP_END));
+                alone = min(alone, r5_sun_map_exit(projections[cascade], camera,
+                    rays[corner], R5_SUN_MAP_END - R5_SUN_MAP_BLEND));
+            }
+            to = min(to, leaves * 1.002 + 0.02);
+            unserved = max(unserved, alone * 0.998 - 0.02);
+        }
         float2 reach = r5_sun_view_reach(cascade);
         // The sun shafts look up the whole way to each surface in the last map. The way to
         // the hands is not on these rays, but short.
