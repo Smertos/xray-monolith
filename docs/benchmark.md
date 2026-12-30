@@ -126,7 +126,8 @@ not publish them.
 ## How it measures
 
 For each view, the script writes a Lua file that sets the time, holds the weather, puts the
-player at the place, and logs where the camera is.
+player at the place, and logs where the camera is. The camera first looks from far away for a
+moment. Otherwise the game would unpack the grass around the new place for up to 40 seconds.
 The game runs for four seconds, then it stops: no time passes, nothing moves, and the CPU
 submits the same draws in every frame. Then the variants take turns, in every other
 round backwards, until the time of the view is over, but for at least three rounds. So a run with many

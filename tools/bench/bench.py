@@ -36,30 +36,48 @@ def names(text):
 
 
 def view_script(view):
-    """Lua that puts the player at the view, and first logs the camera and the weather until then."""
+    """Lua that puts the player at the view, and some frames later logs the camera and the weather."""
     x, y, z = view["position"]
     dx, dy, dz = view["direction"]
     yaw, pitch = math.atan2(dx, dz), -math.asin(max(-1, min(1, dy)))
     hours, minutes = map(int, view["time"].split(":"))
-    return f"""bench_weather = "{view['weather']}"
-if not bench_holds_weather then
-    -- In each frame, because the scripts of the game choose their own after a jump in time.
-    bench_holds_weather = true
+    return f"""bench_view, bench_weather = "{view['name']}", "{view['weather']}"
+if not bench_holds_view then
+    bench_holds_view = true
+    local function log_camera()
+        local p, d = device().cam_pos, device().cam_dir
+        printf("%s", string.format("{CAMERA_MARK} %s %.3f %.3f %.3f %.4f %.4f %.4f %s rain %.2f",
+            bench_view, p.x, p.y, p.z, d.x, d.y, d.z, level.get_weather(), level.rain_factor()))
+    end
     level.add_call(function()
+        -- The scripts of the game choose a weather of their own after a jump in time.
         if level.get_weather() ~= bench_weather then level.set_weather(bench_weather, true) end
+        -- After a jump, the game unpacks a few patches of grass in each frame, for up to 40
+        -- seconds. If all patches are new, it unpacks them at once. So the camera is far away
+        -- for a moment, without the player.
+        if bench_frames then
+            bench_frames = bench_frames + 1
+            if bench_frames <= 3 then
+                local far = vector():set(db.actor:position())
+                far.x = far.x + 600
+                level.set_cam_custom_position_direction(far, vector():set(0, 0, 0), 1, false)
+            elseif bench_frames == 4 then
+                level.remove_cam_custom_position_direction()
+            elseif bench_frames == 10 then
+                log_camera()
+                bench_frames = nil
+            end
+        end
         return false
     end, function() end)
 end
-local actor = db.actor
-if actor then
-    local p, d = device().cam_pos, device().cam_dir
-    printf("%s", string.format("{CAMERA_MARK} {view['name']} %.3f %.3f %.3f %.4f %.4f %.4f %s rain %.2f",
-        p.x, p.y, p.z, d.x, d.y, d.z, level.get_weather(), level.rain_factor()))
+if db.actor then
     local minutes = {hours * 60 + minutes} - level.get_time_hours() * 60 - level.get_time_minutes()
     if minutes < -30 then minutes = minutes + 1440 end
     if minutes > 30 then level.change_game_time(0, math.floor(minutes / 60), minutes % 60) end
-    actor:set_actor_position(vector():set({x:.3f}, {y - EYE_HEIGHT:.3f}, {z:.3f}))
-    actor:set_actor_direction({yaw:.4f}, {pitch:.4f})
+    db.actor:set_actor_position(vector():set({x:.3f}, {y - EYE_HEIGHT:.3f}, {z:.3f}))
+    db.actor:set_actor_direction({yaw:.4f}, {pitch:.4f})
+    bench_frames = 0
 end
 """
 
