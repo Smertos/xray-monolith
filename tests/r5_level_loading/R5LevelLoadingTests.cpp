@@ -785,6 +785,40 @@ void damaged_parts_do_not_cost_the_level(Renderer& renderer)
     renderer.render.level_Unload();
 }
 
+void equal_visuals_share_their_geometry(Renderer& renderer)
+{
+    const auto visual = [&](int index) -> R5RenderVisual& {
+        return static_cast<R5RenderVisual&>(*renderer.render.getVisual(index)); };
+    std::size_t first_place = 0;
+    for (int run = 0; run != 3; ++run)
+    {
+        renderer.load("damaged");
+        // 1 and 13 are the same, 2 has other triangles.
+        const xray::render::r5::GeometryRecord* shared = visual(1).geometry().get();
+        require(shared && visual(2).geometry() && visual(2).geometry().get() != shared,
+            "different triangles share a geometry");
+        require(visual(13).geometry().get() == shared, "equal visuals have two geometries");
+        if (run == 0)
+            first_place = shared->registry_index();
+        require(shared->registry_index() == first_place, "the place of a released geometry stays empty");
+
+        // Only the shader differs, then only the texture.
+        for (const auto& [shader, texture] : {std::pair("models\\window", "wall"), std::pair("default", "effect")})
+        {
+            visual(13).SetShaderTexture(shader, texture);
+            const xray::render::r5::GeometryRecord* changed = visual(13).geometry().get();
+            require(changed && changed != shared && changed->material() != shared->material() &&
+                    changed->slice() == shared->slice(),
+                std::string("the material ") + shader + " with " + texture + " is not apart");
+            require(visual(1).geometry().get() == shared, "a visual changed the material of another one");
+            visual(13).ResetShaderTexture();
+            require(visual(13).geometry().get() == shared, "a visual does not share its geometry again");
+        }
+        renderer.render.level_Unload();
+        require(renderer.render.drain_released_resources(), "resources were not collected");
+    }
+}
+
 std::string read_text(const std::filesystem::path& path)
 {
     std::ifstream file(path, std::ios::binary);
@@ -1050,6 +1084,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
     if (!stock)
     {
         damaged_parts_do_not_cost_the_level(renderer);
+        equal_visuals_share_their_geometry(renderer);
         a_level_releases_the_textures_of_the_last_one(renderer);
         a_level_is_ready_when_all_is_there(renderer);
         animated_models_get_their_mesh_when_they_are_seen(renderer);

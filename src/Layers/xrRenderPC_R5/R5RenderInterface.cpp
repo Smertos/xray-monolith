@@ -73,6 +73,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <optional>
+#include <span>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -1665,33 +1666,89 @@ struct R5RenderInterface::Impl
 
     MaterialEntry* material_entry(const SampledOpaqueMaterialRecord* record) noexcept
     {
-        for (auto& entry : materials)
-        {
-            if (entry.record.get() == record)
-                return &entry;
-        }
-        return nullptr;
+        const std::size_t index = material_entry_index(record);
+        return index < materials.size() ? &materials[index] : nullptr;
     }
 
     std::size_t material_entry_index(const SampledOpaqueMaterialRecord* record) const noexcept
     {
-        for (std::size_t index = 0; index < materials.size(); ++index)
-        {
-            if (materials[index].record.get() == record)
-                return index;
-        }
-        return materials.size();
+        const std::size_t index = record ? record->registry_index() : materials.size();
+        return index < materials.size() && materials[index].record.get() == record ? index : materials.size();
     }
 
     GeometryEntry* geometry_entry(const GeometryRecord* record) noexcept
     {
-        for (auto& entry : geometries)
-        {
-            if (entry.record.get() == record)
-                return &entry;
-        }
-        return nullptr;
+        const std::size_t index = record ? record->registry_index() : geometries.size();
+        return index < geometries.size() && geometries[index].record.get() == record ?
+            &geometries[index] : nullptr;
     }
+
+    // A level has more than 20,000 of them, so no search may walk over all.
+    static std::size_t geometry_key(MeshHandle mesh, WorldPipelineHandle pipeline,
+        const SampledOpaqueMaterialRecord* material, const GeometrySlice& slice) noexcept
+    {
+        std::size_t key = material ? material->registry_index() + 1 : 0;
+        for (const std::size_t part : {std::size_t{mesh.slot}, std::size_t{pipeline.slot},
+                 std::size_t{slice.first_vertex}, std::size_t{slice.vertex_count},
+                 std::size_t{slice.first_index}, std::size_t{slice.index_count}})
+            key = (key ^ part) * 0x9e3779b97f4a7c15ULL + (key >> 29U);
+        return key;
+    }
+
+    std::shared_ptr<const GeometryRecord> find_geometry(MeshHandle mesh, WorldPipelineHandle pipeline,
+        const SampledOpaqueMaterialRecord* material, const GeometrySlice& slice,
+        const xray::render::r5::GeometryBounds& bounds) const
+    {
+        const auto [first, last] =
+            geometries_by_key.equal_range(geometry_key(mesh, pipeline, material, slice));
+        for (auto found = first; found != last; ++found)
+        {
+            const GeometryEntry& entry = geometries[found->second];
+            if (!entry.pending_release && entry.record->mesh() == mesh &&
+                entry.record->pipeline() == pipeline && entry.record->material().get() == material &&
+                entry.record->slice() == slice && entry.record->bounds() == bounds)
+                return entry.record;
+        }
+        return {};
+    }
+
+    // Returns null if the registry is full.
+    template <typename... Arguments>
+    GeometryEntry* add_geometry(std::size_t mesh_index, Arguments&&... arguments)
+    {
+        while (free_geometry != geometries.size() && geometries[free_geometry].record)
+            ++free_geometry;
+        if (free_geometry == geometries.size())
+            return nullptr;
+        GeometryEntry& entry = geometries[free_geometry];
+        std::shared_ptr<const GeometryRecord> record(new GeometryRecord(
+            owner_token, free_geometry, std::forward<Arguments>(arguments)...));
+        geometries_by_key.emplace(geometry_key(record->mesh(), record->pipeline(),
+            record->material().get(), record->slice()), free_geometry);
+        entry.record = std::move(record);
+        entry.mesh_index = mesh_index;
+        ++meshes[mesh_index].geometry_count;
+        geometries_end = std::max(geometries_end, ++free_geometry);
+        return &entry;
+    }
+
+    void remove_geometry(GeometryEntry& entry) noexcept
+    {
+        const std::size_t index = static_cast<std::size_t>(&entry - geometries.data());
+        const GeometryRecord& record = *entry.record;
+        const auto [first, last] = geometries_by_key.equal_range(geometry_key(
+            record.mesh(), record.pipeline(), record.material().get(), record.slice()));
+        const auto found = std::find_if(first, last,
+            [index](const auto& candidate) { return candidate.second == index; });
+        if (found != last)
+            geometries_by_key.erase(found);
+        entry = {};
+        free_geometry = std::min(free_geometry, index);
+    }
+
+    // Behind these are only free entries.
+    std::span<GeometryEntry> used_geometries() noexcept { return std::span(geometries).first(geometries_end); }
+    std::span<MaterialEntry> used_materials() noexcept { return std::span(materials).first(materials_end); }
 
     std::size_t mesh_entry_index(MeshHandle mesh) const noexcept
     {
@@ -1734,7 +1791,7 @@ struct R5RenderInterface::Impl
     {
         if (mesh_index >= meshes.size() || !valid_handle_value(meshes[mesh_index].handle))
             return false;
-        for (const auto& geometry : geometries)
+        for (const auto& geometry : used_geometries())
         {
             if (geometry.record && geometry.mesh_index == mesh_index && !geometry.pending_release)
                 return true;
@@ -1770,14 +1827,14 @@ struct R5RenderInterface::Impl
             if (material.geometry_count == 0)
                 material.release_requested = true;
         }
-        *entry = {};
+        remove_geometry(*entry);
         release_scan_pending = true;
         return true;
     }
 
     bool release_unused_geometries() noexcept
     {
-        for (auto& entry : geometries)
+        for (auto& entry : used_geometries())
         {
             if (!entry.record || !entry.pending_release || entry.visual_count != 0)
             {
@@ -1810,14 +1867,14 @@ struct R5RenderInterface::Impl
                 if (material.geometry_count == 0)
                     material.release_requested = true;
             }
-            entry = {};
+            remove_geometry(entry);
         }
         return true;
     }
 
     bool destroy_released_materials() noexcept
     {
-        for (auto& material : materials)
+        for (auto& material : used_materials())
         {
             if (!material.record || !material.release_requested)
             {
@@ -1894,7 +1951,7 @@ struct R5RenderInterface::Impl
             if (index < texture_index_scratch.size())
                 index = texture_index_scratch[index];
         };
-        for (auto& material : materials)
+        for (auto& material : used_materials())
         {
             if (!material.record)
                 continue;
@@ -1955,7 +2012,7 @@ struct R5RenderInterface::Impl
         release_scan_pending = false;
         if (!release_unused_geometries())
             return false;
-        for (auto& material : materials)
+        for (auto& material : used_materials())
         {
             if (material.record && material.geometry_count == 0 && material.record.use_count() == 1)
                 material.release_requested = true;
@@ -2106,7 +2163,12 @@ struct R5RenderInterface::Impl
     std::vector<xray::render::r5::R5WallmarkBatch<shared_str>> wallmark_batches;
     std::vector<std::uint32_t> wallmark_indices;
     std::array<GeometryEntry, world_queue_capacity> geometries = {};
+    std::unordered_multimap<std::size_t, std::size_t> geometries_by_key;
+    // No entry before this one is free.
+    std::size_t free_geometry = 0;
+    std::size_t geometries_end = 0;
     std::array<MaterialEntry, world_queue_capacity> materials = {};
+    std::size_t materials_end = 0;
     std::array<MeshEntry, world_queue_capacity> meshes = {};
     std::vector<WorldTextureEntry> world_textures;
     std::vector<std::size_t> texture_index_scratch;
@@ -2482,7 +2544,7 @@ void R5RenderInterface::destroy()
         if (entry.record)
             entry.pending_release = true;
     }
-    for (auto& material : m_impl->materials)
+    for (auto& material : m_impl->used_materials())
     {
         if (material.record)
             material.release_requested = true;
@@ -3599,7 +3661,7 @@ void R5RenderInterface::level_Unload()
     m_impl->level_vertex_buffers.clear();
     m_impl->level_index_buffers.clear();
     m_impl->level_materials.clear();
-    for (auto& material : m_impl->materials)
+    for (auto& material : m_impl->used_materials())
     {
         if (material.record && material.texture_index < m_impl->world_textures.size() &&
             m_impl->world_textures[material.texture_index].source_generation ==
@@ -3995,7 +4057,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     if (!m_impl->collect_released_resources())
         return {};
 
-    for (auto& entry : m_impl->materials)
+    for (auto& entry : m_impl->used_materials())
     {
         if (!entry.record || entry.shader_identity != canonical_shader ||
             entry.texture_identity != canonical_texture ||
@@ -8186,7 +8248,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::
         return reject("pipeline compatibility mismatch");
     }
 
-    for (const auto& entry : m_impl->materials)
+    for (const auto& entry : m_impl->used_materials())
     {
         if (entry.record && entry.record->handle() == handle)
         {
@@ -8267,6 +8329,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::
                 new SampledOpaqueMaterialRecord(m_impl->owner_token, registry_index, handle,
                     texture, lightmap, pipeline, image));
             entry.texture_index = texture_index;
+            m_impl->materials_end = std::max(m_impl->materials_end, registry_index + 1);
             m_impl->add_texture_user(texture_index);
             if (valid_handle_value(lightmap))
             {
@@ -8349,38 +8412,17 @@ std::shared_ptr<const GeometryRecord> R5RenderInterface::create_geometry_record(
         return {};
     }
 
-    for (auto& entry : m_impl->geometries)
+    try
     {
-        if (!entry.record || entry.pending_release || entry.record->mesh() != mesh ||
-            entry.record->pipeline() != pipeline || entry.record->slice() != slice ||
-            entry.record->bounds() != bounds)
-        {
-            continue;
-        }
-        return entry.record;
+        if (auto existing = m_impl->find_geometry(mesh, pipeline, nullptr, slice, bounds))
+            return existing;
+        const Impl::GeometryEntry* entry = m_impl->add_geometry(mesh_index, mesh, pipeline, slice, bounds);
+        return entry ? entry->record : nullptr;
     }
-
-    for (auto& entry : m_impl->geometries)
+    catch (...)
     {
-        if (entry.record)
-            continue;
-        const std::size_t registry_index =
-            static_cast<std::size_t>(&entry - m_impl->geometries.data());
-        try
-        {
-            entry.record = std::shared_ptr<const GeometryRecord>(new GeometryRecord(
-                m_impl->owner_token, registry_index, mesh, pipeline, slice, bounds));
-            entry.mesh_index = mesh_index;
-            ++m_impl->meshes[mesh_index].geometry_count;
-            return entry.record;
-        }
-        catch (...)
-        {
-            entry = {};
-            return {};
-        }
+        return {};
     }
-    return {};
 }
 
 std::shared_ptr<const GeometryRecord> R5RenderInterface::create_sampled_opaque_geometry_record(
@@ -8428,41 +8470,21 @@ std::shared_ptr<const GeometryRecord> R5RenderInterface::create_sampled_opaque_g
         return {};
     }
 
-    for (auto& entry : m_impl->geometries)
+    try
     {
-        if (entry.record && !entry.pending_release && entry.record->mesh() == mesh &&
-            entry.record->pipeline() == material->pipeline() && entry.record->slice() == slice &&
-            entry.record->bounds() == bounds &&
-            entry.record->draw_kind() == WorldDrawKind::SampledOpaque &&
-            entry.record->material().get() == material.get())
-        {
-            return entry.record;
-        }
-    }
-
-    for (auto& entry : m_impl->geometries)
-    {
-        if (entry.record)
-            continue;
-        const std::size_t registry_index =
-            static_cast<std::size_t>(&entry - m_impl->geometries.data());
-        try
-        {
-            entry.record = std::shared_ptr<const GeometryRecord>(new GeometryRecord(
-                m_impl->owner_token, registry_index, mesh, std::move(material), slice, bounds));
-            entry.mesh_index = mesh_index;
-            entry.material_index = material_index;
-            ++m_impl->meshes[mesh_index].geometry_count;
-            ++m_impl->materials[material_index].geometry_count;
-            return entry.record;
-        }
-        catch (...)
-        {
-            entry = {};
+        if (auto existing = m_impl->find_geometry(mesh, material->pipeline(), material.get(), slice, bounds))
+            return existing;
+        Impl::GeometryEntry* entry = m_impl->add_geometry(mesh_index, mesh, std::move(material), slice, bounds);
+        if (!entry)
             return {};
-        }
+        entry->material_index = material_index;
+        ++m_impl->materials[material_index].geometry_count;
+        return entry->record;
     }
-    return {};
+    catch (...)
+    {
+        return {};
+    }
 }
 
 bool R5RenderInterface::release_geometry(std::shared_ptr<const GeometryRecord>& geometry) noexcept
