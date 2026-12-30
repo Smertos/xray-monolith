@@ -8166,6 +8166,7 @@ bool VulkanCore::publish_render_graph_layout_at_frame_boundary(
     {
         if (render_graph_layouts_->publish_at_frame_boundary(keep_active))
         {
+            ++render_graphs_created_;
             // A crash later in the session must not lose the compiled pipelines.
             start_pipeline_cache_save();
             return true;

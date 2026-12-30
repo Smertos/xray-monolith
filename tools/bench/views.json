@@ -1,0 +1,15 @@
+{
+  "save": "test_cordon",
+  "views": [
+    {"name": "storm", "weather": "w_storm1", "time": "12:08",
+     "position": [-196.329, -18.4983, -147.799], "direction": [-0.955297, -0.0503787, 0.291323]},
+    {"name": "stairs", "weather": "w_storm1", "time": "12:08",
+     "position": [-255.056, -21.7224, -134.944], "direction": [-0.782515, 0.514036, 0.351335]},
+    {"name": "cellar", "weather": "w_partly2", "time": "09:15",
+     "position": [-245.862, -23.151, -134.059], "direction": [0.961143, -0.230119, 0.152476]},
+    {"name": "village", "weather": "w_partly2", "time": "09:15",
+     "position": [-205.938, -18.6169, -147.324], "direction": [0.872614, 0.0161993, 0.488142]},
+    {"name": "hill", "weather": "w_partly2", "time": "09:15",
+     "position": [-86.024, -3.2588, -75.9495], "direction": [0.0644391, -0.0934634, 0.993535]}
+  ]
+}

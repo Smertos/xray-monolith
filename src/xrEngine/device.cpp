@@ -706,7 +706,7 @@ void CRenderDevice::on_idle()
 	// The next thing that happens is reading the input. What waits, waits here, so that
 	// the picture shows what the player does now.
 #ifdef ECO_RENDER // ECO_RENDER START
-	if (Device.Paused() || IsMainMenuActive() || ps_framelimiter)
+	if ((Device.Paused() && !g_bBenchmark) || IsMainMenuActive() || ps_framelimiter)
 	{
 		PROF_PHASE(FrameLimiter, "Eco Render")
 

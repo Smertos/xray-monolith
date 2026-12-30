@@ -145,6 +145,7 @@ public:
     bool abort_frame() noexcept;
     bool recording_active() const noexcept;
     std::uint64_t gameplay_frames_drawn() const noexcept;
+    std::uint64_t render_graphs_created() const noexcept;
     const xray::render::r5::FrameStatisticsSnapshot* frame_statistics() const noexcept;
     const xray::profiler::GpuClockFiles* gpu_clock_files() const noexcept;
     IRender_Target* render_target() noexcept;

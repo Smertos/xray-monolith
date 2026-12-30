@@ -45,6 +45,9 @@ licenses=$stage/bin/licenses
 
 "$root/tools/pack_gamedata.py" "$root/gamedata" "$root/compressor/build_patch.ltx" "$stage/$db0"
 
+# See docs/benchmark.md.
+cp -r "$root/tools/bench" "$stage/bench"
+
 newest() { objdump -T "$stage/bin/AnomalyR5" "$stage"/bin/lib* | grep -oE "\b$1_[0-9.]+" | sort -uV | tail -1; }
 
 # The variables that tools/package_readme.txt needs.
@@ -83,6 +86,6 @@ envsubst < "$root/tools/package_readme.txt" > "$output/game/README.txt"
 
 # pigz writes the same format as gzip, but uses all cores.
 compressor=$(command -v pigz || echo gzip)
-tar --use-compress-program="$compressor" -cf "$output/game/AnomalyR5-linux.tar.gz" --owner=0 --group=0 -C "$stage" bin db
+tar --use-compress-program="$compressor" -cf "$output/game/AnomalyR5-linux.tar.gz" --owner=0 --group=0 -C "$stage" bin db bench
 rm -r "$stage"
 ls -l "$output"/*

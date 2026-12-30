@@ -282,6 +282,8 @@ public:
         const R5GameplayEnvironmentImages& environment) noexcept;
     // Counts the submitted frames whose graph drew a published gameplay scene.
     std::uint64_t gameplay_frames_drawn() const noexcept { return gameplay_frames_drawn_; }
+    // Counts the graphs that were created. The shadow and rain maps of a new one are empty.
+    std::uint64_t render_graphs_created() const noexcept { return render_graphs_created_; }
     bool record_indexed_draw(const IndexedDraw& draw) noexcept;
     TextureHandle create_sampled_image(const TextureImageDescription& image) noexcept;
     TextureHandle reserve_sampled_image(const SampledImageInfo& anticipated) noexcept;
@@ -852,6 +854,7 @@ private:
     bool frame_aborted_ = false;
     bool gameplay_published_ = false;
     std::uint64_t gameplay_frames_drawn_ = 0;
+    std::uint64_t render_graphs_created_ = 0;
     bool recreate_after_present_ = false;
     VkPipelineCache pipeline_cache_ = VK_NULL_HANDLE;
     std::size_t saved_pipeline_cache_size_ = 0;
