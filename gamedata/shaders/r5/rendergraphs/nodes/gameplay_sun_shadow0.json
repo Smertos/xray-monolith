@@ -12,7 +12,7 @@
     }
   },
   "work": {
-    "source": "gameplay_sun_cull0.alphaIndirectDraws",
+    "source": "gameplay_sun_order0.indirectDraws",
     "type": "draw_stream<sun_alpha>",
     "operation": "draw_indexed_indirect",
     "countSource": "gameplay_sun_cull0.alphaDrawCount"

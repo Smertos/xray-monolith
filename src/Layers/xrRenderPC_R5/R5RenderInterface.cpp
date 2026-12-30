@@ -7803,6 +7803,7 @@ bool R5RenderInterface::FrameStatistics(CGameFont* font)
         {
             const std::string suffix = std::to_string(cascade);
             if (node.name == "gameplay_sun_cull" + suffix ||
+                node.name == "gameplay_sun_order" + suffix ||
                 node.name == "gameplay_sun_shadow" + suffix ||
                 node.name == "gameplay_sun_shadow_opaque" + suffix)
             {

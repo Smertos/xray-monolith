@@ -506,4 +506,16 @@ struct R5IndexedIndirectDraw
     uint firstInstance;
 };
 
+// firstInstance carries the index of a draw record to SV_InstanceID.
+R5IndexedIndirectDraw r5_indexed_command(R5DrawRecord draw, uint recordIndex)
+{
+    R5IndexedIndirectDraw command;
+    command.indexCount = draw.indexCount;
+    command.instanceCount = 1u;
+    command.firstIndex = draw.firstIndex;
+    command.vertexOffset = draw.vertexOffset;
+    command.firstInstance = recordIndex;
+    return command;
+}
+
 #endif
