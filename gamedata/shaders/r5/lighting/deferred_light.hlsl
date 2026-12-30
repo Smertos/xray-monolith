@@ -32,6 +32,12 @@ XRAY_R5_BINDING_wetDepth Texture2D<float> wetDepth;
 XRAY_R5_BINDING_waterSplashes Texture2DArray<float4> waterSplashes;
 XRAY_R5_BINDING_waterFlow Texture2D<float4> waterFlow;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
+// The same samplers with the type for the one that compares. The render graph knows them by
+// their name.
+namespace r5_compare
+{
+XRAY_R5_BINDING_materialSamplers SamplerComparisonState materialSamplers[16];
+}
 
 // R4 shadow_pcss: the farther the thing that casts the shadow, the softer its edge.
 // "radius" is the largest one, in whole texels. The search reads every texel that the
@@ -81,7 +87,8 @@ float r5_soft_sun_shadow(Texture2D<float> shadowMap, float2 size, float3 coordin
     [loop]
     for (uint index = 0u; index < samples; ++index)
     {
-        visibility += r5_shadow_gather(shadowMap, pointClamp, size,
+        visibility += shadowMap.SampleCmpLevelZero(
+            r5_compare::materialSamplers[XRAY_R5_SAMPLER_SHADOW],
             coordinate.xy + R5_POISSON_DISK[index] * reach / size, coordinate.z);
     }
     return visibility / float(samples);
@@ -101,7 +108,6 @@ float r5_sample_sun_shadow_map(Texture2D<float> shadowMap, float4x4 viewProjecti
 
     float2 size;
     shadowMap.GetDimensions(size.x, size.y);
-    int2 last = int2(size) - 1;
     float receiverDepth = coordinate.z + depthBias;
     uint filterMode = sunShadowData[0].settings.z;
     [branch]
@@ -115,7 +121,8 @@ float r5_sample_sun_shadow_map(Texture2D<float> shadowMap, float4x4 viewProjecti
             max(-clearance.z, 0.0) * steepness, r5_soft_sun_radius(reach * size.x),
             min(filterMode, 32u));
     }
-    return r5_shadow_four_texels(shadowMap, uv * size, 0, last, receiverDepth);
+    return shadowMap.SampleCmpLevelZero(
+        r5_compare::materialSamplers[XRAY_R5_SAMPLER_SHADOW], uv, receiverDepth);
 }
 
 float r5_sun_shadow(float3 worldPosition, float3 normal)
@@ -267,18 +274,21 @@ float r5_local_shadow(uint view, float4 axis, float3 worldPosition, float3 norma
     float3 clip = float3(r5_shadow_clip(view, 0u, receiver), r5_shadow_clip(view, 1u, receiver),
         r5_shadow_clip(view, 2u, receiver)) / r5_shadow_clip(view, 3u, receiver);
     float4 transform = localShadows[view].atlasTransform;
-    uint width;
-    uint height;
-    localShadowAtlas.GetDimensions(width, height);
-    float2 position = ((clip.xy * transform.xy + transform.zw) * 0.5 + 0.5) *
-        float2(width, height);
-    int4 tile = int4(localShadows[view].tileTexels);
+    float2 size;
+    localShadowAtlas.GetDimensions(size.x, size.y);
+    float2 position = ((clip.xy * transform.xy + transform.zw) * 0.5 + 0.5) * size;
+    float4 tile = float4(localShadows[view].tileTexels);
+    SamplerComparisonState compare = r5_compare::materialSamplers[XRAY_R5_SAMPLER_SHADOW];
     // R4 filters the shadows of lamps like those of the sun. R5 follows it only at
     // the lowest quality.
     [branch]
     if (sunShadowData[0].settings.z == 1u)
-        return r5_shadow_four_texels(localShadowAtlas, position, tile.xy, tile.zw, clip.z);
-    return r5_shadow_nine_texels(localShadowAtlas, position, tile.xy, tile.zw, clip.z);
+    {
+        return r5_shadow_four_texels(
+            localShadowAtlas, compare, size, position, tile.xy, tile.zw, clip.z);
+    }
+    return r5_shadow_nine_texels(
+        localShadowAtlas, compare, size, position, tile.xy, tile.zw, clip.z);
 }
 
 // Light of a lamp in the accumulator of R4. "surface" and "receiver" are packed: the
