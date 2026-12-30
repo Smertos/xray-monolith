@@ -1,0 +1,247 @@
+// A stalker keeps pointers to the items and enemies that it has chosen, until its
+// next update. The game destroys such an object in between, for example when a
+// script removes a weapon. Best run with AddressSanitizer.
+#include "pch_script.h"
+
+#include "Inventory.h"
+#include "Level.h"
+#include "R5RenderDeviceRender.h"
+#include "R5RenderInterface.h"
+#include "ai/stalker/ai_stalker.h"
+#include "ai_space.h"
+#include "character_community.h"
+#include "character_rank.h"
+#include "character_reputation.h"
+#include "client_spawn_manager.h"
+#include "enemy_manager.h"
+#include "inventory_item_object.h"
+#include "memory_manager.h"
+#include "object_handler_planner.h"
+#include "script_engine.h"
+#include "script_game_object.h"
+#include "Platform/SdlPlatformRuntime.h"
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+extern void setup_luabind_allocator();
+
+namespace stalker_item_tests
+{
+namespace fs = std::filesystem;
+
+template <auto Member>
+struct RevealScripts
+{
+    friend void set_script_engine(CAI_Space& space, CScriptEngine* engine) { space.*Member = engine; }
+};
+void set_script_engine(CAI_Space& space, CScriptEngine* engine);
+template struct RevealScripts<&CAI_Space::m_script_engine>;
+
+template <auto Member>
+struct RevealSpawns
+{
+    friend void set_spawn_manager(CLevel& level, CClientSpawnManager* manager) { level.*Member = manager; }
+};
+void set_spawn_manager(CLevel& level, CClientSpawnManager* manager);
+template struct RevealSpawns<&CLevel::m_client_spawn_manager>;
+
+template <auto Member>
+struct RevealIgnored
+{
+    friend CObject* ignored_by_throw(const CAI_Stalker& stalker) { return stalker.*Member; }
+};
+CObject* ignored_by_throw(const CAI_Stalker& stalker);
+template struct RevealIgnored<&CAI_Stalker::m_throw_ignore_object>;
+
+template <auto Spawned, auto LuaObject>
+struct RevealSpawned
+{
+    friend void set_spawned(CGameObject& object, bool spawned)
+    {
+        object.*Spawned = spawned;
+        if (!spawned)
+            xr_delete(object.*LuaObject);
+    }
+};
+void set_spawned(CGameObject& object, bool spawned);
+template struct RevealSpawned<&CGameObject::m_spawned, &CGameObject::m_lua_game_object>;
+
+void require(bool condition, const char* message)
+{
+    if (condition)
+        return;
+    std::fprintf(stderr, "FAIL: %s\n", message);
+    std::fflush(stderr);
+    std::_Exit(EXIT_FAILURE);
+}
+
+template <typename T>
+T& zeroed()
+{
+    return *static_cast<T*>(std::memset(xr_malloc(sizeof(T)), 0, sizeof(T)));
+}
+
+template <typename T>
+T* create()
+{
+    T* object = xr_new<T>();
+    object->_construct();
+    set_spawned(*object, true);
+    return object;
+}
+
+// As CObjectList::Update() destroys an object
+template <typename T>
+void destroy(CAI_Stalker& stalker, T*& object)
+{
+    // A stalker without health skips the links of its squad, which needs a level.
+    stalker.SetfHealth(0.f);
+    stalker.net_Relcase(object);
+    stalker.SetfHealth(1.f);
+    set_spawned(*object, false);
+    xr_delete(object);
+}
+
+lua_State* lua() { return ai().script_engine().lua(); }
+
+// The next answer of _g.update_best_weapon()
+void script_chooses(CInventoryItemObject* item)
+{
+    ::luabind::get_globals(lua())["chosen"] = item->lua_game_object();
+}
+
+bool script_got_a_weapon()
+{
+    lua_getglobal(lua(), "had_weapon");
+    const bool result = lua_toboolean(lua(), -1) != 0;
+    lua_pop(lua(), 1);
+    return result;
+}
+
+void a_destroyed_best_weapon_is_forgotten(CAI_Stalker& stalker)
+{
+    CInventoryItemObject* first = create<CInventoryItemObject>();
+    CInventoryItemObject* second = create<CInventoryItemObject>();
+    script_chooses(first);
+    require(stalker.best_weapon() == first && !script_got_a_weapon(), "the first weapon was not chosen");
+    require(stalker.best_weapon() == first && script_got_a_weapon(), "the script does not get the best weapon");
+
+    destroy(stalker, second);
+    require(stalker.best_weapon() == first && script_got_a_weapon(), "another item has changed the choice");
+
+    second = create<CInventoryItemObject>();
+    script_chooses(second);
+    destroy(stalker, first);
+    require(stalker.best_weapon() == second && !script_got_a_weapon(), "the script got the destroyed weapon");
+
+    // Without a new choice, the caller gets the kept pointer.
+    stalker.can_select_weapon(false);
+    destroy(stalker, second);
+    require(!stalker.best_weapon(), "the destroyed weapon is still the best one");
+    stalker.can_select_weapon(true);
+}
+
+void only_the_destroyed_item_is_forgotten(CAI_Stalker& stalker)
+{
+    CInventoryItemObject* items[4];
+    for (CInventoryItemObject*& item : items)
+        item = create<CInventoryItemObject>();
+    stalker.m_best_item_to_kill = items[0];
+    stalker.m_best_ammo = items[1];
+    stalker.m_best_found_item_to_kill = items[2];
+    stalker.m_best_found_ammo = items[3];
+    for (CInventoryItemObject*& item : items)
+    {
+        destroy(stalker, item); // it is null now
+        require(stalker.m_best_item_to_kill == items[0] && stalker.m_best_ammo == items[1] &&
+                stalker.m_best_found_item_to_kill == items[2] && stalker.m_best_found_ammo == items[3],
+            "the stalker keeps a destroyed item, or has lost another one");
+    }
+}
+
+void a_destroyed_enemy_is_forgotten(CAI_Stalker& stalker)
+{
+    CAI_Stalker* enemy = create<CAI_Stalker>();
+    stalker.throw_target(Fvector().set(1.f, 2.f, 3.f), enemy);
+    stalker.memory().enemy().set_enemy(enemy);
+    require(stalker.memory().enemy().selected() == enemy, "the enemy was not selected");
+    destroy(stalker, enemy);
+    require(!ignored_by_throw(stalker), "a grenade is still thrown at the destroyed enemy");
+    require(!stalker.memory().enemy().selected(), "the destroyed enemy is still selected");
+}
+} // namespace stalker_item_tests
+
+int StalkerItemTests(int, char**)
+{
+    using namespace stalker_item_tests;
+
+    const fs::path root = fs::temp_directory_path() /
+        ("Stalker Items " + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
+    fs::create_directories(root / "gamedata");
+    fs::create_directories(root / "scripts");
+    fs::current_path(root);
+    const auto write = [](const char* name, const char* text) { std::ofstream(name, std::ios::binary) << text; };
+    write("fsgame.ltx",
+        "$game_data$ = true| true| $fs_root$| gamedata\\\n"
+        "$app_data_root$ = true| false| $fs_root$| appdata\\\n"
+        "$logs$ = true| false| $fs_root$| logs\\\n"
+        "$game_config$ = true| false| $fs_root$| configs\\\n"
+        "$game_scripts$ = true| false| $fs_root$| scripts\\\n");
+    write("scripts/_g.script",
+        "function update_best_weapon(npc, weapon)\n"
+        "  _G.had_weapon = weapon ~= nil\n"
+        "  return _G.chosen\n"
+        "end\n");
+    Core._initialize("stalker_items", nullptr, TRUE, "fsgame.ltx");
+
+    char settings[] = "[inventory]\r\nmax_weight = 50\r\n[story_ids]\r\n[spawn_story_ids]\r\n"
+        "[deathmatch_team0]\r\npistols = a\r\nshotgun = b\r\nassault = c\r\nsniper_rifles = d\r\nheavy_weapons = e\r\n"
+        "[game_relations]\r\nrating = novice\r\nreputation = neutral\r\ncommunities = stalker, 1\r\n";
+    IReader reader(settings, static_cast<int>(sizeof(settings) - 1));
+    pSettings = pGameIni = xr_new<CInifile>(&reader, "test");
+
+    CHARACTER_COMMUNITY::InitInternal();
+    CHARACTER_RANK::InitInternal();
+    CHARACTER_REPUTATION::InitInternal();
+
+    setup_luabind_allocator();
+    g_ai_space = xr_new<CAI_Space>();
+    CScriptEngine* engine = xr_new<CScriptEngine>();
+    set_script_engine(*g_ai_space, engine);
+    engine->init();
+    // The tested code needs no more of the game and the level than this.
+    g_pGamePersistent = &zeroed<IGame_Persistent>();
+    g_pGamePersistent->m_game_params.m_e_game_type = eGameIDSingle;
+    // An object also gives its model back when it has none.
+    const auto platform = xray::platform::create_sdl_platform_runtime();
+    R5RenderDeviceRender device{*platform};
+    R5RenderInterface render{device};
+    ::Render = &render;
+    CLevel& level = zeroed<CLevel>();
+    set_spawn_manager(level, xr_new<CClientSpawnManager>());
+    g_pGameLevel = &level;
+
+    CAI_Stalker& stalker = *create<CAI_Stalker>();
+    // As reinit() does it
+    stalker.planner().m_object = &stalker;
+    stalker.can_select_weapon(true);
+    stalker.m_best_item_to_kill = nullptr;
+    stalker.m_best_ammo = nullptr;
+
+    a_destroyed_best_weapon_is_forgotten(stalker);
+    only_the_destroyed_item_is_forgotten(stalker);
+    a_destroyed_enemy_is_forgotten(stalker);
+
+    fs::current_path("/");
+    std::error_code still_open; // Windows keeps the open log
+    fs::remove_all(root, still_open);
+    std::puts("stalker items: ok");
+    std::fflush(stdout);
+    std::_Exit(EXIT_SUCCESS);
+}
