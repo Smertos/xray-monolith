@@ -56,6 +56,12 @@ the error and the run continues without the variant. A shader that stops the GPU
 game. The log in `bench/work/logs` then names the variant that ran last, and the finished
 views are kept.
 
+A shader must really use each input that its node declares for that stage. If a variant
+removes the last use of one, the game rejects it: "is missing descriptor". Then change the
+node as well: take the stage out of `visibility`, or remove the input. Some functions exist
+only if an input is bound (`#ifdef XRAY_R5_BINDING_...`). To check a variant without the
+game, copy it over `gamedata/shaders` and run `xray_r5_core_tests R5GameplayAbiTests`.
+
 A variant cannot change the C++ side: the records in the buffers, the builtins, and what
 the CPU submits. That needs a build of its own.
 
@@ -131,6 +137,12 @@ baseline, so all of them start equal. In the first 20 frames, a thirtieth of a s
 passes for the renderer, so that the rain and the exposure settle. The next 12 frames are
 measured. They do not wait for the display.
 
+Each node has two time stamps. On an Intel GPU, the driver lets the GPU run empty for each
+stamp after a compute pass. So a compute pass never overlaps with its neighbors, and its
+time contains one such wait. That is about the same for each variant, so a difference inside
+one compute shader is right. The times mislead if a variant has another number of compute
+passes, or if it gains because passes overlap.
+
 Some costs of a moving game are missing: new shadow maps of moving things, new textures,
 and all of the CPU. Compare variants with it, and use [Tracy](profiling.md) for the rest.
 
@@ -140,7 +152,8 @@ and all of the CPU. Compare variants with it, and use [Tracy](profiling.md) for 
 `time_of_day` from the `capture.json` of a [captured frame](frame-capture.md). All views need
 the same level. Keep those with the same time next to each other, because the game must
 live through the hours between them. A view with `"only_by_name": true` runs only with
-`--views`, such as `ground`, which shows much terrain.
+`--views`, such as `ground`, which shows much terrain, `road`, which looks far, and `hill_back`, which is `hill` with the
+back turned to it.
 
 ## Test the benchmark itself
 

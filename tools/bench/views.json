@@ -12,6 +12,10 @@
     {"name": "hill", "weather": "w_partly2", "time": "09:15",
      "position": [-86.024, -3.2588, -75.9495], "direction": [0.0644391, -0.0934634, 0.993535]},
     {"name": "ground", "only_by_name": true, "weather": "w_partly2", "time": "09:15",
-     "position": [-90.8409, -1.60643, -75.4461], "direction": [-0.49109, -0.33028, 0.806068]}
+     "position": [-90.8409, -1.60643, -75.4461], "direction": [-0.49109, -0.33028, 0.806068]},
+    {"name": "road", "only_by_name": true, "weather": "w_partly2", "time": "09:15",
+     "position": [-118.37, -6.77742, -143.619], "direction": [-0.0618392, -0.118521, -0.991024]},
+    {"name": "hill_back", "only_by_name": true, "weather": "w_partly2", "time": "09:15",
+     "position": [-86.024, -3.2588, -75.9495], "direction": [-0.0644391, -0.0934634, -0.993535]}
   ]
 }
