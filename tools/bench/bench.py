@@ -119,6 +119,8 @@ def prepare_work(save, all_settings):
     settings = (data / "user.ltx").read_text(errors="surrogateescape")
     # Waiting would let the GPU sleep and change its clock.
     settings += "\nrs_v_sync off\nr5_late_input 0\nr__framelimit 0\nrs_stats off\nrs_cam_pos off\n"
+    # The name of who stands in front of the player fades in, and the picture would change.
+    settings += "hud_info off\n"
     settings += "".join(f"{setting}\n" for setting in all_settings)
     (work / "user.ltx").write_text(settings, errors="surrogateescape")
     paths, count = re.subn(r"(?m)^(\$app_data_root\$\s*=[^|]*\|[^|]*\|[^|]*\|)[^|\r\n]*",
