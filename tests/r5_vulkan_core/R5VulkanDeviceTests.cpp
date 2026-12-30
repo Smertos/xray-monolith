@@ -1265,6 +1265,11 @@ void CaptureHasTheImagesOfTheFrame()
     const auto skinning = std::ranges::find(nodes, std::string_view("gameplay_skinning"), &FrameStatisticsNode::name);
     Require(skinning != nodes.end() && skinning->active && skinning->gpu.available,
         "the node that moves animated vertices has no GPU time");
+    device.core.measure_passes(false);
+    for (int frame = 0; frame != 4; ++frame)
+        device.render(draws);
+    Require(std::ranges::none_of(nodes, [](const FrameStatisticsNode& node) { return node.gpu.available; }),
+        "a pass has a GPU time without r5_pass_times");
     device.window = ResizedWindow;
     RequireStatus(device.core.begin_frame(device.window), Status::SwapchainRecreated, "no new swapchain");
     device.publish_graph();
