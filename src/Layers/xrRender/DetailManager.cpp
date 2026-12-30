@@ -13,6 +13,7 @@
 #include "cl_intersect.h"
 #ifdef XRAY_R5_V1
 #include "../../xrCDB/Frustum.h"
+#include "../../xrEngine/Render.h"
 #include "xrRender_console.h"
 #endif
 
@@ -343,12 +344,14 @@ void CDetailManager::UpdateVisibleM()
 						continue; // invisible-view frustum
 					}
 				}
-#ifndef XRAY_R5_V1
+#ifdef XRAY_R5_V1
+				if (!::Render->occ_visible(S.vis))
+#else
 				if (!RImplementation.HOM.visible(S.vis))
+#endif
 				{
 					continue; // invisible-occlusion
 				}
-#endif
 				// Add to visibility structures
 				if (RDEVICE.dwFrame > S.frame)
 				{

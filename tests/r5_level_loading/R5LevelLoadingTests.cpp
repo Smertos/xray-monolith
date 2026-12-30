@@ -530,6 +530,8 @@ void save_game(const std::string& root)
     save_occluder(data + "levels/hidden/level.hom");
     std::filesystem::copy(data + "levels/small_0", data + "levels/meadow");
     save_details(data + "levels/meadow/level.details", true);
+    std::filesystem::copy(data + "levels/meadow", data + "levels/hidden_meadow");
+    save_occluder(data + "levels/hidden_meadow/level.hom");
     CMemoryWriter materials;
     chunk(materials, GAMEMTLS_CHUNK_VERSION, [&] { materials.w_u16(GAMEMTL_CURRENT_VERSION); });
     chunk(materials, GAMEMTLS_CHUNK_AUTOINC, [&] { materials.w_u32(1); materials.w_u32(0); });
@@ -861,27 +863,35 @@ void grass_grows_beside_the_level(Renderer& renderer)
     g_pGameLevel = level;
     Device.Statistic = xr_new<CStats>();
 
-    require(renderer.load("meadow") == 0, "the meadow lost a visual");
     Fmatrix view;
     Fmatrix projection;
     const Fvector eye = {0.f, 0.f, -3.f};
     view.build_camera_dir(eye, {0.f, 0.f, 1.f}, {0.f, 1.f, 0.f});
     projection.build_projection(deg2rad(60.f), 1.f, .1f, 100.f);
-    grass_blades = 0;
-    for (int frame = 0; frame != 1200 && grass_blades == 0; ++frame)
-    {
-        ++Device.dwFrame;
-        Device.vCameraPosition = Device.vCameraPosition_saved = eye;
-        Device.mProjectHud = projection;
-        Device.mFullTransform.mul(projection, view);
-        Device.mFullTransform_saved = Device.mFullTransform;
-        renderer.device.Begin();
-        renderer.device.SetCacheXform(view, projection);
-        renderer.render.Calculate();
-        renderer.device.End();
-    }
-    std::printf("grass: %d blades\n", grass_blades);
-    require(grass_blades > 20, "no grass grows");
+    const auto count_in = [&](LPCSTR name) {
+        require(renderer.load(name) == 0, "the meadow lost a visual");
+        grass_blades = 0;
+        for (int frame = 0; frame != 300; ++frame)
+        {
+            ++Device.dwFrame;
+            Device.vCameraPosition = Device.vCameraPosition_saved = eye;
+            Device.mProjectHud = projection;
+            Device.mFullTransform.mul(projection, view);
+            Device.mFullTransform_saved = Device.mFullTransform;
+            renderer.device.Begin();
+            renderer.device.SetCacheXform(view, projection);
+            renderer.render.Calculate();
+            renderer.device.End();
+        }
+        return grass_blades;
+    };
+    const int hidden = count_in("hidden_meadow");
+    renderer.render.level_Unload();
+    const int open = count_in("meadow");
+    std::printf("grass: %d blades, %d behind an occluder\n", open, hidden);
+    require(open > 20, "no grass grows");
+    // A part of the grass stands before the occluder.
+    require(hidden * 2 < open, "an occluder does not hide the grass behind it");
     only_blades_of_the_slot_are_drawn();
     renderer.render.level_Unload();
     g_pGameLevel = nullptr;
