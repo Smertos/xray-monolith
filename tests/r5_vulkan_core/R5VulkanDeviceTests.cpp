@@ -4955,8 +4955,8 @@ void LevelShadowsStayWhileOthersMove()
     Require(without_tree != complete && without_tree == atlas(R5ShadowRedrawAll),
         "a tree that sways was kept");
 
-    // A lamp waits while the camera sees nothing that it lights. The level must not be
-    // forgotten when the reason has passed.
+    // A lamp waits while the camera sees nothing that it lights. Its level does not wait,
+    // because later frames have no walls for it.
     fill(.5f, Wall);
     atlas(R5ShadowRedrawAll);
     fill(.5f);
@@ -4965,7 +4965,7 @@ void LevelShadowsStayWhileOthersMove()
     const auto waiting = atlas(R5ShadowRedrawAll);
     atlas(R5ShadowRedraw);
     Require(atlas(0) == waiting && waiting != complete, "a hidden lamp draws its map");
-    fill(.5f);
+    fill(.5f, Wall);
     Require(atlas(0) == complete, "a map that waited lost the level");
 }
 

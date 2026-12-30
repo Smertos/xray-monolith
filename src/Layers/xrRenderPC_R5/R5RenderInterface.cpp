@@ -2353,6 +2353,9 @@ struct R5RenderInterface::Impl
         xray::render::r5::R5GeometryReach reach;
         std::uint32_t end = 0; // Behind the last node inside this one.
         u32 type = 0;
+        // Whether it or a node inside sways in the wind or turns with the camera. All else
+        // stays in the level images of the shadow maps; see r5_never_moves.
+        bool can_move = false;
         R5RenderVisual* visual = nullptr;
     };
     std::vector<LevelNode> level_nodes;
@@ -6666,7 +6669,10 @@ std::size_t R5RenderInterface::collect_unseen_casters()
         }
         CFrustum& frustum = caster_frusta.emplace_back();
         frustum.CreateFromMatrix(transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
-        collect_casters(frustum);
+        // The map keeps the shadows of the walls, so it needs them only if those are outdated.
+        // What can move is needed in any case: the GPU may draw a map that waited until now.
+        collect_casters(frustum,
+            !m_impl->shadow_map_cache.level_outdated(*view.tile, view.projection));
     }
     m_impl->static_collection_active = false;
 
@@ -6809,7 +6815,7 @@ void R5RenderInterface::collect_rain_blockers()
     }
 }
 
-void R5RenderInterface::collect_level_geometry(const CFrustum& frustum)
+void R5RenderInterface::collect_level_geometry(const CFrustum& frustum, bool only_moving)
 {
     m_impl->static_collection_active = true;
     for (const auto& sector : m_impl->level_sectors)
@@ -6817,13 +6823,13 @@ void R5RenderInterface::collect_level_geometry(const CFrustum& frustum)
         if (!sector || !sector->root)
             continue;
         collect_level_nodes(sector->first_node, m_impl->level_nodes[sector->first_node].end,
-            {&frustum, frustum.getMask(), false});
+            {&frustum, frustum.getMask(), false, only_moving});
     }
 }
 
-void R5RenderInterface::collect_casters(const CFrustum& frustum)
+void R5RenderInterface::collect_casters(const CFrustum& frustum, bool only_moving)
 {
-    collect_level_geometry(frustum);
+    collect_level_geometry(frustum, only_moving);
     if (!g_SpatialSpace)
         return;
     auto& casters = m_impl->caster_spatials_scratch;
@@ -7589,11 +7595,13 @@ void R5RenderInterface::Render()
                     Motion motion = mover ? Motion::Objects : Motion::None;
                     if (!mover && (mover = first_in_view(m_impl->swaying_casters_scratch)))
                         motion = Motion::Trees;
+                    const bool level_outdated = view.tile &&
+                        m_impl->shadow_map_cache.level_outdated(*view.tile, view.projection);
                     const char* const redraw = !view.tile ? nullptr :
                         m_impl->shadow_map_cache.redraw(*view.tile, view.projection, motion);
                     const std::uint32_t state = m_impl->shadow_map_cache.state_index(view.identity);
                     const std::uint32_t redraw_bits = !redraw ? 0U :
-                        m_impl->shadow_map_cache.level_outdated(view.identity) ?
+                        level_outdated ?
                         xray::render::r5::R5ShadowRedrawAll : xray::render::r5::R5ShadowRedraw;
                     if (capture_shadow_maps && view.tile)
                     {
@@ -9414,13 +9422,18 @@ bool R5RenderInterface::add_level_nodes(R5RenderVisual& visual, u32 depth)
     const vis_data& visibility = visual.getVisData();
     m_impl->level_nodes.push_back({.sphere = visibility.sphere, .box = visibility.box,
         .reach = level_reach(m_impl->level_optimization, visibility.sphere, visual.visual_type()),
-        .type = visual.visual_type(), .visual = &visual});
+        .type = visual.visual_type(), .can_move = visual.visual_type() == MT_LOD ||
+            ((visual.visual_type() == MT_TREE_ST || visual.visual_type() == MT_TREE_PM) &&
+                !visual.tree_static_), .visual = &visual});
     if (visual.visual_type() == MT_HIERRARHY || visual.visual_type() == MT_LOD)
     {
         for (R5RenderVisual* child : visual.children_)
         {
+            const std::size_t inside = m_impl->level_nodes.size();
             if (!child || !add_level_nodes(*child, depth + 1))
                 m_impl->report_omission_once("level visual with a wrong part");
+            else if (m_impl->level_nodes[inside].can_move)
+                m_impl->level_nodes[index].can_move = true;
         }
     }
     m_impl->level_nodes[index].end = static_cast<std::uint32_t>(m_impl->level_nodes.size());
@@ -9452,6 +9465,8 @@ void R5RenderInterface::collect_level_nodes(
 bool R5RenderInterface::collect_level_node(std::size_t index, const LevelView& view) noexcept
 {
     const Impl::LevelNode& node = m_impl->level_nodes[index];
+    if (view.only_moving && !node.can_move)
+        return true;
     LevelView inside = view;
     if (view.frustum)
     {

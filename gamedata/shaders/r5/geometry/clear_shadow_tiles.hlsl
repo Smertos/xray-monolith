@@ -2,8 +2,8 @@
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
-XRAY_R5_BINDING_shadowViews StructuredBuffer<R5ShadowViewState> shadowViews;
 #ifdef XRAY_R5_BINDING_levelDepth
+XRAY_R5_BINDING_shadowViews StructuredBuffer<R5ShadowViewState> shadowViews;
 XRAY_R5_BINDING_levelDepth Texture2D<float> levelDepth;
 #endif
 
@@ -17,11 +17,10 @@ float4 vs_clear_tiles(uint vertex : SV_VertexID) : SV_Position
         return float4(2.0, 2.0, 2.0, 1.0);
     if (localShadows[shadow].axisAndTexel.w <= 0.0)
         return float4(2.0, 2.0, 2.0, 1.0);
-    R5ShadowViewState state = shadowViews[localShadows[shadow].stateIndex];
 #ifdef XRAY_R5_BINDING_levelDepth
-    if (!r5_draws_shadow_view(state))
+    if (!r5_draws_shadow_view(shadowViews[localShadows[shadow].stateIndex]))
 #else
-    if (!r5_draws_level_shadow(state))
+    if (!r5_draws_level_shadow(localShadows[shadow].redraw))
 #endif
         return float4(2.0, 2.0, 2.0, 1.0);
     uint corner = vertex % 6u;

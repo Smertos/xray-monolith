@@ -18,7 +18,8 @@ bool r5_begin_shadow_view(R5LocalShadowRecord view)
         return false;
     R5ShadowViewState state = shadowViews[view.stateIndex];
     // The last frame has drawn what it needed.
-    state.outdated = (state.needed == 0u ? state.outdated : 0u) | view.redraw;
+    bool waits = state.outdated != 0u && state.needed == 0u;
+    state.outdated = waits || view.redraw != 0u ? 1u : 0u;
     state.needed = 0u;
     shadowViews[view.stateIndex] = state;
     return state.outdated != 0u;

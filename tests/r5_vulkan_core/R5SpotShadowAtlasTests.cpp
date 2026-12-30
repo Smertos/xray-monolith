@@ -334,7 +334,7 @@ int R5SpotShadowAtlasTests(int, char**)
             moving ? R5ShadowMapCache::Motion::Objects : R5ShadowMapCache::Motion::None);
     };
     assert(redraw(false) && !redraw(false));
-    assert(redraw(true) && !cache.level_outdated(64) && redraw(true) && redraw(false) && !redraw(false));
+    assert(redraw(true) && !cache.level_outdated(tile, view) && redraw(true) && redraw(false) && !redraw(false));
     tile.x = 512;
     assert(redraw(false) && !redraw(false));
     light.position[1] = 1.f;
@@ -357,11 +357,11 @@ int R5SpotShadowAtlasTests(int, char**)
     std::uint32_t frames = 0;
     while (!redraw(false))
         ++frames;
-    assert(frames <= R5ShadowMapCache::MaximumAge && cache.level_outdated(64));
+    assert(frames <= R5ShadowMapCache::MaximumAge && cache.level_outdated(tile, view));
     // A map with a movement in each frame must not keep a wrong level for ever.
     for (int round = 0; round != 3; ++round)
     {
-        for (frames = 1; redraw(true) && !cache.level_outdated(64); ++frames)
+        for (frames = 1; redraw(true) && !cache.level_outdated(tile, view); ++frames)
             assert(frames <= R5ShadowMapCache::MaximumAge);
         assert(frames == R5ShadowMapCache::MaximumAge + 1);
     }

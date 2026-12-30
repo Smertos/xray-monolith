@@ -573,6 +573,16 @@ float R5ShadowMapCache::stable_range(std::uint64_t light_identity, float range)
     return result;
 }
 
+const char* R5ShadowMapCache::level_outdated(const SpotShadowTile& tile,
+    const R5SpotProjection& projection) const
+{
+    const auto found = previous_.find(tile.light_identity);
+    return found == previous_.end() ? "new" :
+        found->second.tile != tile ? "new place or size" :
+        found->second.view_projection != projection.view_projection ? "the light changed" :
+        found->second.age >= MaximumAge ? "old" : nullptr;
+}
+
 const char* R5ShadowMapCache::redraw(const SpotShadowTile& tile,
     const R5SpotProjection& projection, Motion motion)
 {
@@ -591,11 +601,7 @@ const char* R5ShadowMapCache::redraw(const SpotShadowTile& tile,
     // The golden ratio spreads any number of maps evenly over the time.
     const double place = entry.state_index * .6180339887;
     const bool turn = std::floor(sway_phase_ + place) != std::floor(last_sway_phase_ + place);
-    const char* const level = !known ? "new" :
-        found->second.tile != tile ? "new place or size" :
-        found->second.view_projection != projection.view_projection ? "the light changed" :
-        found->second.age >= MaximumAge ? "old" : nullptr;
-    entry.level_outdated = level != nullptr;
+    const char* const level = level_outdated(tile, projection);
     if (!level)
         entry.age = found->second.age + 1;
     else if (!known)
@@ -615,11 +621,6 @@ std::uint32_t R5ShadowMapCache::state_index(std::uint64_t light_identity) const
     return found == current_.end() ? 0 : found->second.state_index;
 }
 
-bool R5ShadowMapCache::level_outdated(std::uint64_t light_identity) const
-{
-    const auto found = current_.find(light_identity);
-    return found != current_.end() && found->second.level_outdated;
-}
 
 void R5ShadowMapCache::clear() noexcept
 {
