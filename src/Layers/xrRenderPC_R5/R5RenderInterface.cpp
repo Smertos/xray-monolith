@@ -2429,7 +2429,10 @@ struct R5RenderInterface::Impl
     DrawRange shadow_only_draws;
     // The draws from here on are only for the shadow maps.
     std::size_t world_queue_caster_first = world_queue_capacity;
-    bool sun_has_casters = false;
+    bool sun_in_view = false;
+    // The sun lights nothing without its casters, so that it does not shine through walls.
+    bool sun_casters_missing = false;
+    float sun_wanted_until = 0.f;
     bool object_may_trace = true;
     std::array<std::string, 2> environment_name_scratch;
     std::array<std::string, 2> sky_name_scratch;
@@ -3653,6 +3656,11 @@ void R5RenderInterface::level_Load(IReader* level)
             if (sector->root && !add_level_nodes(*sector->root, 0))
                 sector->root = nullptr;
         }
+        float largest = 0.f;
+        for (const auto& sector : m_impl->level_sectors)
+            largest = std::max(largest, sector->root ? sector->root->visibility_data().sphere.R : 0.f);
+        for (const auto& sector : m_impl->level_sectors)
+            sector->open_air = !sector->root || sector->root->visibility_data().sphere.R >= largest * .5f;
         std::size_t static_light_count = 0;
         IReader* lights = level->open_chunk(fsL_LIGHT_DYNAMIC);
         if (lights)
@@ -6671,7 +6679,8 @@ static CFrustum caster_frustum(const xray::render::r5::R5SunCasterVolume& volume
 
 void R5RenderInterface::collect_sun_casters()
 {
-    m_impl->sun_has_casters = false;
+    m_impl->sun_in_view = sun_in_view();
+    m_impl->sun_casters_missing = false;
     xray::render::r5::R5SunCasterVolume volume;
     if (!sun_shines(m_impl->frame_environment) ||
         !xray::render::r5::build_r5_sun_caster_volume(
@@ -6680,8 +6689,16 @@ void R5RenderInterface::collect_sun_casters()
     {
         return;
     }
-    m_impl->sun_has_casters = true;
-    collect_casters(caster_frustum(volume));
+    // In a cellar, no pixel can be in the sun. The GPU looks at each of them, but its answer
+    // is a few frames old. So a view into the open always has casters.
+    if (m_impl->device.sun_wanted())
+        m_impl->sun_wanted_until = Device.fTimeGlobal + 2.f;
+    m_impl->sun_casters_missing = !m_impl->sun_in_view &&
+        Device.fTimeGlobal >= m_impl->sun_wanted_until &&
+        std::ranges::none_of(m_impl->visible_sectors, [this](const auto& visible) {
+            return m_impl->level_sectors[visible.sector]->open_air; });
+    if (!m_impl->sun_casters_missing)
+        collect_casters(caster_frustum(volume));
 }
 
 // Decides which parts of the rain maps this frame draws. Most frames draw nothing.
@@ -7708,7 +7725,8 @@ void R5RenderInterface::Render()
         const float sun_color[4] = {gameplay_scene.frame.sun_color[0],
             gameplay_scene.frame.sun_color[1], gameplay_scene.frame.sun_color[2]};
         gameplay_scene.frame.sun_color[3] = r4_diffuse_to_specular(sun_color);
-        gameplay_scene.frame.sun_direction[3] = sun_in_view() ? 1.f : 0.f;
+        gameplay_scene.frame.sun_direction[3] =
+            m_impl->sun_casters_missing ? -1.f : m_impl->sun_in_view ? 1.f : 0.f;
         // Lamps use it as well.
         gameplay_scene.sun_shadow.settings[2] = r5_selected_sun_quality().filter;
         const xray::render::r5::R5SunCascadeInput sun_cascade_input =
@@ -9112,7 +9130,6 @@ bool R5RenderInterface::reset_world_queue() noexcept
     m_impl->camera_only_draws = {};
     m_impl->shadow_only_draws = {};
     m_impl->world_queue_caster_first = world_queue_capacity;
-    m_impl->sun_has_casters = false;
     m_impl->static_collection_active = false;
     m_impl->static_visits.next_frame();
     m_impl->world_queue_phase = WorldQueuePhase::Collecting;

@@ -29,7 +29,9 @@ struct R5GpuSunViewState
     // Minimum x and y, minus the maximum x and y in clip space, and minus the largest depth.
     std::array<std::int32_t, 5> limits;
     std::uint32_t sees_sky;
-    std::array<std::uint32_t, 2> padding;
+    // In a frame without the casters of the sun, instead of the value before.
+    std::uint32_t wanted;
+    std::uint32_t padding;
 };
 using R5GpuSunViews = std::array<R5GpuSunViewState, 3>;
 inline constexpr float R5SunViewScale = 16777216.f;

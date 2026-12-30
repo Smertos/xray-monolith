@@ -542,7 +542,10 @@ struct R5SunViewState
     int farthest;
     // Of the first map, for all of them: whether a pixel can see the sky at all.
     uint seesSky;
-    uint2 pad0;
+    // The same, in a frame without the casters of the sun. Then nothing is in the sun, and
+    // the engine brings the casters back.
+    uint wanted;
+    uint pad0;
 };
 static const float XRAY_R5_SUN_VIEW_SCALE = 16777216.0;
 
