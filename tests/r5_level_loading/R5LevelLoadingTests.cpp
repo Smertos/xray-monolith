@@ -44,6 +44,7 @@
 #include <thread>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace r5_level_loading_tests
@@ -800,6 +801,15 @@ void an_empty_cutout_is_not_drawn(Renderer& renderer)
     renderer.render.level_Unload();
 }
 
+// An explicit instantiation may name a private member.
+template <auto Member>
+struct RevealBlocks
+{
+    friend std::size_t memory_blocks(const CDetailManager::PSS& pool) { return (pool.*Member).size(); }
+};
+std::size_t memory_blocks(const CDetailManager::PSS& pool);
+template struct RevealBlocks<&CDetailManager::PSS::blocks>;
+
 // A slot that moves to another place gives its blades back. AddressSanitizer looks here
 // for blades that are drawn after that.
 void only_blades_of_the_slot_are_drawn()
@@ -848,6 +858,14 @@ void only_blades_of_the_slot_are_drawn()
     // A row of slots moves with each second step.
     for (float z = 50.f; z > -50.f; z -= 1.f)
         look_from(z, 1.f);
+    // Now all ground is too steep.
+    const float slope = std::exchange(ps_ssfx_terrain_grass_slope, -.1f);
+    const std::size_t blocks = memory_blocks(details.poolSI);
+    // Each jump fills all slots.
+    for (int jump = 0; jump != 10; ++jump)
+        look_from(jump % 2 == 0 ? 50.f : -50.f, 1.f);
+    ps_ssfx_terrain_grass_slope = slope;
+    require(memory_blocks(details.poolSI) <= blocks, "blades that do not grow take memory");
     details.Unload();
 }
 
