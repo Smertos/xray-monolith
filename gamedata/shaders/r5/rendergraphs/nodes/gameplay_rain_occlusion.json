@@ -3,7 +3,7 @@
   "kind": "graphics",
   "program": {
     "vertex": {"source": "r5/geometry/rigid_surface.hlsl", "entry": "vs_rain_occlusion"},
-    "fragment": {"source": "r5/geometry/rigid_surface.hlsl", "entry": "ps_rain_occlusion"}
+    "fragment": {"source": "r5/geometry/rigid_surface.hlsl", "entry": "ps_cutout_depth"}
   },
   "work": {"source": "gameplay_rain_cull.indirectDraws", "type": "draw_stream<rain_blockers>", "operation": "draw_indirect", "countSource": "gameplay_rain_cull.visibleDrawCount"},
   "inputs": {

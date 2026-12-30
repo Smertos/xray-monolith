@@ -351,6 +351,11 @@ bool lower_pipeline(const R5RenderGraphNode& node,
         plan.depth_test_enable = true;
         plan.depth_compare_operation = VK_COMPARE_OP_GREATER_OR_EQUAL;
     }
+    else if (pipeline.depth_test == "equal")
+    {
+        plan.depth_test_enable = true;
+        plan.depth_compare_operation = VK_COMPARE_OP_EQUAL;
+    }
     else if (pipeline.depth_test == "less_equal")
     {
         plan.depth_test_enable = true;

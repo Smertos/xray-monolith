@@ -42,7 +42,9 @@ XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 
 struct R5RigidVertexOutput
 {
-    float4 position : SV_Position;
+    // Invariant, because the two passes of the near leaves compare their depths.
+    // DXC ignores "precise" here.
+    [[vk::ext_decorate(18)]] float4 position : SV_Position;
     float3 worldPosition : TEXCOORD0;
     float3 worldNormal : TEXCOORD1;
     float2 uv0 : TEXCOORD2;
@@ -294,7 +296,8 @@ R5RigidVertexOutput vs_wet_occlusion(uint indirectVertex : SV_VertexID,
         frameData[0].wetViewProjection);
 }
 
-void ps_rain_occlusion(R5RigidVertexOutput input)
+// Only decides which pixels exist. ps_surface must do the same for such a draw.
+void ps_cutout_depth(R5RigidVertexOutput input)
 {
     R5MaterialRecord material = materials[input.materialIndex];
     uint textureIndex = NonUniformResourceIndex(material.baseTexture);
@@ -486,7 +489,10 @@ float2 r5_parallax_uv(R5MaterialRecord material, uint samplerIndex,
         ((1.0 - amount) * (1.0 - smoothstep(fadeStart, fadeStop, viewDepth)));
 }
 
-R5GBufferOutput ps_surface(R5RigidVertexOutput input)
+// A near leaf already has its depth from ps_cutout_depth, so the test here only
+// rejects a transparent part at the same depth as a leaf. The margin keeps
+// rounding from opening holes. Callers pass a literal, which removes branches.
+R5GBufferOutput r5_surface(R5RigidVertexOutput input, bool nearLeaf)
 {
     R5MaterialRecord material = materials[input.materialIndex];
     uint textureIndex = NonUniformResourceIndex(material.baseTexture);
@@ -528,7 +534,7 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
             hemi = half(saturate(packedNormal.w * input.lodParameters.z));
         }
     }
-    clip(base.a - material.alphaReference);
+    clip(base.a - material.alphaReference + (nearLeaf ? 1.0 / 64.0 : 0.0));
 
     half3 albedo = half3(base.rgb);
     half3 receiverNormal = worldNormal;
@@ -537,7 +543,7 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
     // x, y, z along the tangent, the binormal and the normal.
     half3 bump = half3(0.0, 0.0, 1.0);
     bool bumped = false;
-    if ((material.flags & 0xffu) == 2u)
+    if (!nearLeaf && (material.flags & 0xffu) == 2u)
     {
         // R4 deffer_impl_flat keeps the terrain hemisphere in the base alpha.
         hemi = half(base.a);
@@ -608,5 +614,15 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
         surface.materialCoordinate, surface.emissiveLight,
         r5_encode_normal_octahedron(surface.receiverNormal));
     return output;
+}
+
+R5GBufferOutput ps_surface(R5RigidVertexOutput input)
+{
+    return r5_surface(input, false);
+}
+
+R5GBufferOutput ps_near_leaf(R5RigidVertexOutput input)
+{
+    return r5_surface(input, true);
 }
 #endif

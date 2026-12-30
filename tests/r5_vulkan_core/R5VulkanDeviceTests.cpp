@@ -748,19 +748,32 @@ bool ReadShaderFile(void* context, std::string_view path, std::vector<std::byte>
         static_cast<std::streamsize>(bytes.size())).good();
 }
 
-// The same shaders, but every pixel visits every light.
-bool ReadShaderFileWithoutLightTiles(
-    void* context, std::string_view path, std::vector<std::byte>& bytes)
+// The shaders of the game, or a copy that takes the long way to the same image.
+enum class Shaders
+{
+    Shipped,
+    // Every pixel visits every light.
+    WithoutLightTiles,
+    // All leaves are far ones, which one pass draws.
+    WithoutNearLeaves,
+    // The same files, with 32 bits for each value.
+    WithoutHalfFloats,
+};
+
+template <Shaders Variant>
+bool ReadChangedShaderFile(void* context, std::string_view path, std::vector<std::byte>& bytes)
 {
     if (!ReadShaderFile(context, path, bytes))
         return false;
-    if (path.ends_with("lighting/light_tiles.hlsl"))
+    constexpr bool Tiles = Variant == Shaders::WithoutLightTiles;
+    if (path.ends_with(Tiles ? "lighting/light_tiles.hlsl" : "compute/cull_classify.hlsl"))
     {
-        constexpr std::string_view Condition = "lightCount > 16u";
-        const auto found = std::ranges::search(bytes, std::as_bytes(std::span(Condition)));
-        Require(!found.empty(), "the condition of the light tiles has changed");
-        std::ranges::copy(
-            std::as_bytes(std::span(std::string_view("lightCount > 999"))), found.begin());
+        constexpr std::string_view Old = Tiles ? "lightCount > 16u" : "NearLeafDistance = 40.0";
+        constexpr std::string_view New = Tiles ? "lightCount > 999" : "NearLeafDistance = -9e9";
+        static_assert(Old.size() == New.size());
+        const auto found = std::ranges::search(bytes, std::as_bytes(std::span(Old)));
+        Require(!found.empty(), std::string(path) + " has changed");
+        std::ranges::copy(std::as_bytes(std::span(New)), found.begin());
     }
     return true;
 }
@@ -769,16 +782,20 @@ constexpr const char* GameplayGraph = "r5/rendergraphs/gameplay.json";
 
 // Compiles each graph once and shares it between the tests.
 const R5LoadedRenderGraph& LoadGraph(
-    const char* path, bool light_tiles = true, bool half_floats = true)
+    const char* path, Shaders shaders = Shaders::Shipped, bool half_floats = true)
 {
     static std::filesystem::path root = XRAY_R5_TEST_GAME_SHADERS;
     static R5RenderGraphShaderCompiler shipped(ReadShaderFile, &root);
-    static R5RenderGraphShaderCompiler without_tiles(ReadShaderFileWithoutLightTiles, &root);
-    static std::map<std::tuple<std::string, bool, bool>, R5RenderGraphRuntime> runtimes;
-    R5RenderGraphShaderCompiler& compiler = light_tiles ? shipped : without_tiles;
+    static R5RenderGraphShaderCompiler without_tiles(
+        ReadChangedShaderFile<Shaders::WithoutLightTiles>, &root);
+    static R5RenderGraphShaderCompiler without_near_leaves(
+        ReadChangedShaderFile<Shaders::WithoutNearLeaves>, &root);
+    static std::map<std::tuple<std::string, Shaders, bool>, R5RenderGraphRuntime> runtimes;
+    R5RenderGraphShaderCompiler& compiler = shaders == Shaders::WithoutLightTiles ? without_tiles :
+        shaders == Shaders::WithoutNearLeaves ? without_near_leaves : shipped;
     compiler.use_half_floats(half_floats);
     R5RenderGraphRuntime& runtime = runtimes.try_emplace(
-        {path, light_tiles, half_floats}, ReadShaderFile, &root,
+        {path, shaders, half_floats}, ReadShaderFile, &root,
         std::vector<R5RenderGraphBuiltin>{{"builtin.draw_stream.ui", "draw_stream<ui>"},
             {"builtin.draw_stream.captured_ui", "draw_stream<ui>"},
             {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
@@ -890,10 +907,10 @@ struct Device
     }
 
     // The shaders use 16-bit floats like the game, if the device has them.
-    void publish_graph(bool light_tiles = true, bool half_floats = true)
+    void publish_graph(Shaders shaders = Shaders::Shipped)
     {
-        const R5LoadedRenderGraph& graph =
-            LoadGraph(graph_path, light_tiles, half_floats && core.shader_float16());
+        const R5LoadedRenderGraph& graph = LoadGraph(graph_path, shaders,
+            shaders != Shaders::WithoutHalfFloats && core.shader_float16());
         std::string diagnostics;
         Require(core.stage_render_graph_layout(*graph.layout_plan, *graph.resource_plan,
                     *graph.synchronization_plan, *graph.rendering_plan, diagnostics) &&
@@ -4201,7 +4218,7 @@ void HalfFloatsKeepTheImage()
     std::array<std::vector<Image>, 2> images;
     for (const bool half_floats : {false, true})
     {
-        device.publish_graph(true, half_floats);
+        device.publish_graph(half_floats ? Shaders::Shipped : Shaders::WithoutHalfFloats);
         for (const auto& [light, scene] : scenes)
         {
             device.set_environment(scene);
@@ -4796,6 +4813,235 @@ void ShadowViewsMatchTheirPixels()
     Log.write("shadow views: " + std::to_string(needed_views) + " needed, " +
         std::to_string(waiting_views) + " not, " + std::to_string(rare_views) + " for a few pixels");
     Require(needed_views > 200 && waiting_views > 200 && rare_views > 10, "the scenes test too little");
+}
+
+// Near leaves are drawn in two passes, which compare their depths: a position that is not
+// the same in both leaves a hole. One pass for all leaves must give the same G-buffer.
+void NearLeavesLookTheSameInTwoPasses()
+{
+    ColorDevice device;
+    constexpr int Width = 960;
+    constexpr int Height = 540;
+    device.window.pixel_extent = {Width, Height};
+    RequireStatus(device.core.begin_frame(device.window), Status::SwapchainRecreated, "no new swapchain");
+    device.publish_graph();
+    device.set_environment(DaylightScene());
+    look_along_z(device.frame, 1.6f, .9f);
+    device.frame.resolution_and_inverse = {Width, Height, 1.f / Width, 1.f / Height};
+    // Far from the origin, where positions are least precise.
+    constexpr std::array<float, 3> Camera = {-1199.3f, -18.7f, 857.4f};
+    device.frame.hud_view_projection = device.frame.view_projection;
+    for (std::size_t row = 0; row != 4; ++row)
+    {
+        for (std::size_t axis = 0; axis != 3; ++axis)
+            device.frame.view_projection[row * 4 + 3] -=
+                device.frame.view_projection[row * 4 + axis] * Camera[axis];
+    }
+    std::ranges::copy(Camera, device.frame.camera_position.begin());
+
+    std::mt19937 random(11);
+    const auto between = [&random](float low, float high) {
+        return std::uniform_real_distribution<float>(low, high)(random);
+    };
+    std::vector<TextureHandle> textures;
+    // Round leaves with all their mips.
+    const auto leaf_texture = [&](const r4::Color& color) {
+        constexpr std::uint32_t Size = 64;
+        std::vector<float> alpha(Size * Size);
+        for (std::uint32_t texel = 0; texel != alpha.size(); ++texel)
+        {
+            const float x = static_cast<float>(texel % Size % 16) - 7.5f;
+            const float y = static_cast<float>(texel / Size % 16) - 7.5f;
+            alpha[texel] = x * x + y * y < 40.f ? 1.f : 0.f;
+        }
+        R5PreparedSampledImage image;
+        image.width = image.height = Size;
+        image.mip_levels = 7;
+        image.array_layers = 1;
+        for (std::uint32_t mip = 0; mip != image.mip_levels; ++mip)
+        {
+            const std::uint32_t size = Size >> mip;
+            image.subresources.push_back({.mip_level = mip, .width = size, .height = size,
+                .data_offset = image.data.size(), .data_size = std::size_t{4} * size * size});
+            for (std::uint32_t texel = 0; texel != size * size; ++texel)
+            {
+                for (const float channel : color)
+                    image.data.push_back(Unorm(channel));
+                image.data.push_back(Unorm(alpha[texel]));
+            }
+            std::vector<float> smaller(size * size / 4);
+            for (std::uint32_t texel = 0; texel != smaller.size(); ++texel)
+            {
+                const std::uint32_t corner = texel / (size / 2) * 2 * size + texel % (size / 2) * 2;
+                smaller[texel] = (alpha[corner] + alpha[corner + 1] + alpha[corner + size] +
+                    alpha[corner + size + 1]) / 4.f;
+            }
+            alpha = std::move(smaller);
+        }
+        textures.push_back(device.core.reserve_sampled_image({.format = TextureFormat::Rgba8Unorm,
+            .width = Size, .height = Size, .mip_levels = image.mip_levels, .array_layers = 1}));
+        Require(device.core.enqueue_sampled_image(textures.back(), std::move(image)),
+            "texture upload was not queued");
+        return textures.back();
+    };
+    using enum R4MaterialRecipe;
+    const auto material = [&](TextureHandle texture, R4MaterialRecipe recipe,
+                              const R4MaterialTextures& surface = {}) {
+        const auto created = device.core.create_sampled_opaque_material(texture, {}, recipe, surface);
+        Require(valid_handle_value(created), "material was not created");
+        return created.slot;
+    };
+    std::vector<std::uint32_t> trees;
+    for (const r4::Color& color : {r4::Color{.1f, .5f, .3f}, {.5f, .5f, .1f}, {.2f, .3f, .6f}})
+        trees.push_back(material(leaf_texture(color), TreeWindBlend));
+    const TextureHandle leaf = leaf_texture({.7f, .4f, .2f});
+    const std::uint32_t fence = material(leaf, AlphaTest);
+    const std::uint32_t far_tree = material(leaf, Lod);
+    // Never visible, but at the same depth as a leaf.
+    textures.push_back(device.create_solid({1.f, 0.f, 0.f}, false, 0.f));
+    const std::uint32_t nothing = material(textures.back(), TreeWindBlend);
+    textures.push_back(device.create_solid({.5f, .5f, .5f}));
+    const std::uint32_t wall = material(textures.back(), Opaque);
+    R4MaterialTextures relief;
+    relief.steep_parallax = true;
+    relief.handles[static_cast<std::size_t>(R4SurfaceTexture::Bump)] = textures.back();
+    std::vector<std::array<float, 4>> heights;
+    for (int row = 0; row != 64; ++row)
+        heights.push_back({.5f, .5f, .5f, row % 16 < 8 ? 1.f : 0.f});
+    textures.push_back(device.create_texture(heights));
+    relief.handles[static_cast<std::size_t>(R4SurfaceTexture::BumpError)] = textures.back();
+    const std::uint32_t relief_fence = material(leaf, AlphaTest, relief);
+
+    std::list<std::vector<R5CanonicalVertex>> vertices;
+    std::list<std::vector<std::uint32_t>> indices;
+    // Loose triangles that fill a ball at this distance from the camera to its surface.
+    const auto add_ball = [&](std::uint32_t used, R5GameplayShaderFamily family, float distance,
+                              std::uint32_t flags = 0) {
+        const float radius = between(.2f, .6f) * (distance + 1.f), size = radius * between(.2f, .8f);
+        const std::array<float, 3> aim = {between(-1.f, 1.f), between(-.5f, .5f), 1.f};
+        const float length = std::sqrt(aim[0] * aim[0] + aim[1] * aim[1] + 1.f);
+        const float turn = between(0.f, 6.f), sine = std::sin(turn), cosine = std::cos(turn);
+        R5GameplayDrawInput draw;
+        draw.world = {cosine, 0.f, -sine, 0.f, 0.f, 1.f, 0.f, 0.f, sine, 0.f, cosine, 0.f, 0.f, 0.f, 0.f, 1.f};
+        const bool hands = (flags & R5GameplayDrawDomainMask) != 0;
+        for (std::size_t axis = 0; axis != 3; ++axis)
+        {
+            draw.bounding_sphere[axis] = draw.world[12 + axis] =
+                Camera[axis] + aim[axis] / length * (distance + radius);
+        }
+        draw.bounding_sphere[3] = radius;
+        auto& points = vertices.emplace_back();
+        auto& order = indices.emplace_back();
+        const float repeats = between(.5f, 6.f);
+        for (int triangle = 0; triangle != 40; ++triangle)
+        {
+            const std::array<float, 3> center = {between(-1.f, 1.f), between(-1.f, 1.f), between(-1.f, 1.f)};
+            for (int corner = 0; corner != 3; ++corner)
+            {
+                R5CanonicalVertex& vertex = points.emplace_back();
+                for (std::size_t axis = 0; axis != 3; ++axis)
+                    vertex.position[axis] =
+                        (center[axis] * (radius - size) + between(-size, size)) * .55f;
+                vertex.uv0 = {between(0.f, repeats), between(0.f, repeats)};
+                vertex.lod_uv1 = {between(0.f, repeats), between(0.f, repeats)};
+                vertex.tangent_lod_factor = 0x608080ffU;
+                vertex.vegetation_rigidity = between(0.f, 1.f);
+                order.push_back(static_cast<std::uint32_t>(points.size() - 1));
+            }
+        }
+        draw.previous_world = draw.world;
+        draw.material_index = used;
+        draw.index_count = static_cast<std::uint32_t>(order.size());
+        draw.family = family;
+        draw.flags = flags;
+        draw.dynamic_canonical_vertices = points;
+        draw.dynamic_indices = order;
+        draw.vegetation_color_scale[3] = 1.f;
+        if (hands)
+            draw.bounding_sphere[3] = -1.f;
+        device.draws.push_back(draw);
+    };
+
+    const auto near_pixels = [&](const std::vector<CapturedImage>& images) {
+        // The leaves of a tree at 40 m begin about here.
+        const auto& matrix = device.frame.hud_view_projection;
+        const float limit = matrix[10] + matrix[11] / 30.f;
+        const CapturedImage& depths = ImageOf(images, "gameplay_rigid.depth");
+        const CapturedImage& albedos = ImageOf(images, "gameplay_rigid.albedo");
+        int count = 0;
+        for (std::size_t pixel = 0; pixel != std::size_t{Width} * Height; ++pixel)
+        {
+            float depth;
+            std::memcpy(&depth, depths.bytes.data() + pixel * 4, sizeof(depth));
+            const auto* color = albedos.bytes.data() + pixel * 4;
+            count += depth < limit && color[0] != color[1];
+        }
+        return count;
+    };
+    int leaf_pixels = 0;
+    for (int scene = 0; scene != 9; ++scene)
+    {
+        if (device.core.set_texture_filter(scene % 2 == 0 ? 8.f : 1.f, std::array{-.5f, 0.f, 1.f}[scene / 3]))
+            device.publish_graph();
+        device.frame.wind_direction_and_strength = {between(-.3f, .3f), 0.f, between(-.3f, .3f), 1.f};
+        device.frame.vegetation_wave = {between(.1f, 2.f), between(.1f, 2.f), between(.1f, 2.f), between(0.f, 9.f)};
+        device.draws.clear();
+        vertices.clear();
+        indices.clear();
+        // In the order of the passes, because the last one of equal depths wins. Fewer than
+        // the 64 of one group of the cull shader, which keeps their order.
+        using enum R5GameplayShaderFamily;
+        for (int index = 0; index != 10; ++index)
+            add_ball(wall, RigidOpaque, between(5.f, 80.f));
+        const auto add_leaves = [&](float nearest, float farthest) {
+            for (int index = 0; index != 14; ++index)
+            {
+                const float distance = nearest * std::pow(farthest / nearest, between(0.f, 1.f));
+                if (index % 4 == 3)
+                {
+                    add_ball(fence, RigidOpaque, distance, R5GameplayDrawNear);
+                    continue;
+                }
+                add_ball(trees[index % 3], Tree, distance, index % 5 == 0 ? R5GameplayDrawTreeStatic : 0);
+                if (index % 3 == 0)
+                {
+                    device.draws.push_back(device.draws.back());
+                    device.draws.back().material_index = nothing;
+                }
+            }
+        };
+        add_leaves(1.5f, 39.9f);
+        add_leaves(40.1f, 80.f);
+        add_ball(relief_fence, RigidOpaque, between(1.f, 6.f), R5GameplayDrawNear);
+        add_ball(far_tree, R5GameplayShaderFamily::Lod, between(5.f, 30.f));
+        add_ball(fence, RigidOpaque, .5f, static_cast<std::uint32_t>(RenderDomain::Hud));
+        Require(device.draws.size() <= 64, "too many draws to keep their order");
+
+        for (int frame = 0; frame != 500 && !std::ranges::all_of(textures, [&](TextureHandle texture) {
+                 return device.core.sampled_image_ready(texture); }); ++frame)
+            device.render_image();
+        device.render_image();
+        const std::vector<CapturedImage> two_passes = CaptureFrame(device);
+        device.publish_graph(Shaders::WithoutNearLeaves);
+        const std::vector<CapturedImage> one_pass = CaptureFrame(device);
+        device.publish_graph();
+        leaf_pixels += near_pixels(one_pass);
+        for (const char* source : {"gameplay_rigid.depth", "gameplay_rigid.albedo",
+                 "gameplay_rigid.normalGloss", "gameplay_rigid.material"})
+        {
+            const auto& left = ImageOf(two_passes, source).bytes;
+            const auto& right = ImageOf(one_pass, source).bytes;
+            Require(left.size() == right.size(), "the images have different sizes");
+            const std::size_t pixel_size = left.size() / (std::size_t{Width} * Height);
+            int different = 0;
+            for (std::size_t offset = 0; offset != left.size(); offset += pixel_size)
+                different += std::memcmp(left.data() + offset, right.data() + offset, pixel_size) != 0;
+            Require(different == 0, "scene " + std::to_string(scene) + ": " +
+                std::to_string(different) + " pixels of " + source + " are different");
+        }
+    }
+    Log.write("near leaves: " + std::to_string(leaf_pixels) + " pixels");
+    Require(leaf_pixels > 200'000, "the scenes have too few near leaves");
 }
 
 // The first frame of a level still runs the graph of the menu, and a frame can
@@ -5437,7 +5683,7 @@ void LightTilesKeepTheImage()
         device.frame.renderer_settings0[0] = count;
         device.publish_graph();
         const Image tiles = render();
-        device.publish_graph(false);
+        device.publish_graph(Shaders::WithoutLightTiles);
         const std::size_t different = differences(tiles, render());
         Require(different == 0, std::to_string(different) + " pixels lose one of " +
             std::to_string(count) + " lights");
@@ -8891,6 +9137,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("ShadowMapsKeepTheirContents", ShadowMapsKeepTheirContents);
     Run("HiddenLampsDrawNoMaps", HiddenLampsDrawNoMaps);
     Run("ShadowViewsMatchTheirPixels", ShadowViewsMatchTheirPixels);
+    Run("NearLeavesLookTheSameInTwoPasses", NearLeavesLookTheSameInTwoPasses);
     Run("ShadowMapsOfLostFramesAreDrawnLater", ShadowMapsOfLostFramesAreDrawnLater);
     Run("TransparentSurfacesMatchR4", TransparentSurfacesMatchR4);
     Run("DistortionMovesTheImageLikeR4", DistortionMovesTheImageLikeR4);
