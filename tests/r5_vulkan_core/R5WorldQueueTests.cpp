@@ -1,3 +1,4 @@
+#include "R5OrderedDraws.h"
 #include "R5WorldQueue.h"
 
 #include <algorithm>
@@ -123,6 +124,48 @@ bool every_frame_starts_anew()
     return true;
 }
 
+bool only_the_glowing_parts_cast_no_shadow()
+{
+    struct Part
+    {
+        std::string_view name;
+        std::string_view shader;
+    };
+    // Of komp_monitor, transiver, table_lamp_01, and light_white_glass, which is a bulb alone.
+    const std::vector<Part> parts = {{"monitor", "models\\model"}, {"screen", "models\\selflightl"},
+        {"transceiver", "models\\model"}, {"dial", "models\\selflightl"},
+        {"table lamp", "models\\model"}, {"its light", "models\\selflight"},
+        {"detector", "models\\model"}, {"its display", "models\\selflight_det"},
+        {"bulb", "models\\selflight"}};
+    Queue queue(16);
+    const auto collect_all = [&] {
+        for (const Part& part : parts)
+        {
+            collect_part(queue, {.shadows = !r4_emissive_recipe(part.shader)},
+                [&] { queue.push({part.name, {}}); });
+        }
+        std::vector<Expected> result;
+        for (const Queue::Entry& draw : queue)
+            result.push_back({draw.name, draw.use, draw.extra});
+        queue.clear();
+        return result;
+    };
+    const std::vector<Expected> seen = {{"monitor", Both, {}}, {"screen", Camera, {}},
+        {"transceiver", Both, {}}, {"dial", Camera, {}}, {"table lamp", Both, {}},
+        {"its light", Camera, {}}, {"detector", Both, {}}, {"its display", Camera, {}},
+        {"bulb", Camera, {}}};
+    // What is not in view comes in for the shadow maps alone, so nothing of the bulb is left
+    // that could move there.
+    const std::vector<Expected> unseen = {{"monitor", Shadows, {}}, {"transceiver", Shadows, {}},
+        {"table lamp", Shadows, {}}, {"detector", Shadows, {}}};
+    const bool in_view = collect_all() == seen;
+    const Queue::UseScope only_shadows(queue, {.camera = false});
+    if (in_view && collect_all() == unseen)
+        return true;
+    std::cerr << "FAIL: a glowing part casts a shadow, or takes that of its model away\n";
+    return false;
+}
+
 bool a_full_queue_takes_no_more()
 {
     Queue queue(2);
@@ -148,5 +191,6 @@ bool a_full_queue_takes_no_more()
 int R5WorldQueueTests(int, char**)
 {
     using namespace r5_world_queue_tests;
-    return every_frame_starts_anew() && a_full_queue_takes_no_more() ? EXIT_SUCCESS : EXIT_FAILURE;
+    return every_frame_starts_anew() && only_the_glowing_parts_cast_no_shadow() &&
+            a_full_queue_takes_no_more() ? EXIT_SUCCESS : EXIT_FAILURE;
 }

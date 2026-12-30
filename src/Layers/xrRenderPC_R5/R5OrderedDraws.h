@@ -307,6 +307,20 @@ constexpr bool r5_is_water(std::uint32_t draw_flags) noexcept
     return r5_draw_stream(draw_flags) == R5OrderedStream::Water;
 }
 
+// The surfaces that glow: screens, and the glass of lamps. Their scripts (models_selflight*.s)
+// have no element for shadow maps, so in R4 they stop neither light nor rain. The other parts
+// of the same model do.
+constexpr std::optional<R4EmissiveRecipe> r4_emissive_recipe(std::string_view shader) noexcept
+{
+    if (shader == "models\\selflight")
+        return R4EmissiveRecipe::Constant;
+    if (shader == "models\\selflight_det")
+        return R4EmissiveRecipe::Pda;
+    if (shader == "models\\selflightl")
+        return R4EmissiveRecipe::Luma;
+    return std::nullopt;
+}
+
 // R4 does not show these in the world, and R5 leaves them out.
 // glass and def_add: their blender is made for sprites on the screen, and takes the
 // positions of a model for pixels.
