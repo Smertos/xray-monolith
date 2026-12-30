@@ -50,6 +50,8 @@ public:
                          std::vector<R5RenderGraphBuiltin> builtins,
                          R5RenderGraphShaderCompiler* shader_compiler = nullptr);
 
+    // For the graphs that stage_reload reads from now on.
+    void limit_barriers(R5RenderGraphBarriers limit) noexcept { barriers_ = limit; }
     bool stage_reload(std::string_view root_path, std::string& diagnostics,
         R5RenderGraphLayoutStageCallback stage_layout = nullptr,
         void* stage_context = nullptr);
@@ -78,6 +80,7 @@ private:
     bool read_document(std::string_view path, R5RenderGraphSourceDocument& document,
                        std::string& diagnostics) const;
 
+    R5RenderGraphBarriers barriers_ = R5RenderGraphBarriers::Batched;
     R5RenderGraphReadCallback read_ = nullptr;
     void* context_ = nullptr;
     std::vector<R5RenderGraphBuiltin> builtins_;

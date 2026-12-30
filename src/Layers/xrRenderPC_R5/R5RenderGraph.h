@@ -122,9 +122,21 @@ struct R5RenderGraphRootOutput
     std::string type;
 };
 
+// To find the cause of a flicker: each level is slower and safer than the next.
+enum class R5RenderGraphBarriers : std::uint8_t
+{
+    // Like Separate, and each barrier for shared memory also empties all caches.
+    Flush,
+    // Each node waits by itself, and has its own render pass.
+    Separate,
+    // Nodes that need nothing from each other run together.
+    Batched,
+};
+
 struct R5RenderGraphDescription
 {
     std::string name;
+    R5RenderGraphBarriers barriers = R5RenderGraphBarriers::Batched;
     std::vector<std::string> node_files;
     std::vector<R5RenderGraphRootOutput> outputs;
     std::vector<R5RenderGraphNode> nodes;
@@ -141,6 +153,7 @@ struct R5CompiledRenderGraphNode
     std::string id;
     std::string source_path;
     std::size_t description_index = 0;
+    // The nodes that must run before it.
     std::vector<std::size_t> dependencies;
 };
 
@@ -149,6 +162,7 @@ struct R5CompiledRenderGraph
     std::string name;
     std::string frame_source;
     std::string frame_type;
+    R5RenderGraphBarriers barriers = R5RenderGraphBarriers::Batched;
     std::vector<R5CompiledRenderGraphNode> nodes;
 };
 
@@ -162,4 +176,17 @@ bool parse_r5_render_graph(const R5RenderGraphSourceDocument& root,
 bool compile_r5_render_graph(const R5RenderGraphDescription& description,
                              const std::vector<R5RenderGraphBuiltin>& builtins,
                              R5CompiledRenderGraph& compiled, std::string& diagnostics);
+
+// Nodes in a row that the GPU may run at the same time.
+struct R5RenderGraphNodeGroup
+{
+    // Counts up. All nodes of a batch are compute nodes, or none is.
+    std::uint32_t batch = 0;
+    // Also counts up. Graphics nodes of a pass draw to the same images one after another.
+    std::uint32_t pass = 0;
+};
+
+// One element for each compiled node.
+std::vector<R5RenderGraphNodeGroup> r5_render_graph_groups(
+    const R5RenderGraphDescription& description, const R5CompiledRenderGraph& compiled);
 } // namespace xray::render::r5
