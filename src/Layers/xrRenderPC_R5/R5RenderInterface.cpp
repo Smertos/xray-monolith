@@ -6780,11 +6780,19 @@ void R5RenderInterface::append_wallmark_inputs(
         input.material_index = material->handle().slot;
         input.world = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
         input.previous_world = input.world;
-        input.index_count = static_cast<std::uint32_t>(batch.vertices.size());
         input.flags = r5_ordered_draw_flags(R5OrderedStream::Wallmarks, R5DrawBlend::Multiply2x);
-        input.dynamic_canonical_vertices = batch.vertices;
-        input.dynamic_indices = std::span(m_impl->wallmark_indices).first(batch.vertices.size());
-        inputs.push_back(input);
+        // Whole triangles within the reach of the indices of one draw.
+        constexpr std::size_t reach = xray::render::r5::R5GameplayMaxDynamicVertices / 3 * 3;
+        std::span<const R5CanonicalVertex> vertices = batch.vertices;
+        while (!vertices.empty())
+        {
+            input.dynamic_canonical_vertices = vertices.first(std::min(reach, vertices.size()));
+            input.dynamic_indices =
+                std::span(m_impl->wallmark_indices).first(input.dynamic_canonical_vertices.size());
+            input.index_count = static_cast<std::uint32_t>(input.dynamic_indices.size());
+            inputs.push_back(input);
+            vertices = vertices.subspan(input.dynamic_canonical_vertices.size());
+        }
     }
 }
 

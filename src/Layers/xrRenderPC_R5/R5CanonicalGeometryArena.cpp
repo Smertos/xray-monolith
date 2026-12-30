@@ -43,24 +43,19 @@ R5CanonicalGeometryArenaLayout::R5CanonicalGeometryArenaLayout(
 {
 }
 
-bool R5CanonicalGeometryArenaLayout::reserve(std::uint64_t vertex_bytes,
-    std::uint64_t index_bytes,
-    R5CanonicalGeometryArenaReservation& reservation) noexcept
+bool R5CanonicalGeometryArenaLayout::reserve(
+    std::uint64_t size, R5CanonicalGeometryArenaRange& range) noexcept
 {
-    if (chunk_size_ == 0 || vertex_bytes == 0)
+    if (chunk_size_ == 0 || size == 0)
         return false;
     try
     {
         R5CanonicalGeometryArenaLayout candidate = *this;
-        R5CanonicalGeometryArenaReservation result;
-        if (!candidate.reserve_range(vertex_bytes, 16, result.vertices) ||
-            (index_bytes != 0 &&
-                !candidate.reserve_range(index_bytes, 4, result.indices)))
-        {
+        R5CanonicalGeometryArenaRange result;
+        if (!candidate.reserve_range(size, 16, result))
             return false;
-        }
         *this = std::move(candidate);
-        reservation = result;
+        range = result;
         return true;
     }
     catch (...)
@@ -90,11 +85,6 @@ R5CanonicalGeometryArenaLayout::statistics() const noexcept
             ++result.oversize_chunk_count;
     }
     return result;
-}
-
-void R5CanonicalGeometryArenaLayout::retain_chunk(std::uint32_t chunk) noexcept
-{
-    ++live_ranges_[chunk];
 }
 
 bool R5CanonicalGeometryArenaLayout::release_range(std::uint32_t chunk) noexcept
@@ -170,6 +160,62 @@ bool R5CanonicalGeometryArenaLayout::append_chunk(std::uint64_t size,
     return true;
 }
 
+R5IndexRanges::Ranges::iterator R5IndexRanges::around(std::uint32_t index) noexcept
+{
+    const auto next = ranges_.upper_bound(index);
+    if (next == ranges_.begin())
+        return ranges_.end();
+    const auto range = std::prev(next);
+    return index - range->first < range->second.count ? range : ranges_.end();
+}
+
+std::uint32_t R5IndexRanges::end() const noexcept
+{
+    return ranges_.empty() ? 0 : ranges_.rbegin()->first + ranges_.rbegin()->second.count;
+}
+
+std::optional<std::uint32_t> R5IndexRanges::reserve(std::uint32_t count, std::uint32_t capacity)
+{
+    if (count == 0 || count >= R5NoIndices - end())
+        return std::nullopt;
+    std::uint32_t first = end();
+    if (first + count > capacity)
+    {
+        std::uint32_t gap = 0;
+        for (const auto& [start, range] : ranges_)
+        {
+            if (start - gap >= count)
+            {
+                first = gap;
+                break;
+            }
+            gap = start + range.count;
+        }
+    }
+    ranges_.emplace(first, Range{count, 1});
+    used_ += count;
+    return first;
+}
+
+bool R5IndexRanges::retain(std::uint32_t index) noexcept
+{
+    const auto range = around(index);
+    if (range == ranges_.end())
+        return false;
+    ++range->second.users;
+    return true;
+}
+
+bool R5IndexRanges::release(std::uint32_t index) noexcept
+{
+    const auto range = around(index);
+    if (range == ranges_.end() || --range->second.users != 0)
+        return false;
+    used_ -= range->second.count;
+    ranges_.erase(range);
+    return true;
+}
+
 R5CanonicalGeometryArena::R5CanonicalGeometryArena(
     std::uint64_t chunk_size) noexcept
     : chunk_size_(chunk_size), layout_(chunk_size)
@@ -192,6 +238,8 @@ bool R5CanonicalGeometryArena::initialize(VkDevice device,
     try
     {
         retired_staging_.resize(frame_count);
+        retired_index_buffers_.resize(frame_count);
+        frame_indices_.resize(frame_count);
     }
     catch (...)
     {
@@ -215,7 +263,24 @@ void R5CanonicalGeometryArena::shutdown() noexcept
         }
         for (auto& chunk : device_chunks_)
             allocator_->destroy_buffer(chunk.buffer, chunk.memory);
+        for (auto& frame : retired_index_buffers_)
+        {
+            for (auto& buffer : frame)
+                allocator_->destroy_buffer(buffer.buffer, buffer.memory);
+        }
+        for (DeviceChunk* buffer : {&index_buffer_, &outgrown_index_buffer_})
+        {
+            if (buffer->buffer != VK_NULL_HANDLE)
+                allocator_->destroy_buffer(buffer->buffer, buffer->memory);
+        }
     }
+    index_buffer_ = {};
+    outgrown_index_buffer_ = {};
+    index_buffer_used_ = false;
+    index_ranges_ = {};
+    retired_index_buffers_.clear();
+    frame_indices_.clear();
+    current_frame_ = 0;
     pending_copies_.clear();
     pending_staging_.clear();
     retired_staging_.clear();
@@ -285,6 +350,86 @@ std::uint64_t R5CanonicalGeometryArena::release_range(std::uint32_t chunk) noexc
     return size;
 }
 
+// A buffer that no frame has used can go at once. A frame that has recorded a draw
+// may still read the others, so they wait like the staging memory.
+bool R5CanonicalGeometryArena::grow_index_buffer(std::string& diagnostics)
+{
+    constexpr VkDeviceSize minimum = 1024U * 1024U;
+    const VkDeviceSize needed = VkDeviceSize{index_ranges_.end()} * sizeof(std::uint16_t);
+    if (needed <= index_buffer_.size)
+        return true;
+    DeviceChunk grown;
+    // Models that come after the level need little.
+    grown.size = std::max(minimum, needed + needed / 8U);
+    const VkBufferCreateInfo buffer_info = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .size = grown.size,
+        .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+            VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+    };
+    const VkResult result = allocator_->create_buffer(buffer_info,
+        R5VulkanMemoryUsage::Device, "R5 index buffer", grown.buffer, grown.memory);
+    if (result != VK_SUCCESS)
+    {
+        set_failure(diagnostics, "create index buffer", result);
+        return false;
+    }
+    if (index_buffer_used_)
+        outgrown_index_buffer_ = std::move(index_buffer_);
+    else if (index_buffer_.buffer != VK_NULL_HANDLE)
+        allocator_->destroy_buffer(index_buffer_.buffer, index_buffer_.memory);
+    index_buffer_ = std::move(grown);
+    index_buffer_used_ = false;
+    return true;
+}
+
+std::optional<std::uint32_t> R5CanonicalGeometryArena::reserve_indices(
+    std::uint32_t count, std::string& diagnostics)
+{
+    const auto first = index_ranges_.reserve(count,
+        static_cast<std::uint32_t>(std::min<VkDeviceSize>(
+            index_buffer_.size / sizeof(std::uint16_t), R5NoIndices)));
+    if (!first)
+        set_failure(diagnostics, "reserve indices");
+    else if (!grow_index_buffer(diagnostics))
+    {
+        index_ranges_.release(*first);
+        return std::nullopt;
+    }
+    return first;
+}
+
+std::uint64_t R5CanonicalGeometryArena::release_indices(std::uint32_t first_index) noexcept
+{
+    if (!index_ranges_.release(first_index))
+        return 0;
+    // A mesh can be destroyed before any frame has recorded its upload.
+    std::erase_if(pending_copies_, [this](const PendingCopy& copy) {
+        return copy.device_chunk == IndexBuffer && !index_ranges_.contains(
+            static_cast<std::uint32_t>(copy.destination_offset / sizeof(std::uint16_t)));
+    });
+    // When only the ranges of frames are left, the buffer goes. The next world gets a
+    // new one. But the draws of a frame in the making already point into this one.
+    std::uint64_t of_frames = 0;
+    for (const FrameIndices& frame : frame_indices_)
+        of_frames += frame.capacity;
+    if (index_ranges_.used() != of_frames || index_buffer_.buffer == VK_NULL_HANDLE ||
+        frame_indices_[current_frame_].count != 0)
+        return 0;
+    const std::uint64_t size = index_buffer_.size;
+    for (DeviceChunk* buffer : {&index_buffer_, &outgrown_index_buffer_})
+    {
+        if (buffer->buffer != VK_NULL_HANDLE)
+            retired_index_buffers_[current_frame_].push_back(std::move(*buffer));
+        *buffer = {};
+    }
+    index_buffer_used_ = false;
+    index_ranges_ = {};
+    std::ranges::fill(frame_indices_, FrameIndices{});
+    return size;
+}
+
 std::uint32_t R5CanonicalGeometryArena::chunk_of(VkDeviceAddress address) const noexcept
 {
     const auto chunk = std::ranges::find_if(device_chunks_,
@@ -301,11 +446,12 @@ void R5CanonicalGeometryArena::cancel_pending(
 {
     const std::size_t cancelled = std::erase_if(pending_copies_, [&](const PendingCopy& copy)
     {
-        const VkDeviceAddress begin =
-            device_chunks_[copy.device_chunk].address + copy.destination_offset;
-        const auto inside = [&](VkDeviceAddress address) {
-            return address >= begin && address - begin < copy.size; };
-        return inside(addresses.vertices) || inside(addresses.indices);
+        const bool indices = copy.device_chunk == IndexBuffer;
+        const VkDeviceAddress begin = copy.destination_offset +
+            (indices ? 0 : device_chunks_[copy.device_chunk].address);
+        const VkDeviceAddress address = !indices ? addresses.vertices :
+            VkDeviceAddress{addresses.first_index} * sizeof(std::uint16_t);
+        return address >= begin && address - begin < copy.size;
     });
     if (cancelled == 0 || !pending_copies_.empty())
         return;
@@ -317,14 +463,9 @@ void R5CanonicalGeometryArena::cancel_pending(
 std::uint64_t R5CanonicalGeometryArena::release(
     const R5CanonicalGeometryArenaAddresses& addresses) noexcept
 {
-    std::uint64_t freed = 0;
-    for (const VkDeviceAddress address : {addresses.vertices, addresses.indices})
-    {
-        const std::uint32_t chunk = chunk_of(address);
-        if (chunk != device_chunks_.size())
-            freed += release_range(chunk);
-    }
-    return freed;
+    const std::uint32_t chunk = chunk_of(addresses.vertices);
+    return release_indices(addresses.first_index) +
+        (chunk != device_chunks_.size() ? release_range(chunk) : 0);
 }
 
 bool R5CanonicalGeometryArena::append_staging_chunk(VkDeviceSize size,
@@ -367,11 +508,8 @@ bool R5CanonicalGeometryArena::append_staging_chunk(VkDeviceSize size,
 }
 
 bool R5CanonicalGeometryArena::stage_range(std::span<const std::byte> bytes,
-    const R5CanonicalGeometryArenaRange& destination,
-    std::string& diagnostics)
+    std::uint32_t device_chunk, VkDeviceSize destination_offset, std::string& diagnostics)
 {
-    if (bytes.empty() || bytes.size() != destination.size)
-        return false;
 
     VkDeviceSize source_offset = 0;
     bool fits = false;
@@ -415,8 +553,8 @@ bool R5CanonicalGeometryArena::stage_range(std::span<const std::byte> bytes,
         source_offset + static_cast<VkDeviceSize>(bytes.size()));
     try
     {
-        pending_copies_.push_back({staging_index, destination.chunk,
-            source_offset, destination.offset, destination.size});
+        pending_copies_.push_back({staging_index, device_chunk,
+            source_offset, destination_offset, bytes.size()});
     }
     catch (...)
     {
@@ -427,45 +565,50 @@ bool R5CanonicalGeometryArena::stage_range(std::span<const std::byte> bytes,
 }
 
 bool R5CanonicalGeometryArena::stage(std::span<const std::byte> vertices,
-    std::span<const std::byte> indices,
+    std::span<const std::uint16_t> indices,
     R5CanonicalGeometryArenaAddresses& addresses,
-    std::string& diagnostics, VkDeviceAddress shared_indices) noexcept
+    std::string& diagnostics, std::uint32_t shared_indices) noexcept
 {
     diagnostics.clear();
-    const std::uint32_t shared_chunk = chunk_of(shared_indices);
-    const bool shares = shared_chunk != device_chunks_.size();
+    const bool shares = index_ranges_.contains(shared_indices);
     if (!allocator_ || device_ == VK_NULL_HANDLE || vertices.empty() ||
-        indices.empty() != shares)
+        indices.empty() != shares || indices.size() >= R5NoIndices)
     {
         set_failure(diagnostics, "stage canonical geometry before initialization");
         return false;
     }
     try
     {
-        R5CanonicalGeometryArenaReservation reservation;
-        if (!layout_.reserve(vertices.size(), indices.size(), reservation))
+        R5CanonicalGeometryArenaRange range;
+        if (!layout_.reserve(vertices.size(), range))
         {
             set_failure(diagnostics, "reserve canonical geometry");
             return false;
         }
-        if (!ensure_device_chunks(diagnostics) ||
-            !stage_range(vertices, reservation.vertices, diagnostics) ||
-            (!shares && !stage_range(indices, reservation.indices, diagnostics)))
+        std::optional<std::uint32_t> first_index;
+        if (ensure_device_chunks(diagnostics) &&
+            stage_range(vertices, range.chunk, range.offset, diagnostics))
         {
-            release_range(reservation.vertices.chunk);
-            if (!shares)
-                release_range(reservation.indices.chunk);
+            if (shares && index_ranges_.retain(shared_indices))
+                first_index = shared_indices;
+            else if (!shares)
+                first_index = reserve_indices(
+                    static_cast<std::uint32_t>(indices.size()), diagnostics);
+        }
+        if (first_index && !shares && !stage_range(std::as_bytes(indices), IndexBuffer,
+                VkDeviceSize{*first_index} * sizeof(std::uint16_t), diagnostics))
+        {
+            release_indices(*first_index);
+            first_index.reset();
+        }
+        if (!first_index)
+        {
+            // Other meshes can live in the chunk, so its copy would stay.
+            cancel_pending({device_chunks_[range.chunk].address + range.offset, R5NoIndices});
+            release_range(range.chunk);
             return false;
         }
-        if (shares)
-            layout_.retain_chunk(shared_chunk);
-        addresses = {
-            device_chunks_[reservation.vertices.chunk].address +
-                reservation.vertices.offset,
-            shares ? shared_indices :
-                device_chunks_[reservation.indices.chunk].address +
-                    reservation.indices.offset,
-        };
+        addresses = {device_chunks_[range.chunk].address + range.offset, *first_index};
         return true;
     }
     catch (...)
@@ -479,13 +622,56 @@ void R5CanonicalGeometryArena::begin_frame(std::uint32_t frame_index) noexcept
 {
     if (!allocator_ || frame_index >= retired_staging_.size())
         return;
+    current_frame_ = frame_index;
+    frame_indices_[frame_index].count = 0;
     for (auto& chunk : retired_staging_[frame_index])
         destroy_staging_chunk(chunk);
     retired_staging_[frame_index].clear();
+    for (auto& buffer : retired_index_buffers_[frame_index])
+        allocator_->destroy_buffer(buffer.buffer, buffer.memory);
+    retired_index_buffers_[frame_index].clear();
+}
+
+bool R5CanonicalGeometryArena::reserve_frame_indices(std::uint32_t frame_index,
+    std::uint32_t count, std::uint32_t& first_index, std::string& diagnostics) noexcept
+{
+    diagnostics.clear();
+    if (!allocator_ || frame_index >= frame_indices_.size())
+    {
+        set_failure(diagnostics, "reserve frame indices before initialization");
+        return false;
+    }
+    FrameIndices& frame = frame_indices_[frame_index];
+    frame.count = 0;
+    if (count == 0)
+        return true;
+    try
+    {
+        if (count > frame.capacity)
+        {
+            constexpr std::uint32_t minimum = 4096;
+            index_ranges_.release(frame.first);
+            frame = {};
+            const std::uint32_t capacity = std::max(minimum, count + count / 4U);
+            const auto first = reserve_indices(capacity, diagnostics);
+            if (!first)
+                return false;
+            frame = {.first = *first, .capacity = capacity};
+        }
+        frame.count = count;
+        first_index = frame.first;
+        return true;
+    }
+    catch (...)
+    {
+        set_failure(diagnostics, "reserve frame indices");
+        return false;
+    }
 }
 
 bool R5CanonicalGeometryArena::record_pending(VkCommandBuffer command,
-    std::uint32_t frame_index, std::string& diagnostics) noexcept
+    std::uint32_t frame_index, VkBuffer frame_indices,
+    VkDeviceSize frame_indices_offset, std::string& diagnostics) noexcept
 {
     diagnostics.clear();
     if (!allocator_ || command == VK_NULL_HANDLE ||
@@ -494,28 +680,68 @@ bool R5CanonicalGeometryArena::record_pending(VkCommandBuffer command,
         set_failure(diagnostics, "record canonical geometry copies");
         return false;
     }
-    if (pending_copies_.empty())
+    const FrameIndices& frame = frame_indices_[frame_index];
+    index_buffer_used_ = index_buffer_.buffer != VK_NULL_HANDLE;
+    if (pending_copies_.empty() && frame.count == 0 &&
+        outgrown_index_buffer_.buffer == VK_NULL_HANDLE)
         return true;
+    const auto record_copy = [command](VkBuffer source, VkDeviceSize source_offset,
+                                 VkBuffer destination, VkDeviceSize destination_offset,
+                                 VkDeviceSize size) {
+        const VkBufferCopy2 region = {
+            .sType = VK_STRUCTURE_TYPE_BUFFER_COPY_2,
+            .srcOffset = source_offset,
+            .dstOffset = destination_offset,
+            .size = size,
+        };
+        const VkCopyBufferInfo2 copy_info = {
+            .sType = VK_STRUCTURE_TYPE_COPY_BUFFER_INFO_2,
+            .srcBuffer = source,
+            .dstBuffer = destination,
+            .regionCount = 1,
+            .pRegions = &region,
+        };
+        vkCmdCopyBuffer2(command, &copy_info);
+    };
     try
     {
         std::vector<VkBufferMemoryBarrier2> barriers;
-        barriers.reserve(pending_copies_.size());
+        barriers.reserve(pending_copies_.size() + 1);
+        if (outgrown_index_buffer_.buffer != VK_NULL_HANDLE)
+        {
+            // Earlier frames wrote the old buffer, and the copies below write to
+            // free places in what this one copies.
+            const VkMemoryBarrier2 written = {
+                .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+                .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+                .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+                .dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT |
+                    VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            };
+            const VkDependencyInfo dependency = {
+                .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                .memoryBarrierCount = 1,
+                .pMemoryBarriers = &written,
+            };
+            vkCmdPipelineBarrier2(command, &dependency);
+            record_copy(outgrown_index_buffer_.buffer, 0, index_buffer_.buffer, 0,
+                outgrown_index_buffer_.size);
+            vkCmdPipelineBarrier2(command, &dependency);
+            retired_index_buffers_[frame_index].push_back(std::move(outgrown_index_buffer_));
+            outgrown_index_buffer_ = {};
+        }
         for (const auto& copy : pending_copies_)
         {
-            const VkBufferCopy2 region = {
-                .sType = VK_STRUCTURE_TYPE_BUFFER_COPY_2,
-                .srcOffset = copy.source_offset,
-                .dstOffset = copy.destination_offset,
-                .size = copy.size,
-            };
-            const VkCopyBufferInfo2 copy_info = {
-                .sType = VK_STRUCTURE_TYPE_COPY_BUFFER_INFO_2,
-                .srcBuffer = pending_staging_[copy.staging_chunk].buffer,
-                .dstBuffer = device_chunks_[copy.device_chunk].buffer,
-                .regionCount = 1,
-                .pRegions = &region,
-            };
-            vkCmdCopyBuffer2(command, &copy_info);
+            uploaded_bytes_ += copy.size;
+            if (copy.device_chunk == IndexBuffer)
+            {
+                record_copy(pending_staging_[copy.staging_chunk].buffer, copy.source_offset,
+                    index_buffer_.buffer, copy.destination_offset, copy.size);
+                continue;
+            }
+            record_copy(pending_staging_[copy.staging_chunk].buffer, copy.source_offset,
+                device_chunks_[copy.device_chunk].buffer, copy.destination_offset, copy.size);
             barriers.push_back({
                 .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
                 .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
@@ -528,7 +754,25 @@ bool R5CanonicalGeometryArena::record_pending(VkCommandBuffer command,
                 .offset = copy.destination_offset,
                 .size = copy.size,
             });
-            uploaded_bytes_ += copy.size;
+        }
+        if (frame.count != 0)
+        {
+            record_copy(frame_indices, frame_indices_offset, index_buffer_.buffer,
+                VkDeviceSize{frame.first} * sizeof(std::uint16_t),
+                VkDeviceSize{frame.count} * sizeof(std::uint16_t));
+        }
+        if (index_buffer_.buffer != VK_NULL_HANDLE)
+        {
+            barriers.push_back({
+                .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
+                .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+                .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
+                .dstAccessMask = VK_ACCESS_2_INDEX_READ_BIT,
+                .buffer = index_buffer_.buffer,
+                .offset = 0,
+                .size = VK_WHOLE_SIZE,
+            });
         }
         const VkDependencyInfo dependency = {
             .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
@@ -558,6 +802,9 @@ R5CanonicalGeometryArena::statistics() const noexcept
 {
     R5CanonicalGeometryArenaRuntimeStatistics result;
     result.device = layout_.statistics();
+    for (const DeviceChunk* buffer : {&index_buffer_, &outgrown_index_buffer_})
+        result.device.allocated_bytes += buffer->size;
+    result.device.used_bytes += index_ranges_.used() * sizeof(std::uint16_t);
     for (const auto& chunk : pending_staging_)
         result.staging_allocated_bytes += chunk.size;
     for (const auto& frame : retired_staging_)

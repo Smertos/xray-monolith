@@ -46,14 +46,13 @@ float2 r5_water_wave_uv(R5FrameData frame, float2 uv, float2 position,
     return uv + amplitude * float2(sin(angle), cos(angle));
 }
 
-R5WaterVertexOutput vs_water(uint drawVertex : SV_VertexID,
+R5WaterVertexOutput vs_water(uint vertexIndex : SV_VertexID,
     uint drawIndex : SV_InstanceID)
 {
     R5FrameData frame = frameData[0];
     R5DrawRecord draw = draws[drawIndex];
     R5GeometryRecord geometry = geometries[draw.geometryIndex];
     R5InstanceRecord instance = instances[draw.instanceIndex];
-    uint vertexIndex = r5_pull_physical_index(geometry, draw, drawVertex);
     float3 position = r5_transform_position(instance,
         r5_pull_physical_position(geometry, vertexIndex));
     float3 normal = r5_transform_direction(instance,

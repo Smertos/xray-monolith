@@ -485,7 +485,8 @@ bool build_r5_render_graph_synchronization_plan(
                     buffer_uses, diagnostics))
                 return false;
         }
-        if (node.work && node.work->operation == "draw_indirect")
+        if (node.work && (node.work->operation == "draw_indirect" ||
+                node.work->operation == "draw_indexed_indirect"))
         {
             if (!find_buffer_state(buffer_states, node.work->source))
             {

@@ -6,6 +6,7 @@
   "inputs": {
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
     "rainDepth": {"source": "gameplay_rain_occlusion.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["compute"]}},
+    "geometries": {"source": "builtin.scene.geometries", "type": "storage_buffer<R5GeometryRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
     "splashes": {"source": "gameplay_rain_splash_update.splashes", "type": "storage_buffer<R5RainSplashRecord>", "access": "read_write", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
   },
   "outputs": {

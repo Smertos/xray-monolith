@@ -162,6 +162,31 @@ bool runtime_rebuild_omits_only_invalid_draws()
         "a clean rebuild must clear the omission report");
 }
 
+bool dynamic_draws_count_their_indices_from_those_of_the_frame()
+{
+    std::vector<R5CanonicalVertex> vertices(R5GameplayMaxDynamicVertices);
+    const std::array<std::uint32_t, 3> indices = {0, 1, R5GameplayMaxDynamicVertices - 1};
+    R5GameplayDrawInput input = static_draw(R5GameplayInvalidIndex);
+    input.dynamic_canonical_vertices = vertices;
+    input.dynamic_indices = indices;
+    const std::array inputs = {input, static_draw(7), input};
+    R5GameplaySceneSnapshot snapshot;
+    std::string diagnostics;
+    if (!expect(build_r5_gameplay_scene_snapshot(inputs, snapshot, diagnostics),
+            diagnostics.c_str()) ||
+        !expect(snapshot.draws[0].first_index == 0 && snapshot.draws[1].first_index == 0 &&
+                snapshot.draws[2].first_index == 3 && snapshot.dynamic_indices.back() == 0xffff,
+            "a draw must find its own indices among those of the frame"))
+    {
+        return false;
+    }
+    vertices.emplace_back();
+    input.dynamic_canonical_vertices = vertices;
+    return expect(!build_r5_gameplay_scene_snapshot(std::span(&input, 1), snapshot, diagnostics) &&
+            diagnostics.find("16-bit") != std::string::npos,
+        "a draw must not have vertices that its indices cannot reach");
+}
+
 bool omits_draws_with_unusable_resources()
 {
     const std::vector<R5GameplayDrawInput> inputs = {
@@ -599,7 +624,7 @@ bool builds_transient_hud_geometry_transactionally()
     if (!expect(snapshot.dynamic_geometries.size() == 1 &&
                 snapshot.dynamic_vertices.size() == std::size(vertices) &&
                 snapshot.dynamic_indices ==
-                    std::vector<std::uint32_t>{0, 2, 1},
+                    std::vector<std::uint16_t>{0, 2, 1},
             "one canonical transient mesh must be emitted") ||
         !expect((draw.flags & R5GameplayDrawDynamicGeometry) != 0 &&
                 (draw.flags & R5GameplayDrawDomainMask) == 1 &&
@@ -729,7 +754,7 @@ bool preserves_canonical_lod_geometry_transactionally()
                     vertices.begin(), vertices.end()),
             "LOD facet blend data must cross the canonical dynamic stream unchanged") &&
         expect(snapshot.dynamic_indices ==
-                    std::vector<std::uint32_t>(indices.begin(), indices.end()),
+                    std::vector<std::uint16_t>(indices.begin(), indices.end()),
             "LOD quads must become graph triangle-list indices") &&
         expect(snapshot.draws[0].family_index ==
                     static_cast<std::uint32_t>(R5GameplayShaderFamily::Lod),
@@ -1008,7 +1033,8 @@ int R5GameplaySceneTests(int, char**)
     return builds_dense_gpu_records_without_backend_handles() &&
             rejects_invalid_draws_transactionally() &&
             runtime_rebuild_omits_only_invalid_draws() &&
-            omits_draws_with_unusable_resources() &&
+            dynamic_draws_count_their_indices_from_those_of_the_frame() &&
+        omits_draws_with_unusable_resources() &&
             transposes_row_vector_frame_matrices_for_hlsl() &&
             reconstructs_world_positions_from_depth() &&
             reconstructs_far_plane_directions() &&

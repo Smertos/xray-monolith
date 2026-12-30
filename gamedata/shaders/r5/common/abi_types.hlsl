@@ -271,13 +271,13 @@ struct R5GeometryRecord
     uint boneIndexOffsetBytes;
     uint boneWeightOffsetBytes;
     uint vertexStrideBytes;
-    uint indexOffsetBytes;
+    // In the index buffer of the scene.
+    uint firstIndex;
     uint vertexCount;
     uint indexCount;
     uint vertexFormat;
     uint flags;
     uint64_t vertexAddress;
-    uint64_t indexAddress;
 };
 
 struct R5InstanceRecord
@@ -328,9 +328,10 @@ struct R5DrawRecord
     uint geometryIndex;
     uint instanceIndex;
     uint materialIndex;
+    // In the index buffer of the scene.
     uint firstIndex;
     uint indexCount;
-    uint vertexOffset;
+    int vertexOffset;
     uint familyIndex;
     uint flags;
 };
@@ -447,11 +448,23 @@ bool r5_draws_shadow_view(R5ShadowViewState state)
     return state.outdated != 0u && state.needed != 0u;
 }
 
+// VkDrawIndirectCommand.
 struct R5IndirectDraw
 {
     uint vertexCount;
     uint instanceCount;
     uint firstVertex;
+    uint firstInstance;
+};
+
+// VkDrawIndexedIndirectCommand. The input assembly reads the indices, so vertices
+// that triangles share are shaded once.
+struct R5IndexedIndirectDraw
+{
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int vertexOffset;
     uint firstInstance;
 };
 

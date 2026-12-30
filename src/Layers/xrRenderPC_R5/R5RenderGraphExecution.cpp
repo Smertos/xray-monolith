@@ -386,8 +386,10 @@ bool resolve_r5_render_graph_frame_execution(
                 image.view, image.format, attachment.load_operation,
                 attachment.store_operation, attachment.layout};
         }
-        if (rendering->operation ==
-            R5RenderGraphGraphicsOperation::DrawIndirect)
+        const bool indexed = rendering->operation ==
+            R5RenderGraphGraphicsOperation::DrawIndexedIndirect;
+        if (indexed || rendering->operation ==
+                R5RenderGraphGraphicsOperation::DrawIndirect)
         {
             ResolvedBuffer indirect;
             ResolvedBuffer count;
@@ -402,7 +404,8 @@ bool resolve_r5_render_graph_frame_execution(
                 generation.resource_plan.buffers, rendering->work_source,
                 &R5RenderGraphBufferResourcePlan::source);
             if (planned == generation.resource_plan.buffers.end() ||
-                planned->element_size != sizeof(VkDrawIndirectCommand))
+                planned->element_size != (indexed ? sizeof(VkDrawIndexedIndirectCommand) :
+                    sizeof(VkDrawIndirectCommand)))
             {
                 diagnostics = "Indirect stream '" + rendering->work_source +
                     "' has an incompatible command stride";

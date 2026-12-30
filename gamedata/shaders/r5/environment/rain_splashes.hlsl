@@ -14,14 +14,13 @@ struct R5SplashVertex
     float alpha : TEXCOORD1;
 };
 
-R5SplashVertex vs_splash(uint vertex : SV_VertexID,
+R5SplashVertex vs_splash(uint vertexIndex : SV_VertexID,
     uint splashIndex : SV_InstanceID)
 {
     R5FrameData frame = frameData[0];
     R5RainSplashRecord splash = splashes[splashIndex];
     bool active = splash.state == frame.rainSimulation.x &&
-        frame.rainSimulation.z != XRAY_R5_INVALID_INDEX &&
-        vertex < frame.rainSimulation.w;
+        frame.rainSimulation.z != XRAY_R5_INVALID_INDEX;
     float life = active ?
         saturate(splash.age / max(splash.lifetime, 0.0001)) : 1.0;
     float3 local = 0.0;
@@ -29,11 +28,9 @@ R5SplashVertex vs_splash(uint vertex : SV_VertexID,
     if (active)
     {
         R5GeometryRecord geometry = geometries[frame.rainSimulation.z];
-        uint meshVertex = r5_physical_uint(geometry.indexAddress +
-            uint64_t(vertex) * 4u);
-        local = r5_pull_physical_position(geometry, meshVertex) *
+        local = r5_pull_physical_position(geometry, vertexIndex) *
             splash.scale * (1.0 - life);
-        uv = r5_pull_physical_uv0(geometry, meshVertex);
+        uv = r5_pull_physical_uv0(geometry, vertexIndex);
     }
     float sineValue;
     float cosineValue;

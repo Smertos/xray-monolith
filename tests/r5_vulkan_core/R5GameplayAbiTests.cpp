@@ -160,9 +160,7 @@ bool rain_splash_source_uses_the_r4_detail_mesh()
     {
         return false;
     }
-    return expect(splashes.contents.find("r5_physical_uint(") !=
-                      std::string::npos &&
-                  splashes.contents.find("r5_pull_physical_position") !=
+    return expect(splashes.contents.find("r5_pull_physical_position") !=
                       std::string::npos &&
                   splashes.contents.find("r5_pull_physical_uv0") !=
                       std::string::npos,
@@ -172,7 +170,7 @@ bool rain_splash_source_uses_the_r4_detail_mesh()
                   splashes.contents.find("corners[6]") == std::string::npos,
             "rain splashes must not retain the procedural radial quad") &&
         expect(simulation.contents.find(
-                   "splashCommand.vertexCount = frame.rainSimulation.w") !=
+                   "splashCommand.indexCount = frame.rainSimulation.w") !=
                       std::string::npos &&
                   simulation.contents.find("splash.scale = 1.0") !=
                       std::string::npos,
@@ -653,7 +651,6 @@ bool compiles_json_driven_gameplay_abi_matrix()
         {"builtin.environment.visorCracks", "texture2d<environment>"},
         {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
         {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
-        {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
         {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
         {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
         {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
@@ -967,7 +964,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
                   "the gameplay graph must plan its G-buffer, lighting, and final images") &&
-           expect(resources.buffers.size() == 66U,
+           expect(resources.buffers.size() == 65U,
                   "the gameplay graph must retain scene and persistent rain buffers") &&
            expect(rain_depth != resources.images.end() &&
                       rain_depth->extent == R5RenderGraphExtent2D{512U, 512U} &&
@@ -982,9 +979,9 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       visible_rain_drops->element_capacity == 2500U,
                   "rain must retain a fixed occlusion map and persistent drop state") &&
            expect(indirect != resources.buffers.end() &&
-                      indirect->element_size == 16U &&
+                      indirect->element_size == 20U &&
                       (indirect->usage & R5RenderGraphBufferIndirect) != 0,
-                  "the cull output must become a 16-byte indirect draw stream") &&
+                  "the cull output must become a stream of indexed indirect draws") &&
            expect(indirect_count != resources.buffers.end() &&
                       indirect_count->element_size == 4U &&
                       indirect_count->element_capacity == 1U &&
@@ -993,7 +990,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       (indirect_count->usage &
                           R5RenderGraphBufferTransferDestination) != 0,
                   "the cull output must expose one clearable indirect count") &&
-           expect(resources.buffer_descriptors.size() == 93U,
+           expect(resources.buffer_descriptors.size() == 92U,
                   "all producer and consumer storage-buffer descriptors must be planned") &&
            expect(rendering.compute_nodes.size() == 20U &&
                       rain_compute != rendering.compute_nodes.end() &&
@@ -1005,7 +1002,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       rendering.nodes.size() == 37U &&
                       rigid_node != rendering.nodes.end() &&
                       rigid_node->operation ==
-                          R5RenderGraphGraphicsOperation::DrawIndirect &&
+                          R5RenderGraphGraphicsOperation::DrawIndexedIndirect &&
                       rigid_node->work_source ==
                           "gameplay_cull.indirectDraws" &&
                       rigid_node->work_count_source ==
@@ -1116,8 +1113,8 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       visible_index_barrier->destination_stage_mask ==
                           VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
                   "rain compaction must synchronize prepare, cull, indirect draw, and vertex reads") &&
-           expect(rigid_vertex && rigid_vertex->descriptors.size() == 7U,
-                  "rigid pulling must retain frame, metadata, and dynamic geometry buffers") &&
+           expect(rigid_vertex && rigid_vertex->descriptors.size() == 6U,
+                  "rigid pulling must retain frame, metadata, and dynamic vertex buffers") &&
            expect(skinning_compute && skinning_compute->descriptors.size() == 2U,
                   "skinning must reach the vertices only through their addresses") &&
            expect(rigid_fragment && rigid_fragment->descriptors.size() == 4U &&
@@ -1308,7 +1305,6 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         {"builtin.environment.visorCracks", "texture2d<environment>"},
         {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
         {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
-        {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
         {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
         {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
         {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},

@@ -543,6 +543,7 @@ bool append_r5_gameplay_draws(
 
         std::uint32_t geometry_index = input.geometry_index;
         std::uint32_t draw_flags = input.flags;
+        std::uint32_t first_index = input.first_index;
         if (dynamic_geometry)
         {
             const std::size_t vertex_count = canonical_vertices ?
@@ -553,8 +554,7 @@ bool append_r5_gameplay_draws(
                 std::numeric_limits<std::uint32_t>::max() /
                 sizeof(R5CanonicalVertex);
             constexpr std::size_t max_addressable_indices =
-                std::numeric_limits<std::uint32_t>::max() /
-                sizeof(std::uint32_t);
+                std::numeric_limits<std::uint32_t>::max();
             if (vertex_count == 0 ||
                 vertex_count > max_addressable_vertices -
                     candidate.dynamic_vertices.size() ||
@@ -565,10 +565,15 @@ bool append_r5_gameplay_draws(
                     " exceeds the 32-bit dynamic geometry address space";
                 return false;
             }
+            if (vertex_count > R5GameplayMaxDynamicVertices)
+            {
+                diagnostics = "Gameplay draw " + std::to_string(index) +
+                    " has more vertices than 16-bit indices can reach";
+                return false;
+            }
             const std::uint32_t vertex_base = static_cast<std::uint32_t>(
                 candidate.dynamic_vertices.size() * sizeof(R5CanonicalVertex));
-            const std::uint32_t index_base = static_cast<std::uint32_t>(
-                candidate.dynamic_indices.size() * sizeof(std::uint32_t));
+            first_index = static_cast<std::uint32_t>(candidate.dynamic_indices.size());
             if (canonical_vertices)
             {
                 for (const R5CanonicalVertex& vertex :
@@ -619,13 +624,13 @@ bool append_r5_gameplay_draws(
                         " has an out-of-range dynamic index";
                     return false;
                 }
-                candidate.dynamic_indices.push_back(dynamic_index);
+                candidate.dynamic_indices.push_back(static_cast<std::uint16_t>(dynamic_index));
             }
             geometry_index = static_cast<std::uint32_t>(
                 candidate.dynamic_geometries.size());
             candidate.dynamic_geometries.push_back({vertex_base,
                 vertex_base + 12U, vertex_base + 16U, vertex_base + 24U, 0, 0,
-                sizeof(R5CanonicalVertex), index_base,
+                sizeof(R5CanonicalVertex), first_index,
                 static_cast<std::uint32_t>(vertex_count),
                 static_cast<std::uint32_t>(input.dynamic_indices.size()),
                 0, 0});
@@ -637,7 +642,7 @@ bool append_r5_gameplay_draws(
         const std::uint32_t vertex_offset =
             std::bit_cast<std::uint32_t>(input.vertex_offset);
         candidate.draws.push_back({geometry_index, draw_index,
-            input.material_index, input.first_index, input.index_count,
+            input.material_index, first_index, input.index_count,
             vertex_offset, static_cast<std::uint32_t>(input.family),
             draw_flags});
         candidate.indirect_draws.push_back({input.index_count, 1,

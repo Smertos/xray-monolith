@@ -552,7 +552,8 @@ bool build_r5_render_graph_rendering_plan(
                     R5RenderGraphGraphicsOperation::DrawInstanced;
             }
             else if (!node.work->type.starts_with("draw_stream<") ||
-                node.work->operation != "draw_indirect" ||
+                (node.work->operation != "draw_indirect" &&
+                    node.work->operation != "draw_indexed_indirect") ||
                 node.work->count_source.empty() ||
                 node.work->vertex_count)
             {
@@ -562,8 +563,9 @@ bool build_r5_render_graph_rendering_plan(
             }
             else
             {
-                node_plan.operation =
-                    R5RenderGraphGraphicsOperation::DrawIndirect;
+                node_plan.operation = node.work->operation == "draw_indirect" ?
+                    R5RenderGraphGraphicsOperation::DrawIndirect :
+                    R5RenderGraphGraphicsOperation::DrawIndexedIndirect;
                 node_plan.work_source = node.work->source;
                 node_plan.work_count_source = node.work->count_source;
             }

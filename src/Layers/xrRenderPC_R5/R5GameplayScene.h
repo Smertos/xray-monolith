@@ -16,6 +16,8 @@ namespace xray::render::r5
 {
 inline constexpr std::uint32_t R5GameplayInvalidIndex = 0xffffffffU;
 inline constexpr std::uint32_t R5GameplayMaxDraws = 65'536U;
+// Of one draw that brings its own geometry, because all indices have 16 bits.
+inline constexpr std::uint32_t R5GameplayMaxDynamicVertices = 65'536U;
 inline constexpr std::uint32_t R5GameplayMaxLights = 256U;
 inline constexpr std::uint32_t R5GameplayMaxLocalShadows = 64U;
 // The maps of two frames, because a new map must not take the state of one that is
@@ -307,13 +309,12 @@ struct R5GpuGeometryRecord
     std::uint32_t bone_index_offset_bytes = 0;
     std::uint32_t bone_weight_offset_bytes = 0;
     std::uint32_t vertex_stride_bytes = 0;
-    std::uint32_t index_offset_bytes = 0;
+    std::uint32_t first_index = 0;
     std::uint32_t vertex_count = 0;
     std::uint32_t index_count = 0;
     std::uint32_t vertex_format = 0;
     std::uint32_t flags = 0;
     std::uint64_t vertex_address = 0;
-    std::uint64_t index_address = 0;
 };
 
 struct R5GpuMaterialRecord
@@ -534,7 +535,7 @@ struct R5GameplaySceneSnapshot
     std::vector<R5GpuGrassBatch> grass_batches;
     std::vector<R5GpuGeometryRecord> dynamic_geometries;
     std::vector<R5CanonicalVertex> dynamic_vertices;
-    std::vector<std::uint32_t> dynamic_indices;
+    std::vector<std::uint16_t> dynamic_indices;
     // The bones of all animated models of the frame.
     std::vector<R5GpuSkinMatrix> skins;
     // Dense fallback commands. The cull node overwrites/compacts these before
@@ -794,7 +795,7 @@ static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1408);
 static_assert(sizeof(xray::render::r5::R5GpuSunShadowData) == 288);
 static_assert(sizeof(xray::render::r5::R5GpuRainDropRecord) == 80);
 static_assert(sizeof(xray::render::r5::R5GpuRainSplashRecord) == 32);
-static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 64);
+static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 56);
 static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuGrassBlade) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuGrassBatch) == 48);

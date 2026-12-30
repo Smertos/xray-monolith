@@ -219,7 +219,7 @@ void resolves_compute_steps_and_named_buffer_barriers()
     source.resource_plan.buffers.push_back({"cull.indirect",
         "draw_stream<opaque>", R5RenderGraphBufferLifetime::Transient,
         R5RenderGraphBufferStorage | R5RenderGraphBufferIndirect,
-        16, 65'536});
+        20, 65'536});
     source.resource_plan.buffers.push_back({"cull.visibleCount",
         "storage_buffer<uint>", R5RenderGraphBufferLifetime::Transient,
         R5RenderGraphBufferStorage | R5RenderGraphBufferIndirect |
@@ -227,7 +227,7 @@ void resolves_compute_steps_and_named_buffer_barriers()
         4, 1});
     R5RenderGraphVulkanBufferResource indirect;
     indirect.source = "cull.indirect";
-    indirect.size = 16U * 65'536U;
+    indirect.size = 20U * 65'536U;
     indirect.buffers = {handle<VkBuffer>(80), handle<VkBuffer>(81)};
     source.buffers.push_back(std::move(indirect));
     R5RenderGraphVulkanBufferResource visible_count;
@@ -263,7 +263,7 @@ void resolves_compute_steps_and_named_buffer_barriers()
     source.synchronization_plan.nodes.insert(
         source.synchronization_plan.nodes.begin(), std::move(cull_sync));
     source.vulkan_rendering_plan.nodes[0].operation =
-        R5RenderGraphGraphicsOperation::DrawIndirect;
+        R5RenderGraphGraphicsOperation::DrawIndexedIndirect;
     source.vulkan_rendering_plan.nodes[0].work_source = "cull.indirect";
     source.vulkan_rendering_plan.nodes[0].work_count_source =
         "cull.visibleCount";
@@ -313,6 +313,14 @@ void resolves_compute_steps_and_named_buffer_barriers()
                 handle<VkBuffer>(87) &&
             execution.nodes[0].indirect_max_draw_count == 65'536,
         "compute execution did not preserve graph order or named buffers");
+
+    // The commands of a draw without an index buffer are smaller.
+    source.vulkan_rendering_plan.nodes[0].operation =
+        R5RenderGraphGraphicsOperation::DrawIndirect;
+    require(!resolve_r5_render_graph_frame_execution(source, 1, images,
+                buffers, execution, diagnostics) &&
+            diagnostics.find("command stride") != std::string::npos,
+        "a stream of indexed draws was accepted for draws without indices");
 }
 
 void maps_external_buffers_to_a_new_generations_frame_descriptors()

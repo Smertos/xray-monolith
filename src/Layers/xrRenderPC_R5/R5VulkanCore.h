@@ -541,6 +541,8 @@ private:
         R5VulkanAllocation memory = VK_NULL_HANDLE;
         void* mapped = nullptr;
         VkDeviceSize capacity = 0;
+        // Of the indices that the frame brings.
+        VkDeviceSize indices_offset = 0;
         std::uint64_t static_revision = 0;
         std::vector<R5RenderGraphExternalBuffer> resources;
     };
@@ -615,6 +617,7 @@ private:
     void destroy_skinned_vertices(SkinnedVertexBuffer& target) noexcept;
     bool ensure_skinned_vertex_capacity(
         SkinnedVertexBuffer& target, VkDeviceSize capacity, std::string& diagnostics);
+    bool place_draw_indices(std::string& diagnostics);
     bool place_skinned_draws(std::string& diagnostics);
     MeshHandle publish_mesh(MeshResource&& resource, const char* operation);
     bool queue_ui_draw(const UiDraw& draw, std::vector<UiDrawPacket>& packets) noexcept;

@@ -10,24 +10,24 @@ XRAY_R5_BINDING_sourceDraws StructuredBuffer<R5DrawRecord> sourceDraws;
 XRAY_R5_BINDING_visibleDraws RWStructuredBuffer<R5DrawRecord> visibleDraws;
 #endif
 #ifdef XRAY_R5_BINDING_indirectDraws
-XRAY_R5_BINDING_indirectDraws RWStructuredBuffer<R5IndirectDraw> indirectDraws;
+XRAY_R5_BINDING_indirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> indirectDraws;
 XRAY_R5_BINDING_visibleDrawCount RWStructuredBuffer<uint> visibleDrawCount;
 #endif
 #ifdef XRAY_R5_BINDING_materials
 XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
 #endif
 #ifdef XRAY_R5_BINDING_nearLeafIndirectDraws
-XRAY_R5_BINDING_nearLeafIndirectDraws RWStructuredBuffer<R5IndirectDraw> nearLeafIndirectDraws;
+XRAY_R5_BINDING_nearLeafIndirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> nearLeafIndirectDraws;
 XRAY_R5_BINDING_nearLeafDrawCount RWStructuredBuffer<uint> nearLeafDrawCount;
-XRAY_R5_BINDING_farLeafIndirectDraws RWStructuredBuffer<R5IndirectDraw> farLeafIndirectDraws;
+XRAY_R5_BINDING_farLeafIndirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> farLeafIndirectDraws;
 XRAY_R5_BINDING_farLeafDrawCount RWStructuredBuffer<uint> farLeafDrawCount;
 #endif
 #ifdef XRAY_R5_BINDING_opaqueDraws
 XRAY_R5_BINDING_opaqueDraws RWStructuredBuffer<R5DrawRecord> opaqueDraws;
-XRAY_R5_BINDING_opaqueIndirectDraws RWStructuredBuffer<R5IndirectDraw> opaqueIndirectDraws;
+XRAY_R5_BINDING_opaqueIndirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> opaqueIndirectDraws;
 XRAY_R5_BINDING_opaqueDrawCount RWStructuredBuffer<uint> opaqueDrawCount;
 XRAY_R5_BINDING_alphaDraws RWStructuredBuffer<R5DrawRecord> alphaDraws;
-XRAY_R5_BINDING_alphaIndirectDraws RWStructuredBuffer<R5IndirectDraw> alphaIndirectDraws;
+XRAY_R5_BINDING_alphaIndirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> alphaIndirectDraws;
 XRAY_R5_BINDING_alphaDrawCount RWStructuredBuffer<uint> alphaDrawCount;
 #endif
 
@@ -71,13 +71,21 @@ bool r5_sphere_visible(float4x4 viewProjection, float4 sphere)
                 clipCenter.www + homogeneousExtent));
 }
 
+// firstInstance carries the index of a draw record to SV_InstanceID.
+R5IndexedIndirectDraw r5_indexed_command(R5DrawRecord draw, uint recordIndex)
+{
+    R5IndexedIndirectDraw command;
+    command.indexCount = draw.indexCount;
+    command.instanceCount = 1u;
+    command.firstIndex = draw.firstIndex;
+    command.vertexOffset = draw.vertexOffset;
+    command.firstInstance = recordIndex;
+    return command;
+}
+
 #ifdef XRAY_R5_BINDING_opaqueDraws
 void r5_emit_caster(R5DrawRecord draw, uint materialIndex)
 {
-    R5IndirectDraw command;
-    command.vertexCount = draw.indexCount;
-    command.instanceCount = 1u;
-    command.firstVertex = 0u;
     // The draw family describes geometry, not coverage. Only the material knows
     // whether the opaque stream, which has no fragment stage, may draw it.
     uint streamIndex;
@@ -87,8 +95,7 @@ void r5_emit_caster(R5DrawRecord draw, uint materialIndex)
         if (streamIndex >= XRAY_R5_MAX_DRAWS)
             return;
         alphaDraws[streamIndex] = draw;
-        command.firstInstance = streamIndex;
-        alphaIndirectDraws[streamIndex] = command;
+        alphaIndirectDraws[streamIndex] = r5_indexed_command(draw, streamIndex);
     }
     else
     {
@@ -96,8 +103,7 @@ void r5_emit_caster(R5DrawRecord draw, uint materialIndex)
         if (streamIndex >= XRAY_R5_MAX_DRAWS)
             return;
         opaqueDraws[streamIndex] = draw;
-        command.firstInstance = streamIndex;
-        opaqueIndirectDraws[streamIndex] = command;
+        opaqueIndirectDraws[streamIndex] = r5_indexed_command(draw, streamIndex);
     }
 }
 #endif
@@ -188,17 +194,10 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     r5_emit_caster(draw, draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex);
 #else
-    R5IndirectDraw command;
-    command.vertexCount = draw.indexCount;
-    command.instanceCount = 1u;
-    // The graphics shader pulls indices itself, so SV_VertexID is the local
-    // index-command ordinal. firstInstance carries the draw index to
-    // SV_InstanceID; the signed base vertex is resolved after pulling.
-    command.firstVertex = 0u;
     uint streamIndex;
 #ifdef XRAY_R5_BINDING_nearLeafIndirectDraws
     // The camera has three streams, which all refer to the draws of the scene.
-    command.firstInstance = drawIndex;
+    R5IndexedIndirectDraw command = r5_indexed_command(draw, drawIndex);
     R5MaterialRecord material = materials[draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex];
     if (material.alphaMode == 0u)
@@ -219,8 +218,7 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 #else
     InterlockedAdd(visibleDrawCount[0], 1u, streamIndex);
     visibleDraws[streamIndex] = draw;
-    command.firstInstance = streamIndex;
-    indirectDraws[streamIndex] = command;
+    indirectDraws[streamIndex] = r5_indexed_command(draw, streamIndex);
 #endif
 #endif
 }
