@@ -15,6 +15,7 @@ class demo_info_loader;
 #include "ui/UIWndCallback.h"
 #include "ui_base.h"
 #include "DemoInfo.h"
+#include "MainMenuEscape.h"
 
 namespace gamespy_gp
 {
@@ -67,6 +68,7 @@ class CMainMenu :
 	};
 
 	Flags16 m_Flags;
+	xray::main_menu::EscapeKey m_escape;
 	string_path m_screenshot_name;
 	u32 m_screenshotFrame;
 	void ReadTextureInfo();

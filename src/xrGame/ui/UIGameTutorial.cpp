@@ -10,6 +10,7 @@
 #include "../ai_space.h"
 #include "../../xrEngine/XR_IOConsole.h"
 #include "../UIGameCustom.h"
+#include "../MainMenu.h"
 #include "UIActorMenu.h"
 #include "UIPdaWnd.h"
 
@@ -432,7 +433,8 @@ void CUISequencer::IR_OnKeyboardPress(int dik)
 			CurrentGameUI()->TopInputReceiver()->OnKeyboardAction(dik, WINDOW_KEY_PRESSED);
 			return;
 		}
-		Console->Execute("main_menu");
+		if (!MainMenu()->IsActive())
+			Console->Execute("main_menu");
 		return;
 	}
 
