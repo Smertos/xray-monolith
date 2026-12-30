@@ -76,6 +76,19 @@ bool publish_render_graph_layout(void* context, std::string& diagnostics)
         core->publish_render_graph_layout_at_frame_boundary(diagnostics);
 }
 
+bool publish_render_graph_layout_and_keep_active(void* context, std::string& diagnostics)
+{
+    auto* core = static_cast<VulkanCore*>(context);
+    return core &&
+        core->publish_render_graph_layout_at_frame_boundary(diagnostics, true);
+}
+
+bool switch_to_kept_render_graph(void* context)
+{
+    auto* core = static_cast<VulkanCore*>(context);
+    return core && core->switch_to_kept_render_graph();
+}
+
 bool stage_render_graph_pipelines(void* context,
     const xray::render::r5::R5RenderGraphRenderingPlan& rendering,
     std::string& diagnostics)
@@ -709,6 +722,7 @@ struct R5RenderDeviceRender::Impl
             core->set_sun_shadow_sizes(r5_selected_sun_quality().resolutions);
         if (new_filter || new_shadows)
         {
+            forget_kept_graph();
             graph_settings_wait = true;
             graph_settings_retry_at = 0;
         }
@@ -764,10 +778,25 @@ struct R5RenderDeviceRender::Impl
         return true;
     }
 
+    void forget_kept_graph() noexcept
+    {
+        if (graph_runtime)
+            graph_runtime->forget_kept();
+        if (core)
+            core->forget_kept_render_graph();
+    }
+
+    // The menu and the game have a graph each. To make one of them takes longer than
+    // many frames, so the other one is kept.
     bool switch_render_graph(std::string_view root_path)
     {
         if (!core || !graph_runtime || recording || core->extent().width == 0)
             return false;
+        if (graph_runtime->switch_to_kept(root_path, switch_to_kept_render_graph, core.get()))
+        {
+            gameplay_graph_active = root_path == GameplayRenderGraph;
+            return true;
+        }
         // A level must not appear without the graph of the game, so wait for the rest.
         if (root_path == GameplayRenderGraph && shader_thread.joinable())
         {
@@ -780,8 +809,8 @@ struct R5RenderDeviceRender::Impl
         {
             if (!graph_runtime->stage_reload(root_path, diagnostics,
                     stage_render_graph_layout, core.get()) ||
-                !graph_runtime->publish_pending_at_frame_boundary(diagnostics,
-                    publish_render_graph_layout, core.get()))
+                !graph_runtime->publish_pending_and_keep_active(diagnostics,
+                    publish_render_graph_layout_and_keep_active, core.get()))
             {
                 Msg("! R5 automatic render graph switch rejected: %s",
                     diagnostics.empty() ? "no diagnostic" :
@@ -1143,6 +1172,7 @@ void R5RenderDeviceRender::request_gameplay_graph(bool gameplay) noexcept
     m_impl->gameplay_graph_requested = gameplay;
     m_impl->game_rendered = gameplay;
 }
+void R5RenderDeviceRender::forget_kept_graph() noexcept { m_impl->forget_kept_graph(); }
 void R5RenderDeviceRender::ClearTarget() {}
 void R5RenderDeviceRender::SetCacheXform(Fmatrix& view, Fmatrix& projection)
 {

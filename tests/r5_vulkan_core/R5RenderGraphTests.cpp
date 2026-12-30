@@ -444,6 +444,54 @@ bool stages_and_publishes_vfs_graphs_at_an_explicit_boundary()
                   "a boundary without a pending graph must be a no-op");
 }
 
+bool a_kept_graph_comes_back_without_its_files()
+{
+    MemoryGraphVfs vfs = graph_vfs();
+    vfs.files["graphs/menu.json"] = vfs.files.at("graphs/game.json");
+    R5RenderGraphRuntime runtime(MemoryGraphVfs::read, &vfs, builtins());
+    std::string diagnostics;
+    bool backend = true;
+    const auto publish = [](void* context, std::string&) { return *static_cast<bool*>(context); };
+    const auto change = [](void* context) { return *static_cast<bool*>(context); };
+    const auto stage = [&](const char* path) { return runtime.stage_reload(path, diagnostics); };
+    if (!expect(stage("graphs/menu.json") && runtime.publish_pending_at_frame_boundary(), "the menu must publish") ||
+        !expect(!runtime.switch_to_kept("graphs/menu.json", change, &backend), "nothing is kept yet"))
+        return false;
+
+    backend = false;
+    if (!expect(stage("graphs/game.json") &&
+                !runtime.publish_pending_and_keep_active(diagnostics, publish, &backend) &&
+                runtime.active() && runtime.active()->root_path == "graphs/menu.json",
+            "a refused graph must leave the active one"))
+        return false;
+    backend = true;
+    if (!expect(runtime.publish_pending_and_keep_active(diagnostics, publish, &backend), "the game must publish"))
+        return false;
+
+    vfs.files.clear();
+    backend = false;
+    if (!expect(!runtime.switch_to_kept("graphs/menu.json", change, &backend) &&
+                runtime.active()->root_path == "graphs/game.json", "the backend must be able to refuse"))
+        return false;
+    backend = true;
+    for (const char* path : {"graphs/menu.json", "graphs/game.json", "graphs/menu.json"})
+    {
+        if (!expect(runtime.switch_to_kept(path, change, &backend) && runtime.active()->root_path == path,
+                "each graph must come back"))
+            return false;
+    }
+    runtime.forget_kept();
+    if (!expect(!runtime.switch_to_kept("graphs/game.json", change, &backend), "a forgotten graph came back"))
+        return false;
+
+    vfs = graph_vfs();
+    return expect(stage("graphs/game.json") &&
+                runtime.publish_pending_and_keep_active(diagnostics, publish, &backend) &&
+                stage("graphs/game.json") && runtime.publish_pending_at_frame_boundary() &&
+                !runtime.switch_to_kept("graphs/menu.json", change, &backend),
+        "a reload must also make the kept graph again");
+}
+
 bool preserves_good_reload_state_after_candidate_failures()
 {
     MemoryGraphVfs vfs = graph_vfs();
@@ -605,6 +653,7 @@ int R5RenderGraphTests(int, char**)
                     rejects_cycles_and_invalid_frame_contracts() &&
                     orders_in_place_writers_after_earlier_readers() &&
                     stages_and_publishes_vfs_graphs_at_an_explicit_boundary() &&
+                    a_kept_graph_comes_back_without_its_files() &&
                     preserves_good_reload_state_after_candidate_failures();
     return ok ? 0 : 1;
 }

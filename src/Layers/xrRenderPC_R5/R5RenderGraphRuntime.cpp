@@ -294,6 +294,7 @@ bool R5RenderGraphRuntime::publish_pending_at_frame_boundary() noexcept
         return false;
     pending_->generation = next_generation_++;
     active_ = std::move(pending_);
+    kept_.reset();
     return true;
 }
 
@@ -320,6 +321,31 @@ bool R5RenderGraphRuntime::publish_pending_at_frame_boundary(
     }
     pending_->generation = next_generation_++;
     active_ = std::move(pending_);
+    kept_.reset();
+    return true;
+}
+
+bool R5RenderGraphRuntime::publish_pending_and_keep_active(
+    std::string& diagnostics,
+    R5RenderGraphBackendPublishCallback publish_backend,
+    void* publish_context)
+{
+    std::unique_ptr<R5LoadedRenderGraph> replaced = std::move(active_);
+    if (!publish_pending_at_frame_boundary(diagnostics, publish_backend, publish_context))
+    {
+        active_ = std::move(replaced);
+        return false;
+    }
+    kept_ = std::move(replaced);
+    return true;
+}
+
+bool R5RenderGraphRuntime::switch_to_kept(std::string_view root_path,
+    R5RenderGraphBackendSwitchCallback switch_backend, void* switch_context)
+{
+    if (!kept_ || kept_->root_path != root_path || !switch_backend(switch_context))
+        return false;
+    std::swap(active_, kept_);
     return true;
 }
 

@@ -3572,6 +3572,8 @@ void R5RenderInterface::level_Unload()
 {
     m_impl->texture_retention.level_unloaded();
     m_impl->device.forget_save_picture();
+    // The main menu does not need the images of the game.
+    m_impl->device.forget_kept_graph();
     clear_static_wallmarks();
     // The objects of the level are gone, so nothing can still use their models.
     destroy_pooled_models();

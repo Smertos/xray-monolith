@@ -18,6 +18,7 @@
 #include "R5RenderInterface.h"
 #include "R5SkeletalVisual.h"
 #include "R5UIShader.h"
+#include "../../src/Layers/xrRender/xrRender_console.h"
 #include "xrCDB/ISpatial.h"
 #include "Properties.h"
 #include "xrLevel.h"
@@ -855,11 +856,22 @@ void the_shaders_of_the_game_are_ready_before_its_graph(Renderer& renderer)
     require(compiled_shaders(graph_reports[1]) > 50, "the thread did not compile: " + graph_reports[1]);
     require(compiled_shaders(graph_reports[2]) == menu, "the switch had to compile: " + graph_reports[2]);
 
-    // The switch still sees a changed shader, and names the one that is wrong.
+    // Each graph is made once, until a setting changes that is a part of it.
+    draw(false);
+    draw(true);
+    draw(false);
+    require(graph_reports.size() == 3, "a graph was made again: " + graph_reports.back());
+    ps_r__tf_Mipbias += .5f;
+    draw(false);
+    draw(true);
+    require(graph_reports.size() == 4 && warnings.empty(), "the graph of the game has old settings");
+
+    // After a reload, the switch sees a changed shader, and names the one that is wrong.
     draw(false);
     const std::string path = "gamedata/shaders/r5/post/smaa.hlsl";
     const std::string shader = read_text(path);
     save(path, shader + "\nthis is wrong\n");
+    require(renderer.device.ReloadShaders(), "the shaders of the menu were not loaded again");
     draw(true);
     require(warnings.size() == 1 && warnings[0].find("graph switch rejected") != std::string::npos &&
             warnings[0].find("smaa.hlsl") != std::string::npos,
