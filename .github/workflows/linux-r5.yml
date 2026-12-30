@@ -68,6 +68,8 @@ jobs:
       LINKER: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'DEFAULT' || 'MOLD' }}
       # Optimizing takes about 40% of the compile time. Only the nightly run does it.
       OPTIMIZATION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-O3' || '-O0' }}
+      # Optimizing across all sources makes the main thread about 4% faster.
+      LTO: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'ON' || 'OFF' }}
 
     steps:
       # These mostly wait for the network.
@@ -135,7 +137,8 @@ jobs:
           cmake --preset $PRESET -DXRAY_UNITY_BUILD=$UNITY_BUILD \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_C_FLAGS_RELEASE="$OPTIMIZATION -DNDEBUG" -DCMAKE_CXX_FLAGS_RELEASE="$OPTIMIZATION -DNDEBUG" \
-            -DCMAKE_REQUIRE_FIND_PACKAGE_PNG=ON -DCMAKE_LINKER_TYPE=$LINKER
+            -DCMAKE_REQUIRE_FIND_PACKAGE_PNG=ON -DCMAKE_LINKER_TYPE=$LINKER \
+            -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=$LTO
 
       # Each of these flags lets the compiler accept more than ISO C++.
       - name: Check the C++ standard

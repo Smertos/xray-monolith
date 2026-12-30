@@ -145,6 +145,10 @@ add_library(lua51 STATIC
 )
 
 xray_apply_target_defaults(lua51)
+# Lua reports errors by unwinding through C++ functions. With link-time
+# optimization, GCC takes this C code as code that never throws. Then the caller
+# has no way to unwind, and a script error ends the game.
+set_target_properties(lua51 PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 set_target_properties(lua51 PROPERTIES OUTPUT_NAME lua51)
 
 target_compile_definitions(lua51
