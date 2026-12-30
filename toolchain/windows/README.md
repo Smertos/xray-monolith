@@ -76,6 +76,7 @@ program on Windows, so static checks and special tests look for them:
 | --- | --- |
 | A wrong structure size, member offset or constant | `static_assert` against `reference/layouts.tsv` and `constants.tsv` |
 | An import that an old Windows version does not have | Every import is in `reference/exports.tsv`, with its first Windows version |
+| A mathematical function works in some calls only, because it is inline in `math.h` | Every function of `math.h` is in a library, and `math` calls it |
 | `free()` of a block from `_aligned_malloc()` | Headers do not declare `aligned_alloc`. `allocation_check.c` tags blocks and stops the program |
 | An uncaught exception does not reach the terminate handler | `crash throw`, `crash throw-thread`, `crash noexcept` |
 | No crash report after a stack overflow | `crash stack`, `crash stack-thread`, and an unwind entry for every function that moves the stack pointer |
@@ -128,8 +129,10 @@ would select `windows.h`. Use this pattern in engine code:
 ```
 
 If new engine code needs a C or POSIX function that is missing, add it to
-`sysroot/include` and `sysroot/src`. If it needs a Windows function, also add the
-function to `sysroot/def` and `reference/exports.tsv`.
+`sysroot/include` and `sysroot/src`. Do not make a function inline in `math.h`:
+libc++ uses `__builtin_ldexpf`, and Clang turns it into a call to `ldexpf`. If the
+code needs a Windows function, also add the function to `sysroot/def` and
+`reference/exports.tsv`.
 
 ## When you change the LLVM version
 

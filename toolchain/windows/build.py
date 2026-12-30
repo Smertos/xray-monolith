@@ -186,7 +186,7 @@ def build_sysroot():
         lines.append(f"build {SYSROOT}/lib/lib{name}.a: ar {' '.join(objects)}")
 
     builtins, unwind, abi, libcxx = llvm / "compiler-rt/lib/builtins", llvm / "libunwind", llvm / "libcxxabi", llvm / "libcxx/src"
-    library("xwcrt", sorted((HERE / "sysroot/src").iterdir()), "-Wall -Wextra")
+    library("xwcrt", sorted((HERE / "sysroot/src").iterdir()), "-Wall -Wextra -fno-builtin")
     library("builtins", [builtins / f"{name}.c" for name in BUILTINS] + [builtins / "cpu_model/x86.c"], f"-I{builtins}")
     library("unwind", [unwind / "src" / name for name in UNWIND],
             f"-I{unwind}/include -D_LIBUNWIND_IS_NATIVE_ONLY -D_LIBUNWIND_REMEMBER_HEAP_ALLOC -D_LIBUNWIND_DISABLE_VISIBILITY_ANNOTATIONS -fno-rtti -fms-extensions")
@@ -272,6 +272,12 @@ def check_reference():
         source = OUT / "tests/forbidden.cpp"
         write(source, f"#include <stdlib.h>\n#include <malloc.h>\nvoid* block = (void*){function};\n")
         expect(clang(source, "-fsyntax-only", capture_output=True).returncode != 0, f"{function} must not exist")
+
+    # libc++ uses __builtin_ldexpf and others. Clang makes them calls that do not see an inline function in math.h.
+    declared = set(re.findall(r"(\w+)\([^()]*\)(?:;| {)", (SYSROOT / "include/math.h").read_text()))
+    symbols = subprocess.run(["llvm-nm", "--defined-only", "--format=just-symbols", "--quiet", *(SYSROOT / "lib").iterdir()], check=True, capture_output=True, text=True).stdout
+    missing = declared - set(symbols.split())
+    expect("ldexpf" in declared and not missing, f"math.h has functions that are in no library: {' '.join(sorted(missing))}")
     print("reference checks passed")
 
 
@@ -360,6 +366,7 @@ def test():
     cases = [
         ("c_runtime", ["argument one"], {0}, "passed"),
         ("cxx_runtime", [], {0}, "failures=0"),
+        ("math", [], {0}, "failures=0"),
         ("paths", [], {0}, "failures=0"),
         ("exit_output", [], {0}, "text without a line feed or a flush"),
         ("exit_order", [], {0}, "thread_local static"),

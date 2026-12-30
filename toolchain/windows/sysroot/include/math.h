@@ -1,7 +1,9 @@
 #ifndef XW_MATH_H
 #define XW_MATH_H
 #include <_xw.h>
-/* long double is 64-bit on x86_64-windows-itanium, so every *l is the double. */
+/* long double is double here. src/mathx.c has the functions that ucrtbase.dll
+ * does not export. They must be real symbols: libc++ uses __builtin_ldexpf
+ * and others, and Clang turns these into calls that do not see an inline function. */
 typedef float float_t;
 typedef double double_t;
 #define HUGE_VAL __builtin_huge_val()
@@ -45,63 +47,63 @@ typedef double double_t;
 #define islessgreater(x, y) __builtin_islessgreater(x, y)
 #define isunordered(x, y) __builtin_isunordered(x, y)
 XW_BEGIN
-double acos(double); float acosf(float); XW_INLINE long double acosl(long double x) { return acos((double)x); }
-double acosh(double); float acoshf(float); XW_INLINE long double acoshl(long double x) { return acosh((double)x); }
-double asin(double); float asinf(float); XW_INLINE long double asinl(long double x) { return asin((double)x); }
-double asinh(double); float asinhf(float); XW_INLINE long double asinhl(long double x) { return asinh((double)x); }
-double atan(double); float atanf(float); XW_INLINE long double atanl(long double x) { return atan((double)x); }
-double atanh(double); float atanhf(float); XW_INLINE long double atanhl(long double x) { return atanh((double)x); }
-double cbrt(double); float cbrtf(float); XW_INLINE long double cbrtl(long double x) { return cbrt((double)x); }
-double ceil(double); float ceilf(float); XW_INLINE long double ceill(long double x) { return ceil((double)x); }
-double cos(double); float cosf(float); XW_INLINE long double cosl(long double x) { return cos((double)x); }
-double cosh(double); float coshf(float); XW_INLINE long double coshl(long double x) { return cosh((double)x); }
-double erf(double); float erff(float); XW_INLINE long double erfl(long double x) { return erf((double)x); }
-double erfc(double); float erfcf(float); XW_INLINE long double erfcl(long double x) { return erfc((double)x); }
-double exp(double); float expf(float); XW_INLINE long double expl(long double x) { return exp((double)x); }
-double exp2(double); float exp2f(float); XW_INLINE long double exp2l(long double x) { return exp2((double)x); }
-double expm1(double); float expm1f(float); XW_INLINE long double expm1l(long double x) { return expm1((double)x); }
-double floor(double); float floorf(float); XW_INLINE long double floorl(long double x) { return floor((double)x); }
-double lgamma(double); float lgammaf(float); XW_INLINE long double lgammal(long double x) { return lgamma((double)x); }
-double log(double); float logf(float); XW_INLINE long double logl(long double x) { return log((double)x); }
-double log10(double); float log10f(float); XW_INLINE long double log10l(long double x) { return log10((double)x); }
-double log1p(double); float log1pf(float); XW_INLINE long double log1pl(long double x) { return log1p((double)x); }
-double log2(double); float log2f(float); XW_INLINE long double log2l(long double x) { return log2((double)x); }
-double logb(double); float logbf(float); XW_INLINE long double logbl(long double x) { return logb((double)x); }
-double nearbyint(double); float nearbyintf(float); XW_INLINE long double nearbyintl(long double x) { return nearbyint((double)x); }
-double rint(double); float rintf(float); XW_INLINE long double rintl(long double x) { return rint((double)x); }
-double round(double); float roundf(float); XW_INLINE long double roundl(long double x) { return round((double)x); }
-double sin(double); float sinf(float); XW_INLINE long double sinl(long double x) { return sin((double)x); }
-double sinh(double); float sinhf(float); XW_INLINE long double sinhl(long double x) { return sinh((double)x); }
-double sqrt(double); float sqrtf(float); XW_INLINE long double sqrtl(long double x) { return sqrt((double)x); }
-double tan(double); float tanf(float); XW_INLINE long double tanl(long double x) { return tan((double)x); }
-double tanh(double); float tanhf(float); XW_INLINE long double tanhl(long double x) { return tanh((double)x); }
-double tgamma(double); float tgammaf(float); XW_INLINE long double tgammal(long double x) { return tgamma((double)x); }
-double trunc(double); float truncf(float); XW_INLINE long double truncl(long double x) { return trunc((double)x); }
-double atan2(double, double); float atan2f(float, float); XW_INLINE long double atan2l(long double x, long double y) { return atan2((double)x, (double)y); }
-double copysign(double, double); float copysignf(float, float); XW_INLINE long double copysignl(long double x, long double y) { return copysign((double)x, (double)y); }
-double fdim(double, double); float fdimf(float, float); XW_INLINE long double fdiml(long double x, long double y) { return fdim((double)x, (double)y); }
-double fmax(double, double); float fmaxf(float, float); XW_INLINE long double fmaxl(long double x, long double y) { return fmax((double)x, (double)y); }
-double fmin(double, double); float fminf(float, float); XW_INLINE long double fminl(long double x, long double y) { return fmin((double)x, (double)y); }
-double fmod(double, double); float fmodf(float, float); XW_INLINE long double fmodl(long double x, long double y) { return fmod((double)x, (double)y); }
-double nextafter(double, double); float nextafterf(float, float); XW_INLINE long double nextafterl(long double x, long double y) { return nextafter((double)x, (double)y); }
-double pow(double, double); float powf(float, float); XW_INLINE long double powl(long double x, long double y) { return pow((double)x, (double)y); }
-double remainder(double, double); float remainderf(float, float); XW_INLINE long double remainderl(long double x, long double y) { return remainder((double)x, (double)y); }
-double fabs(double); XW_INLINE float fabsf(float x) { return __builtin_fabsf(x); } XW_INLINE long double fabsl(long double x) { return __builtin_fabs((double)x); }
+double acos(double); float acosf(float); long double acosl(long double);
+double acosh(double); float acoshf(float); long double acoshl(long double);
+double asin(double); float asinf(float); long double asinl(long double);
+double asinh(double); float asinhf(float); long double asinhl(long double);
+double atan(double); float atanf(float); long double atanl(long double);
+double atanh(double); float atanhf(float); long double atanhl(long double);
+double cbrt(double); float cbrtf(float); long double cbrtl(long double);
+double ceil(double); float ceilf(float); long double ceill(long double);
+double cos(double); float cosf(float); long double cosl(long double);
+double cosh(double); float coshf(float); long double coshl(long double);
+double erf(double); float erff(float); long double erfl(long double);
+double erfc(double); float erfcf(float); long double erfcl(long double);
+double exp(double); float expf(float); long double expl(long double);
+double exp2(double); float exp2f(float); long double exp2l(long double);
+double expm1(double); float expm1f(float); long double expm1l(long double);
+double floor(double); float floorf(float); long double floorl(long double);
+double lgamma(double); float lgammaf(float); long double lgammal(long double);
+double log(double); float logf(float); long double logl(long double);
+double log10(double); float log10f(float); long double log10l(long double);
+double log1p(double); float log1pf(float); long double log1pl(long double);
+double log2(double); float log2f(float); long double log2l(long double);
+double logb(double); float logbf(float); long double logbl(long double);
+double nearbyint(double); float nearbyintf(float); long double nearbyintl(long double);
+double rint(double); float rintf(float); long double rintl(long double);
+double round(double); float roundf(float); long double roundl(long double);
+double sin(double); float sinf(float); long double sinl(long double);
+double sinh(double); float sinhf(float); long double sinhl(long double);
+double sqrt(double); float sqrtf(float); long double sqrtl(long double);
+double tan(double); float tanf(float); long double tanl(long double);
+double tanh(double); float tanhf(float); long double tanhl(long double);
+double tgamma(double); float tgammaf(float); long double tgammal(long double);
+double trunc(double); float truncf(float); long double truncl(long double);
+double atan2(double, double); float atan2f(float, float); long double atan2l(long double, long double);
+double copysign(double, double); float copysignf(float, float); long double copysignl(long double, long double);
+double fdim(double, double); float fdimf(float, float); long double fdiml(long double, long double);
+double fmax(double, double); float fmaxf(float, float); long double fmaxl(long double, long double);
+double fmin(double, double); float fminf(float, float); long double fminl(long double, long double);
+double fmod(double, double); float fmodf(float, float); long double fmodl(long double, long double);
+double nextafter(double, double); float nextafterf(float, float); long double nextafterl(long double, long double);
+double pow(double, double); float powf(float, float); long double powl(long double, long double);
+double remainder(double, double); float remainderf(float, float); long double remainderl(long double, long double);
+double fabs(double); float fabsf(float); long double fabsl(long double);
 double _hypot(double, double); float _hypotf(float, float);
-XW_INLINE double hypot(double x, double y) { return _hypot(x, y); } XW_INLINE float hypotf(float x, float y) { return _hypotf(x, y); } XW_INLINE long double hypotl(long double x, long double y) { return _hypot((double)x, (double)y); }
-double frexp(double, int*); XW_INLINE float frexpf(float x, int* e) { return (float)frexp(x, e); } XW_INLINE long double frexpl(long double x, int* e) { return frexp((double)x, e); }
-double ldexp(double, int); XW_INLINE float ldexpf(float x, int e) { return (float)ldexp(x, e); } XW_INLINE long double ldexpl(long double x, int e) { return ldexp((double)x, e); }
-double modf(double, double*); float modff(float, float*); XW_INLINE long double modfl(long double x, long double* p) { double i, r = modf((double)x, &i); *p = i; return r; }
-double fma(double, double, double); float fmaf(float, float, float); XW_INLINE long double fmal(long double x, long double y, long double z) { return fma((double)x, (double)y, (double)z); }
-double nan(const char*); float nanf(const char*); XW_INLINE long double nanl(const char* s) { return nan(s); }
-double remquo(double, double, int*); float remquof(float, float, int*); XW_INLINE long double remquol(long double x, long double y, int* q) { return remquo((double)x, (double)y, q); }
-double nexttoward(double, long double); float nexttowardf(float, long double); XW_INLINE long double nexttowardl(long double x, long double y) { return nextafter((double)x, (double)y); }
-double scalbn(double, int); float scalbnf(float, int); XW_INLINE long double scalbnl(long double x, int n) { return scalbn((double)x, n); }
-double scalbln(double, long); float scalblnf(float, long); XW_INLINE long double scalblnl(long double x, long n) { return scalbln((double)x, n); }
-int ilogb(double); int ilogbf(float); XW_INLINE int ilogbl(long double x) { return ilogb((double)x); }
-long lrint(double); long lrintf(float); XW_INLINE long lrintl(long double x) { return lrint((double)x); }
-long lround(double); long lroundf(float); XW_INLINE long lroundl(long double x) { return lround((double)x); }
-long long llrint(double); long long llrintf(float); XW_INLINE long long llrintl(long double x) { return llrint((double)x); }
-long long llround(double); long long llroundf(float); XW_INLINE long long llroundl(long double x) { return llround((double)x); }
+double hypot(double, double); float hypotf(float, float); long double hypotl(long double, long double);
+double frexp(double, int*); float frexpf(float, int*); long double frexpl(long double, int*);
+double ldexp(double, int); float ldexpf(float, int); long double ldexpl(long double, int);
+double modf(double, double*); float modff(float, float*); long double modfl(long double, long double*);
+double fma(double, double, double); float fmaf(float, float, float); long double fmal(long double, long double, long double);
+double nan(const char*); float nanf(const char*); long double nanl(const char*);
+double remquo(double, double, int*); float remquof(float, float, int*); long double remquol(long double, long double, int*);
+double nexttoward(double, long double); float nexttowardf(float, long double); long double nexttowardl(long double, long double);
+double scalbn(double, int); float scalbnf(float, int); long double scalbnl(long double, int);
+double scalbln(double, long); float scalblnf(float, long); long double scalblnl(long double, long);
+int ilogb(double); int ilogbf(float); int ilogbl(long double);
+long lrint(double); long lrintf(float); long lrintl(long double);
+long lround(double); long lroundf(float); long lroundl(long double);
+long long llrint(double); long long llrintf(float); long long llrintl(long double);
+long long llround(double); long long llroundf(float); long long llroundl(long double);
 XW_END
 #endif
