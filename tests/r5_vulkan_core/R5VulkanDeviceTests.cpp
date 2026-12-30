@@ -7703,6 +7703,46 @@ void GrassBladesMatchR4()
     Require(strongest(.5f, .5f) == 0, "the scene does not hide the grass behind it");
 }
 
+// R4 has 1% to 100% of its drops, by the density of the rain.
+void RainHasTheDropsOfR4()
+{
+    ColorDevice device;
+    device.set_environment(DaylightScene());
+    look_along_z(device.frame);
+    device.frame.time_and_frame[1] = .05f;
+    device.images.rain_texture = device.create_solid({1, 1, 1}, false, .06f);
+    constexpr float Depth = 50;
+    device.add_draw(device.core.create_sampled_opaque_material(device.create_solid({0, 0, 0})),
+        Depth, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque, 0,
+        {{{-Depth, -Depth}, {3 * Depth, -Depth}, {-Depth, 3 * Depth}}});
+    // The mean of a second of rain, after the frames that it takes to change.
+    const auto brightness = [&](float density, float wind, int settle = 40, int frames = 20) {
+        device.frame.rain_color_and_density = {1, 1, 1, density};
+        device.frame.weather_wind[2] = wind;
+        double sum = 0;
+        for (int frame = -settle; frame != frames; ++frame)
+        {
+            const Image image = device.render_colors();
+            for (const auto& pixel : image.pixels)
+                sum += frame < 0 ? 0. : pixel[1];
+        }
+        return sum / frames / (Image::Width * Image::Height);
+    };
+    const double dry = brightness(0, 1);
+    const double light = brightness(.1f, 1) - dry;
+    const double calm = brightness(1, 0) - dry;
+    const double storm = brightness(1, 1) - dry;
+    // The drops of the storm fall to their end.
+    const double after = brightness(.1f, 1, 0, 1) - dry;
+    Log.write("rain: storm " + std::to_string(storm) + ", calm " + std::to_string(calm) + ", light " +
+        std::to_string(light) + ", after the storm " + std::to_string(after));
+    Require(storm > .02, "a storm is not visible");
+    Require(calm > storm * .75, "rain in calm air has too few drops");
+    // 11% of the drops, each half as long and half as bright.
+    Require(light > storm * .01 && light < storm * .1, "light rain has a wrong number of drops");
+    Require(after > storm * .15, "drops vanish when the rain gets lighter");
+}
+
 void WetSurfacesMatchR4()
 {
     ColorDevice device;
@@ -10949,6 +10989,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("GrassMatchesR4", GrassMatchesR4);
     Run("GrassBladesMatchR4", GrassBladesMatchR4);
     Run("AnimatedModelsMatchR4", AnimatedModelsMatchR4);
+    Run("RainHasTheDropsOfR4", RainHasTheDropsOfR4);
     Run("WetSurfacesMatchR4", WetSurfacesMatchR4);
     Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
     Run("BordersOfLampMapsAreNotRead", BordersOfLampMapsAreNotRead);
