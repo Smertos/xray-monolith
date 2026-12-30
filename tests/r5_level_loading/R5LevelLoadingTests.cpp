@@ -221,7 +221,9 @@ enum Shader : u16
     Wall,
     Tree,
     Glass,
-    TreeWithoutTexture
+    TreeWithoutTexture,
+    Leaves,
+    EmptyLeaves
 };
 
 constexpr const char* LeftOut = "left out";
@@ -244,7 +246,7 @@ const std::vector<Visual>& visuals()
 {
     static const std::vector<Visual> list = {
         // Contains itself and a visual that does not exist.
-        {MT_HIERRARHY, None, Walls, 0, 0, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 99}},
+        {MT_HIERRARHY, None, Walls, 0, 0, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 99}},
         {MT_NORMAL, Wall, Walls, 3, 0},
         {MT_NORMAL, Wall, Walls, 7, 3},
         {MT_TREE_ST, Tree, Trees, 3, 0},
@@ -260,6 +262,8 @@ const std::vector<Visual>& visuals()
         {MT_NORMAL, Wall, Walls, 3, 0, {}, "unknown version", 1.f, 1},
         {MT_NORMAL, Wall, Walls, 3, 0},
         {MT_TREE_ST, Glass, Trees, 3, 0, {}, LeftOut},
+        {MT_TREE_ST, Leaves, Trees, 3, 0},
+        {MT_TREE_ST, EmptyLeaves, Trees, 3, 0},
     };
     return list;
 }
@@ -313,9 +317,9 @@ void save_level(const std::string& path)
 {
     CMemoryWriter level;
     chunk(level, fsL_SHADERS, [&] {
-        level.w_u32(5);
+        level.w_u32(7);
         for (LPCSTR name : {"", "default/wall", "trees\\test/tree", "models\\window/wall",
-                 "trees\\test/missing"})
+                 "trees\\test/missing", "leaves\\test/tree", "leaves\\test/empty"})
             level.w_stringZ(name);
     });
     chunk(level, fsL_VISUALS, [&] {
@@ -434,6 +438,7 @@ std::vector<std::string> small_level_textures(int level)
 void save_small_levels(const std::string& data)
 {
     save_texture(data + "textures/effect.dds");
+    save_texture(data + "textures/empty.dds", 0x00ffffff);
     for (int index = 0; index != SmallLevels; ++index)
     {
         const std::vector<std::string> textures = small_level_textures(index);
@@ -705,47 +710,82 @@ void animated_models_get_their_mesh_when_they_are_seen(Renderer& renderer)
         frame();
 }
 
+// What the camera draws from there.
+std::vector<xray::render::r5::R5CapturedDraws> look_from(Renderer& renderer, float z)
+{
+    TestObject object(renderer.render.getSector(0));
+    // The bounds of the test model reach around the occluder.
+    object.spatial.sphere.set({0.f, 0.f, 0.f}, 1.f);
+    Fmatrix view;
+    Fmatrix projection;
+    view.build_camera_dir({.5f, .5f, z}, {0.f, 0.f, 1.f}, {0.f, 1.f, 0.f});
+    projection.build_projection(deg2rad(60.f), 1.f, .1f, 100.f);
+    Device.vCameraPosition.set(.5f, .5f, z);
+    Device.mProjectHud = projection;
+    Device.mFullTransform.mul(projection, view);
+    renderer.device.Begin();
+    renderer.render.set_view_projection(view, projection);
+    renderer.render.capture_draws();
+    renderer.render.Calculate();
+    auto draws = renderer.render.take_captured_draws();
+    std::erase_if(draws, [](const auto& draw) { return !draw.camera; });
+    renderer.device.End();
+    return draws;
+}
+
+void an_empty_cutout_is_not_drawn(Renderer& renderer)
+{
+    renderer.load("damaged");
+    // How often a shader draws a texture, once that is loaded.
+    const auto count = [&](const std::string& shader, const std::string& texture) {
+        for (int frame = 0; frame != 1000 && !renderer.render.ready_to_show(); ++frame)
+        {
+            require(renderer.render.drain_released_resources(), "resources were not collected");
+            look_from(renderer, -8.f);
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        std::uint32_t draws = 0;
+        for (const auto& draw : look_from(renderer, -8.f))
+            draws += draw.shader == shader && draw.texture == texture ? draw.count : 0;
+        return draws;
+    };
+    require(count("leaves\\test", "tree") == 1 && count("leaves\\test", "empty") == 0,
+        "a tree without a visible leaf is drawn");
+    IRenderVisual* wall = renderer.render.getVisual(1);
+    wall->SetShaderTexture("leaves\\test", "empty");
+    require(count("leaves\\test", "empty") == 0, "a wall without a visible pixel is drawn");
+    wall->SetShaderTexture("default", "empty");
+    require(count("default", "empty") == 1, "a wall without an alpha test vanished");
+    wall->ResetShaderTexture();
+    renderer.render.level_Unload();
+}
+
 void occluders_hide_what_is_behind_them(Renderer& renderer)
 {
-    // The number of draws that the camera sees, of the level and of an object.
-    const auto look_from = [&](float z) {
-        TestObject object(renderer.render.getSector(0));
-        // The bounds of the test model reach around the occluder.
-        object.spatial.sphere.set({0.f, 0.f, 0.f}, 1.f);
-        Fmatrix view;
-        Fmatrix projection;
-        view.build_camera_dir({.5f, .5f, z}, {0.f, 0.f, 1.f}, {0.f, 1.f, 0.f});
-        projection.build_projection(deg2rad(60.f), 1.f, .1f, 100.f);
-        Device.vCameraPosition.set(.5f, .5f, z);
-        Device.mProjectHud = projection;
-        Device.mFullTransform.mul(projection, view);
-        renderer.device.Begin();
-        renderer.render.set_view_projection(view, projection);
-        renderer.render.capture_draws();
-        renderer.render.Calculate();
+    // The number of draws, of the level and of an object.
+    const auto count_from = [&](float z) {
         std::array<std::uint32_t, 2> seen = {};
-        for (const auto& draws : renderer.render.take_captured_draws())
+        for (const auto& draw : look_from(renderer, z))
         {
-            if (draws.camera && draws.object == "level")
-                seen[0] += draws.count;
-            else if (draws.camera && draws.object == "test_stalker")
-                seen[1] += draws.count;
+            if (draw.object == "level")
+                seen[0] += draw.count;
+            else if (draw.object == "test_stalker")
+                seen[1] += draw.count;
         }
-        renderer.device.End();
         return seen;
     };
     require(renderer.load("small_0") == 0, "the open level was refused");
-    const auto open = look_from(-8.f);
+    const auto open = count_from(-8.f);
     require(open[0] != 0 && open[1] == 1, "the camera sees nothing without an occluder");
     renderer.render.level_Unload();
     require(renderer.load("hidden") == 0, "the level with an occluder was refused");
-    const auto hidden = look_from(-8.f);
+    const auto hidden = count_from(-8.f);
     require(hidden == std::array<std::uint32_t, 2>{0, 0}, "the camera sees " + std::to_string(hidden[0]) +
         " draws of the level and " + std::to_string(hidden[1]) + " of an object behind an occluder");
-    require(look_from(-1.5f) == open, "an occluder behind the camera hides something");
+    require(count_from(-1.5f) == open, "an occluder behind the camera hides something");
     renderer.render.level_Unload();
     require(renderer.load("small_0") == 0, "the open level was refused");
-    require(look_from(-8.f) == open, "the occluder of the last level stayed");
+    require(count_from(-8.f) == open, "the occluder of the last level stayed");
     renderer.render.level_Unload();
 }
 
@@ -1146,6 +1186,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
         a_level_is_ready_when_all_is_there(renderer);
         animated_models_get_their_mesh_when_they_are_seen(renderer);
         occluders_hide_what_is_behind_them(renderer);
+        an_empty_cutout_is_not_drawn(renderer);
         a_capture_is_a_complete_folder(renderer);
         the_interface_shows_old_textures();
         unknown_particles_do_not_end_the_game(renderer);

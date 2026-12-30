@@ -374,6 +374,20 @@ enum class R4MaterialRecipe : std::uint8_t
     Lod,
 };
 
+// A pixel exists if its alpha reaches this. 0 means that there is no test.
+// R4 lod.ps clips at 96, and everything else at def_aref.
+constexpr std::uint8_t r5_alpha_reference(R4MaterialRecipe recipe) noexcept
+{
+    switch (recipe)
+    {
+    case R4MaterialRecipe::Lod: return 96;
+    case R4MaterialRecipe::AlphaTest:
+    case R4MaterialRecipe::TreeWindBlend:
+    case R4MaterialRecipe::TreeStaticBlend: return 200;
+    default: return 0;
+    }
+}
+
 // Per-texture and per-shader inputs of R4's diffuse lighting.
 struct R4SurfaceLighting
 {
@@ -823,6 +837,8 @@ struct SampledImageInfo
     std::uint32_t array_layers = 0;
     bool cube = false;
     bool srgb = false;
+    // No texel has more, at any size.
+    std::uint8_t largest_alpha = 255;
 };
 
 enum class UiTopology : std::uint8_t

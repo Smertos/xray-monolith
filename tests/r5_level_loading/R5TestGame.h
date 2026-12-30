@@ -31,48 +31,53 @@ inline void save(const std::string& path, const std::string& text)
     std::ofstream(path, std::ios::binary) << text;
 }
 
-// One white pixel, 32 bits.
-inline void save_texture(const std::string& path)
+// One pixel, 32 bits.
+inline void save_texture(const std::string& path, u32 pixel = 0xffffffff)
 {
     CMemoryWriter dds;
     dds.w("DDS ", 4);
     const u32 header[31] = {124, 0x100f, 1, 1, 4, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         32, 0x41, 0, 32, 0x00ff0000, 0x0000ff00, 0x000000ff, 0xff000000, 0x1000};
     dds.w(header, sizeof(header));
-    dds.w_u32(0xffffffff);
+    dds.w_u32(pixel);
     save(path, dds);
 }
 
-// The blender of a tree, which is all that R5 reads from this file.
+// The blenders of a trunk and of leaves, which are all that R5 reads from this file.
 inline void save_shader_library(const std::string& path)
 {
     CMemoryWriter library;
+    const auto tree = [&](const std::string& tree_name, bool uses_alpha) {
+        const CLASS_ID type = MK_CLSID('D', '_', 'T', 'R', 'E', 'E', ' ', ' ');
+        library.w(&type, sizeof(type));
+        char name[128] = {};
+        tree_name.copy(name, sizeof(name) - 1);
+        library.w(name, sizeof(name));
+        const char computer[32] = {};
+        library.w(computer, sizeof(computer));
+        library.w_u32(0);
+        library.w_u16(1);
+        library.w_u16(0);
+        const auto property = [&](u32 id, std::size_t size, u8 first = 0) {
+            library.w_u32(id);
+            library.w_stringZ("");
+            std::vector<u8> value(size);
+            if (first != 0)
+                value.front() = first;
+            library.w(value.data(), static_cast<u32>(size));
+        };
+        property(xrPID_MARKER, 0);
+        property(xrPID_INTEGER, sizeof(xrP_Integer));
+        property(xrPID_BOOL, sizeof(xrP_BOOL));
+        property(xrPID_MARKER, 0);
+        property(xrPID_TEXTURE, sizeof(string64));
+        property(xrPID_MATRIX, sizeof(string64));
+        property(xrPID_BOOL, sizeof(xrP_BOOL), uses_alpha ? 1 : 0);
+        property(xrPID_BOOL, sizeof(xrP_BOOL));
+    };
     chunk(library, 2, [&] {
-        chunk(library, 0, [&] {
-            const CLASS_ID type = MK_CLSID('D', '_', 'T', 'R', 'E', 'E', ' ', ' ');
-            library.w(&type, sizeof(type));
-            char name[128] = "trees\\test";
-            library.w(name, sizeof(name));
-            const char computer[32] = {};
-            library.w(computer, sizeof(computer));
-            library.w_u32(0);
-            library.w_u16(1);
-            library.w_u16(0);
-            const auto property = [&](u32 id, std::size_t size) {
-                library.w_u32(id);
-                library.w_stringZ("");
-                const std::vector<u8> value(size);
-                library.w(value.data(), static_cast<u32>(size));
-            };
-            property(xrPID_MARKER, 0);
-            property(xrPID_INTEGER, sizeof(xrP_Integer));
-            property(xrPID_BOOL, sizeof(xrP_BOOL));
-            property(xrPID_MARKER, 0);
-            property(xrPID_TEXTURE, sizeof(string64));
-            property(xrPID_MATRIX, sizeof(string64));
-            property(xrPID_BOOL, sizeof(xrP_BOOL));
-            property(xrPID_BOOL, sizeof(xrP_BOOL));
-        });
+        chunk(library, 0, [&] { tree("trees\\test", false); });
+        chunk(library, 1, [&] { tree("leaves\\test", true); });
     });
     save(path, library);
 }

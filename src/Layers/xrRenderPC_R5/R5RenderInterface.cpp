@@ -1221,6 +1221,8 @@ struct R5RenderInterface::Impl
         bool casts_shadow = true;
         // Its alpha cuts out a shape.
         bool cutout = false;
+        // See r5_alpha_reference.
+        std::uint8_t alpha_reference = 0;
         std::size_t texture_index = world_queue_capacity;
         std::size_t lightmap_texture_index = world_queue_capacity;
         std::array<std::size_t, R4MaterialTextureCount> auxiliary_texture_indices = {};
@@ -1438,6 +1440,8 @@ struct R5RenderInterface::Impl
                             xray::render::r5::r4_texture_skipped_mips(
                                 lower_texture_path(job.path), job.texture_lod, *job.reduced_textures));
                     }
+                    result.image.largest_alpha = xray::render::r5::r5_largest_alpha(
+                        result.image.format, result.image.data);
                     result.success = true;
                 }
                 else
@@ -1651,6 +1655,16 @@ struct R5RenderInterface::Impl
     {
         const std::size_t index = material_entry_index(record);
         return index < materials.size() ? &materials[index] : nullptr;
+    }
+
+    // Whether the alpha test rejects every pixel. Some branches of the trees have
+    // an empty texture. Asked in each frame, because the image can still change.
+    bool shows_nothing(const MaterialEntry& entry) const noexcept
+    {
+        SampledImageInfo image;
+        return entry.ordered_flags == 0 && entry.alpha_reference != 0 &&
+            device.sampled_image_info(entry.record->texture(), image) &&
+            image.largest_alpha < entry.alpha_reference;
     }
 
     std::size_t material_entry_index(const SampledOpaqueMaterialRecord* record) const noexcept
@@ -4079,9 +4093,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     }
 
     // Lods and details hold many shapes in one texture.
-    const bool cutout = recipe == R4MaterialRecipe::AlphaTest ||
-        recipe == R4MaterialRecipe::TreeWindBlend ||
-        recipe == R4MaterialRecipe::TreeStaticBlend || recipe == R4MaterialRecipe::Lod ||
+    const bool cutout = xray::render::r5::r5_alpha_reference(recipe) != 0 ||
         canonical_shader.starts_with("details\\");
     bool new_texture = false;
     if (!valid_handle_value(texture_handle))
@@ -4413,6 +4425,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         material_entry->shader_identity = canonical_shader;
         material_entry->ordered_flags = ordered_flags;
         material_entry->cutout = cutout;
+        material_entry->alpha_reference = xray::render::r5::r5_alpha_reference(recipe);
         material_entry->casts_shadow = !emissive_recipe;
         material_entry->forward_only =
             (ordered_flags == 0 &&
@@ -9351,6 +9364,9 @@ bool R5RenderInterface::collect_visual_parts(R5RenderVisual& visual, const Matri
         {
             return false;
         }
+        const Impl::MaterialEntry* entry = m_impl->material_entry(visual.tree_material_.get());
+        if (entry && m_impl->shows_nothing(*entry))
+            return true;
         GeometrySlice slice = visual.tree_slice_;
         if (visual.visual_type() == MT_TREE_PM)
         {
@@ -9399,7 +9415,8 @@ bool R5RenderInterface::collect_visual_parts(R5RenderVisual& visual, const Matri
             visual.geometry()->material()->registry_index();
         if (material_index < m_impl->materials.size())
         {
-            if (m_impl->materials[material_index].forward_only)
+            if (m_impl->materials[material_index].forward_only ||
+                m_impl->shows_nothing(m_impl->materials[material_index]))
                 return true;
             casts_shadow = m_impl->materials[material_index].casts_shadow;
         }
@@ -9467,7 +9484,7 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
                 continue;
             }
             const Impl::MaterialEntry& entry = m_impl->materials[material->registry_index()];
-            if (entry.forward_only)
+            if (entry.forward_only || m_impl->shows_nothing(entry))
                 continue;
             const Impl::WorldQueue::UseScope own_use(
                 m_impl->world_queue, {.shadows = entry.casts_shadow});
