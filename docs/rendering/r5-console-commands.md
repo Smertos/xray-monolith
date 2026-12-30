@@ -27,7 +27,7 @@ the cost of the sun is in drawing these maps, so R5 changes their size as well.
 | `r2_sun_quality` | Map sizes at `-smap2048` | Pixels | Memory for two frames | Edge of a shadow |
 |---|---|---:|---:|---|
 | Low | 1024, 768, 512 | 25% | 15 MiB | Four texels, as one sample of R4. Lamps too |
-| Medium, the default | 2048, 1536, 1024 | 100% | 58 MiB | 3x3 texels, as before |
+| Medium, the default | 2048, 1536, 1024 | 100% | 58 MiB | 3x3 texels, weighted by the place inside the texel. Lamps too |
 | High | 2048 for all | 166% | 96 MiB | Softer with the distance to the caster, 12 samples |
 | Ultra | 2048 for all | 166% | 96 MiB | The same, 20 samples |
 | Extreme | 2048 for all | 166% | 96 MiB | The same, 32 samples |

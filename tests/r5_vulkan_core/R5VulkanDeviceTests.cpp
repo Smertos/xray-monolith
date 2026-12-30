@@ -6748,7 +6748,10 @@ void SunShadowsFollowTheQuality()
             if (quality == Low)
                 return between(position);
             if (quality == Medium)
-                return 1 - (dark(center - 1) + dark(center) + dark(center + 1)) / 3;
+            {
+                const double share = position - center;
+                return 1 - ((1 - share) * dark(center - 1) + dark(center) + share * dark(center + 1)) / 2;
+            }
             const double reach = 5. / 2048 * 20 * device.sun_shadow.inverse_extents[0];
             const double spacing = std::max(std::floor(reach * size + .5), 1.);
             const double blockers =

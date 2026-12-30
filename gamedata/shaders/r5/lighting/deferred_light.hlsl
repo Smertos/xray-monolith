@@ -101,7 +101,7 @@ float r5_sample_sun_shadow_map(Texture2D<float> shadowMap, float4x4 viewProjecti
     }
     if (filterMode == 1u)
         return r5_shadow_four_texels(shadowMap, uv * size, 0, last, receiverDepth);
-    return r5_shadow_nine_texels(shadowMap, int2(uv * size), 0, last, receiverDepth);
+    return r5_shadow_nine_texels(shadowMap, uv * size, 0, last, receiverDepth);
 }
 
 float r5_sun_shadow(float3 worldPosition, float3 normal)
@@ -268,7 +268,7 @@ float r5_local_shadow(uint view, float4 axis, float3 worldPosition, float3 norma
     [branch]
     if (sunShadowData[0].settings.z == 1u)
         return r5_shadow_four_texels(localShadowAtlas, position, tile.xy, tile.zw, clip.z);
-    return r5_shadow_nine_texels(localShadowAtlas, int2(position), tile.xy, tile.zw, clip.z);
+    return r5_shadow_nine_texels(localShadowAtlas, position, tile.xy, tile.zw, clip.z);
 }
 
 // Light of a lamp in the accumulator of R4. "surface" and "receiver" are packed: the
