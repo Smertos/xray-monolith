@@ -2178,6 +2178,7 @@ struct R5RenderInterface::Impl
         std::size_t draw = std::numeric_limits<std::size_t>::max();
     };
     std::vector<MovingCaster> moving_casters_scratch;
+    std::vector<MovingCaster> swaying_casters_scratch;
     // The objects of this frame and the previous one, by a hash of mesh, transform,
     // and bones. An object that lies still is in both.
     std::unordered_map<std::uint64_t, MovingCaster> resting_casters;
@@ -5698,7 +5699,9 @@ void R5RenderInterface::prepare_local_lights()
                 static_cast<std::uint32_t>(ps_ssfx_shadows.y), .25f},
             cached != m_impl->spot_shadow_cached_sizes.end() ? cached->second : 0U)});
     };
-    m_impl->shadow_map_cache.begin_frame(m_impl->device.gameplay_frames_drawn());
+    const Fvector4& wind = m_impl->tree_wind;
+    m_impl->shadow_map_cache.begin_frame(m_impl->device.gameplay_frames_drawn(),
+        xray::render::r5::r5_sway_turn(std::hypot(wind.x, wind.z), Device.fTimeDelta));
     for (Impl::LocalLight& local : local_lights)
     {
         FrameLight light = local.light;
@@ -6839,6 +6842,7 @@ void R5RenderInterface::Render()
     gameplay_inputs.clear();
     auto& moving_casters = m_impl->moving_casters_scratch;
     moving_casters.clear();
+    m_impl->swaying_casters_scratch.clear();
     m_impl->previous_resting_casters.swap(m_impl->resting_casters);
     m_impl->resting_casters.clear();
     std::vector<xray::render::r5::R5GameplayDrawInput>& level_decals =
@@ -7014,7 +7018,7 @@ void R5RenderInterface::Render()
                 !draw.is_level && casts_shadow)
             {
                 if (submission.flags == WorldSubmissionFlags::Tree)
-                    moving_casters.push_back({input.bounding_sphere, index});
+                    m_impl->swaying_casters_scratch.push_back({input.bounding_sphere, index});
                 else
                 {
                     // Many models with bones lie still too, such as lanterns and weapons.
@@ -7232,22 +7236,29 @@ void R5RenderInterface::Render()
                 }
                 for (const Impl::LocalLightView& view : views)
                 {
-                    const auto& movers = m_impl->moving_casters_scratch;
-                    const auto moving = !view.tile ? movers.end() :
-                        std::ranges::find_if(movers, [&view](const Impl::MovingCaster& caster) {
-                            return xray::render::r5::r5_sphere_visible(
-                                view.projection, caster.sphere);
-                        });
+                    using Motion = xray::render::r5::R5ShadowMapCache::Motion;
+                    const auto first_in_view = [&view](const std::vector<Impl::MovingCaster>& casters)
+                    {
+                        const auto found = !view.tile ? casters.end() :
+                            std::ranges::find_if(casters, [&view](const Impl::MovingCaster& caster) {
+                                return xray::render::r5::r5_sphere_visible(
+                                    view.projection, caster.sphere);
+                            });
+                        return found == casters.end() ? nullptr : &*found;
+                    };
+                    const Impl::MovingCaster* mover = first_in_view(m_impl->moving_casters_scratch);
+                    Motion motion = mover ? Motion::Objects : Motion::None;
+                    if (!mover && (mover = first_in_view(m_impl->swaying_casters_scratch)))
+                        motion = Motion::Trees;
                     const char* const redraw = !view.tile ? nullptr :
-                        m_impl->shadow_map_cache.redraw(
-                            *view.tile, view.projection, moving != movers.end());
+                        m_impl->shadow_map_cache.redraw(*view.tile, view.projection, motion);
                     const std::uint32_t state = m_impl->shadow_map_cache.state_index(view.identity);
                     if (capture_shadow_maps && view.tile)
                     {
                         describe_shadow_map(local.light,
                             static_cast<std::size_t>(&view - views.data()), view.projection,
                             view.tile->size, redraw,
-                            moving == movers.end() ? nullptr : &moving->draw);
+                            mover ? &mover->draw : nullptr);
                         m_impl->captured_shadow_maps.back().state = state;
                     }
                     m_impl->shadow_maps += view.tile ? 1U : 0U;

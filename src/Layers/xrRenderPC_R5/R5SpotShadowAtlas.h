@@ -89,6 +89,10 @@ bool r5_sphere_visible(const R5SpotProjection& projection,
 std::uint64_t r5_caster_pose(std::span<const float, 16> world,
     std::span<const R5GpuSkinMatrix> bones) noexcept;
 
+// Trees sway slowly, once in six seconds. This is the part of the time that a frame takes
+// up, in which a leaf four metres above the ground moves five centimetres at most.
+float r5_sway_turn(float amplitude, float seconds) noexcept;
+
 // Decides which shadow maps can stay as an earlier frame drew them. The GPU draws the
 // others when they can darken something that the camera sees.
 class R5ShadowMapCache
@@ -97,18 +101,25 @@ public:
     // Frames until a map is drawn again without a reason. It limits the life of
     // errors that the cache cannot see, such as a texture that arrived late.
     static constexpr std::uint32_t MaximumAge = 64;
+    // What moves in the view of a map.
+    enum class Motion
+    {
+        None,
+        Trees,
+        Objects,
+    };
 
     // Call begin_frame, then the others once for each light or map of the frame.
     // The number of gameplay frames that the device has drawn tells whether the
-    // last frame reached its maps. If not, all maps are drawn again.
-    void begin_frame(std::uint64_t drawn_frames) noexcept;
+    // last frame reached its maps. If not, all maps are drawn again. The second value
+    // is that of r5_sway_turn. Maps in which only trees move take turns.
+    void begin_frame(std::uint64_t drawn_frames, float sway_turn = 1.f) noexcept;
     // The range for the shadow maps of a light. Campfires change their range at
     // random in each frame, which must not change the projection.
     float stable_range(std::uint64_t light_identity, float range);
-    // Moving means that something in the view moves. Returns why the map must be
-    // drawn again, or null if it can stay.
+    // Returns why the map must be drawn again, or null if it can stay.
     const char* redraw(const SpotShadowTile& tile, const R5SpotProjection& projection,
-        bool moving);
+        Motion motion);
     // Of a light that redraw() has seen in this frame. It stays while the map stays.
     std::uint32_t state_index(std::uint64_t light_identity) const;
     void clear() noexcept;
@@ -129,6 +140,9 @@ private:
     std::unordered_map<std::uint64_t, float> previous_ranges_;
     std::unordered_map<std::uint64_t, float> current_ranges_;
     std::uint64_t drawn_frames_ = 0;
+    // Grows by one while each map with trees gets its turn.
+    double sway_phase_ = 0.;
+    double last_sway_phase_ = 0.;
     std::bitset<R5ShadowViewStates> used_states_;
 };
 

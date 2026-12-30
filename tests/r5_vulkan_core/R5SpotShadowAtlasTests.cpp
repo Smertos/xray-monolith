@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <string_view>
 #include <vector>
 
 int R5SpotShadowAtlasTests(int, char**)
@@ -157,7 +158,8 @@ int R5SpotShadowAtlasTests(int, char**)
     std::uint64_t drawn = 0;
     const auto redraw = [&](bool moving) {
         cache.begin_frame(++drawn);
-        return cache.redraw(tile, view, moving);
+        return cache.redraw(tile, view,
+            moving ? R5ShadowMapCache::Motion::Objects : R5ShadowMapCache::Motion::None);
     };
     assert(redraw(false) && !redraw(false));
     assert(redraw(true) && redraw(true) && redraw(false) && !redraw(false));
@@ -165,7 +167,7 @@ int R5SpotShadowAtlasTests(int, char**)
     assert(redraw(false) && !redraw(false));
     light.position[1] = 1.f;
     cache.begin_frame(++drawn);
-    assert(cache.redraw(tile, r4_spot_projection(light), false));
+    assert(cache.redraw(tile, r4_spot_projection(light), R5ShadowMapCache::Motion::None));
     assert(redraw(false) && !redraw(false));
     // Another light may have used the tile in a frame without this one.
     cache.begin_frame(++drawn);
@@ -173,11 +175,11 @@ int R5SpotShadowAtlasTests(int, char**)
     // A frame that the device did not draw leaves nothing to keep.
     assert(!redraw(false));
     cache.begin_frame(++drawn);
-    assert(!cache.redraw(tile, view, false));
+    assert(!cache.redraw(tile, view, R5ShadowMapCache::Motion::None));
     for (int frame = 0; frame != 3; ++frame)
     {
         cache.begin_frame(drawn);
-        assert(cache.redraw(tile, view, false));
+        assert(cache.redraw(tile, view, R5ShadowMapCache::Motion::None));
     }
     assert(!redraw(false));
     std::uint32_t frames = 0;
@@ -193,7 +195,7 @@ int R5SpotShadowAtlasTests(int, char**)
         cache.begin_frame(++drawn);
         for (const std::uint64_t identity : lights)
         {
-            cache.redraw({identity, 0, 0, 0, 512}, view, false);
+            cache.redraw({identity, 0, 0, 0, 512}, view, R5ShadowMapCache::Motion::None);
             result.push_back(cache.state_index(identity));
         }
         return result;
@@ -209,11 +211,52 @@ int R5SpotShadowAtlasTests(int, char**)
         for (std::uint64_t light_index = 0; light_index != R5GameplayMaxLocalShadows; ++light_index)
         {
             const std::uint64_t identity = 1000 * (frame + 1) + light_index;
-            cache.redraw({identity, 0, 0, 0, 512}, view, false);
+            cache.redraw({identity, 0, 0, 0, 512}, view, R5ShadowMapCache::Motion::None);
             const std::uint32_t state = cache.state_index(identity);
             assert(state < used.size() && !used[state]);
             used[state] = true;
         }
+    }
+
+    // In a storm, every map with trees gets its turn in 0.16 seconds, and no frame draws
+    // many of them. What else is a reason still counts at once.
+    using Motion = R5ShadowMapCache::Motion;
+    assert(std::abs(.16f / r5_sway_turn(.06f, .16f) - .164f) < .002f);
+    assert(r5_sway_turn(0.f, .1f) == 0.f && r5_sway_turn(.08f, .5f) == 1.f);
+    for (const float turn : {.31f, .1f, .013f})
+    {
+        cache.clear();
+        constexpr std::uint64_t SwayingMaps = 20;
+        std::array<int, SwayingMaps> drawn_maps = {};
+        const auto frames = static_cast<int>(std::ceil(50.f / turn));
+        for (int frame = 0; frame <= frames; ++frame)
+        {
+            int maps = 0;
+            cache.begin_frame(++drawn, turn);
+            for (std::uint64_t identity = 0; identity != SwayingMaps; ++identity)
+            {
+                const char* const reason =
+                    cache.redraw({500 + identity, 0, 0, 0, 512}, view, Motion::Trees);
+                assert(frame != 0 || reason);
+                const bool sways = frame != 0 && reason && std::string_view(reason) == "trees sway";
+                drawn_maps[identity] += sways;
+                maps += sways;
+            }
+            assert(maps <= static_cast<int>(SwayingMaps * turn) + 2);
+        }
+        for (const int count : drawn_maps)
+            assert(count >= 49 && count <= 51);
+    }
+    // Every frame is slower than the trees.
+    for (int frame = 0; frame != 3; ++frame)
+    {
+        cache.begin_frame(++drawn, 1.f);
+        assert(cache.redraw({500, 0, 0, 0, 512}, view, Motion::Trees));
+    }
+    for (int frame = 0; frame != 3; ++frame)
+    {
+        cache.begin_frame(++drawn, .001f);
+        assert(cache.redraw({500, 0, 0, 0, 512}, view, Motion::Objects));
     }
 
     // A lamp model that hangs still keeps its pose, and one bone changes it.

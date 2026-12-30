@@ -438,11 +438,22 @@ std::uint64_t r5_caster_pose(std::span<const float, 16> world,
     return hash;
 }
 
-void R5ShadowMapCache::begin_frame(std::uint64_t drawn_frames) noexcept
+float r5_sway_turn(float amplitude, float seconds) noexcept
+{
+    // The largest slope of r5_tree_cyclic, whose phase takes 2 pi seconds.
+    constexpr float speed = 4.f / 3.14159265f;
+    constexpr float height = 4.f;
+    constexpr float step = .05f;
+    return std::min(speed * amplitude * height * seconds / step, 1.f);
+}
+
+void R5ShadowMapCache::begin_frame(std::uint64_t drawn_frames, float sway_turn) noexcept
 {
     if (drawn_frames == drawn_frames_)
         current_.clear();
     drawn_frames_ = drawn_frames;
+    last_sway_phase_ = sway_phase_;
+    sway_phase_ += sway_turn;
     previous_.swap(current_);
     current_.clear();
     used_states_.reset();
@@ -462,30 +473,36 @@ float R5ShadowMapCache::stable_range(std::uint64_t light_identity, float range)
 }
 
 const char* R5ShadowMapCache::redraw(const SpotShadowTile& tile,
-    const R5SpotProjection& projection, bool moving)
+    const R5SpotProjection& projection, Motion motion)
 {
     const auto found = previous_.find(tile.light_identity);
+    const bool known = found != previous_.end();
+    const bool moving = motion == Motion::Objects;
     Entry entry = {tile, projection.view_projection, moving, 0, 0};
-    const char* const draw = moving ? "something moves" :
-        found == previous_.end() ? "new" :
-        found->second.moving ? "something moved in the last frame" :
-        found->second.tile != tile ? "new place or size" :
-        found->second.view_projection != projection.view_projection ? "the light changed" :
-        found->second.age >= MaximumAge ? "old" : nullptr;
-    if (!draw)
-        entry.age = found->second.age + 1;
-    else if (found == previous_.end())
-    {
-        // Lights that appear together must not grow old together.
-        entry.age = static_cast<std::uint32_t>(tile.light_identity % MaximumAge);
-    }
-    if (found != previous_.end())
+    if (known)
         entry.state_index = found->second.state_index;
     else
     {
         while (entry.state_index + 1 < used_states_.size() && used_states_.test(entry.state_index))
             ++entry.state_index;
         used_states_.set(entry.state_index);
+    }
+    // The golden ratio spreads any number of maps evenly over the time.
+    const double place = entry.state_index * .6180339887;
+    const bool turn = std::floor(sway_phase_ + place) != std::floor(last_sway_phase_ + place);
+    const char* const draw = moving ? "something moves" :
+        !known ? "new" :
+        found->second.moving ? "something moved in the last frame" :
+        found->second.tile != tile ? "new place or size" :
+        found->second.view_projection != projection.view_projection ? "the light changed" :
+        motion == Motion::Trees && turn ? "trees sway" :
+        found->second.age >= MaximumAge ? "old" : nullptr;
+    if (!draw)
+        entry.age = found->second.age + 1;
+    else if (!known)
+    {
+        // Lights that appear together must not grow old together.
+        entry.age = static_cast<std::uint32_t>(tile.light_identity % MaximumAge);
     }
     current_.insert_or_assign(tile.light_identity, entry);
     return draw;
