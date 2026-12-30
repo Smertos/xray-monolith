@@ -203,6 +203,7 @@ void CMainMenu::Activate(bool bActivate)
 		b_shniaganeed_pp = true;
 		Device.Pause(TRUE, FALSE, TRUE, "mm_activate1");
 		m_Flags.set(flActive | flNeedChangeCapture,TRUE);
+		m_escape.menu_opened();
 
 		m_Flags.set(flRestoreCursor, GetUICursor().IsVisible());
 
@@ -233,8 +234,6 @@ void CMainMenu::Activate(bool bActivate)
 			CCameraManager::ResetPP();
 		};
 		Device.seqRender.Add(this, 4); // 1-console 2-cursor 3-tutorial
-
-		Console->Execute("stat_memory");
 	}
 	else
 	{
@@ -369,6 +368,11 @@ void CMainMenu::IR_OnKeyboardPress(int dik)
 
 	switch (get_binded_action(dik))
 	{
+	case kQUIT:
+		if (!m_escape.closes_menu(Device.dwFrame, Device.TimerAsync_MMT()))
+			return;
+		break;
+
 	case kCONSOLE:
 		Console->Show();
 		return;
@@ -450,6 +454,8 @@ void CMainMenu::OnRender()
 {
 	if (m_Flags.test(flGameSaveScreenshot))
 		return;
+
+	m_escape.menu_drawn(Device.dwFrame, Device.TimerAsync_MMT());
 
 	if (g_pGameLevel)
 		Render->Calculate();

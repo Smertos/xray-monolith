@@ -16,6 +16,7 @@
 #include "autosave_manager.h"
 
 #include "Actor.h"
+#include "MainMenu.h"
 #include "HudItem.h"
 #include "UIGameCustom.h"
 #include "ui/UIDialogWnd.h"
@@ -268,8 +269,10 @@ void CLevel::IR_OnKeyboardPress(int key)
 				if (CurrentGameUI()->IR_UIOnKeyboardPress(key)) return; //special case for mp and main_menu
 				CurrentGameUI()->TopInputReceiver()->HideDialog();
 			}
-			else
+			else if (!MainMenu()->IsActive())
 			{
+				// The menu gets the keys from the next frame on. Until then, a second
+				// press comes here and must not close it.
 				Console->Execute("main_menu");
 			}
 			return;
