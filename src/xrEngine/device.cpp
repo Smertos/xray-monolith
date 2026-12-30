@@ -5,6 +5,7 @@
 #include "../xrCDB/Frustum.h"
 #include "XR_IOConsole.h"
 #include "xr_input.h"
+#include "IGame_Level.h"
 #include "LoadingFrames.h"
 #include "MonitorList.h"
 #include "../xrCore/profiler.h"
