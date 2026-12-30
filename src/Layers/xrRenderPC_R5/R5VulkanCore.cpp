@@ -7027,9 +7027,14 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
     FrameProfileSample& profile = frame_profiles_[frame_index_];
     profile.nodes.clear();
     profile.query_count = 0;
-    if (frame_profile_gpu_enabled_ && profile.query_pool != VK_NULL_HANDLE)
+    const bool measures_gpu =
+        frame_profile_gpu_enabled_ && profile.query_pool != VK_NULL_HANDLE;
+    if (measures_gpu)
         vkCmdResetQueryPool(command, profile.query_pool, 0,
             FrameProfileQueryCount);
+    if (measures_gpu && !measure_passes_)
+        vkCmdWriteTimestamp2(command, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+            profile.query_pool, profile.query_count++);
 
     const auto record_barriers = [&](std::span<const R5RenderGraphFrameImageBarrier>
                                          barriers,
@@ -7222,8 +7227,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 return false;
             node_name = execution.nodes[step.index].node_id;
         }
-        if (frame_profile_gpu_enabled_ && profile.query_pool != VK_NULL_HANDLE &&
-            profile.query_count + 2 <= FrameProfileQueryCount)
+        if (measure_passes_ && measures_gpu && profile.query_count + 2 <= FrameProfileQueryCount)
         {
             query_index = profile.query_count;
             vkCmdWriteTimestamp2(command, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
@@ -7468,6 +7472,9 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         vkCmdEndRendering(command);
         finish_profile_node();
     }
+    if (!measure_passes_ && measures_gpu)
+        vkCmdWriteTimestamp2(command, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT,
+            profile.query_pool, profile.query_count++);
     record_barriers(execution.final_image_barriers, {});
     if (!render_graph_execution_reported_)
     {

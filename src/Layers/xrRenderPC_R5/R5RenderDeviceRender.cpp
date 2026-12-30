@@ -46,6 +46,7 @@
 extern bool IsMainMenuActive(); // IGame_Persistent.cpp
 extern ENGINE_API BOOL g_bRendering;
 extern int ps_r5_late_input;
+extern int ps_r5_pass_times;
 extern int ps_r5_render_scale;
 void _InitializeFont(CGameFont*& font, LPCSTR section, u32 flags); // x_ray.cpp
 
@@ -1223,8 +1224,10 @@ bool R5RenderDeviceRender::ReloadRenderGraph() { return m_impl->reload_render_gr
 void R5RenderDeviceRender::FinishWriting() { m_impl->capture.finish(); }
 void R5RenderDeviceRender::WaitBeforeInput()
 {
-    if (m_impl->available())
-        m_impl->core->wait_before_input(ps_r5_late_input != 0);
+    if (!m_impl->available())
+        return;
+    m_impl->core->wait_before_input(ps_r5_late_input != 0);
+    m_impl->core->measure_passes(ps_r5_pass_times != 0);
 }
 bool R5RenderDeviceRender::ReadyToShow()
 {

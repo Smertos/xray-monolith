@@ -260,6 +260,8 @@ public:
     // Call it right before the game reads the input of the next frame, always. If "wait"
     // is set, it returns as late as possible without making the GPU idle.
     void wait_before_input(bool wait) noexcept;
+    // The GPU times of the passes, or only that of the whole frame.
+    void measure_passes(bool enabled) noexcept { measure_passes_ = enabled; }
     // Drops the frame's recorded content. end_frame() then presents a cleared
     // image, so a rejected frame does not cost the device. Returns Fatal only if
     // the core already failed.
@@ -856,6 +858,7 @@ private:
     bool capture_ready_ = false;
     FrameStatisticsSnapshot frame_statistics_;
     bool frame_profile_gpu_enabled_ = false;
+    bool measure_passes_ = true;
     std::uint32_t timestamp_valid_bits_ = 0;
     // The clock of the GPU now, as the device writes it and in nanoseconds since
     // the first call of synchronize_profiler_clock().
