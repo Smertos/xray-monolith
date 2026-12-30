@@ -916,7 +916,8 @@ void grass_grows_beside_the_level(Renderer& renderer)
             Device.mFullTransform.mul(projection, view);
             Device.mFullTransform_saved = Device.mFullTransform;
             renderer.device.Begin();
-            renderer.device.SetCacheXform(view, projection);
+            // Not by way of the device, which does not know the renderer here.
+            renderer.render.set_view_projection(view, projection);
             renderer.render.Calculate();
             renderer.device.End();
         }
