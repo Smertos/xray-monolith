@@ -1499,16 +1499,49 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         });
     // Each name of r5_pass_is_off must exist, or its pass would run for nothing.
     R5GpuFrameData calm;
+    calm.renderer_settings0[0] = R5UntiledLights;
     R5GpuFrameData busy;
     busy.rain_color_and_density[3] = busy.wet_surfaces[0] = busy.sun_shafts[0] =
         busy.depth_of_field[1] = 1.f;
-    busy.renderer_settings1[0] = busy.renderer_settings1[2] = 1;
-    const auto passes_off = [pending](const R5GpuFrameData& frame) {
+    busy.renderer_settings1 = {1, 1, 1, 1};
+    busy.renderer_settings0[0] = R5UntiledLights + 1;
+    R5GpuSunShadowData night;
+    R5GpuSunShadowData day;
+    day.settings[0] = 7;
+    const auto passes_off = [pending](const R5GpuFrameData& frame, const R5GpuSunShadowData& sun) {
         return std::ranges::count_if(pending->description.nodes,
-            [&frame](const auto& node) { return r5_pass_is_off(node.id, frame); });
+            [&](const auto& node) { return r5_pass_is_off(node.id, frame, sun); });
     };
-    if (!expect(pending && passes_off(calm) == 13 && passes_off(busy) == 0,
-            "thirteen passes must stop when nothing needs them"))
+    const auto off = pending ? passes_off(calm, night) : 0;
+    if (off != 46)
+        std::cerr << off << " passes are off\n";
+    if (!expect(off == 46 && passes_off(busy, day) == 0, "passes must stop when nothing needs them"))
+        return false;
+    std::ifstream tiles(root / "r5/lighting/light_tiles.hlsl");
+    const std::string tiles_source{std::istreambuf_iterator<char>(tiles), {}};
+    if (!expect(tiles_source.contains("return lightCount > " + std::to_string(R5UntiledLights) + "u;"),
+            "the renderer and r5_has_light_tiles must agree when the tiles are needed"))
+        return false;
+
+    // A frame without sun, rain, lamps and so on.
+    std::vector<std::uint8_t> active;
+    for (const auto& node : pending->synchronization_plan->nodes)
+        active.push_back(!r5_pass_is_off(node.node_id, calm, night));
+    R5RenderGraphSynchronizationPlan calm_plan;
+    if (!expect(r5_synchronize_active_nodes(*pending->synchronization_plan->uses, active, calm_plan,
+                    diagnostics), "a frame must work without the passes that are off"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+    const auto lighting = std::ranges::find(calm_plan.nodes, std::string_view("gameplay_lighting"),
+        &R5RenderGraphNodeSynchronizationPlan::node_id);
+    if (!expect(calm_plan.nodes.size() == pending->synchronization_plan->nodes.size() - off &&
+                    lighting != calm_plan.nodes.end() &&
+                    std::ranges::any_of(lighting->image_barriers, [](const auto& barrier) {
+                        return barrier.source == "gameplay_sun_shadow_opaque0.depth" &&
+                            barrier.old_layout == VK_IMAGE_LAYOUT_UNDEFINED; }),
+            "images that nobody draws must still get the layout that a shader expects"))
         return false;
     return expect(pending && pending->compiled.nodes.size() == 71U &&
                       has_clouds && has_cloud0 && has_cloud1 &&
