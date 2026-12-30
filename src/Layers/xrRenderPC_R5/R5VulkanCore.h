@@ -684,7 +684,8 @@ private:
     bool process_sampled_image_streaming() noexcept;
     void sampled_image_upload_worker() noexcept;
     void stop_sampled_image_upload_worker() noexcept;
-    void submit_sampled_image_uploads(std::uint64_t completed_value) noexcept;
+    void submit_sampled_image_uploads(std::uint64_t completed_value,
+        std::unique_lock<std::mutex>& streaming_lock) noexcept;
     bool publish_completed_sampled_image_uploads(
         std::uint64_t completed_value) noexcept;
     void collect_retired_sampled_images(std::uint64_t completed_value) noexcept;
@@ -781,6 +782,10 @@ private:
     std::vector<SampledImageStagingChunk> sampled_image_staging_chunks_;
     std::uint32_t sampled_image_staging_idle_frames_ = 0;
     std::vector<PendingTextureUpload> pending_texture_uploads_;
+    // The upload thread fills images of these textures without the lock.
+    bool preparing_texture_upload_ = false;
+    // Of those that have no memory yet.
+    std::atomic<std::uint64_t> preparing_texture_bytes_ = 0;
     std::vector<SampledImageUploadBatch> submitted_texture_uploads_;
     std::vector<RetiredTextureResource> retired_textures_;
     std::vector<RetiredDescriptorSets> retired_texture_descriptor_sets_;

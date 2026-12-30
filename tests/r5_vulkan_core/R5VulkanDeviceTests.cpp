@@ -1515,6 +1515,44 @@ struct FakeLevels
     }
 };
 
+// The upload thread fills the images without the lock, so the game can destroy a
+// texture at any moment in between.
+void TexturesCanGoDuringTheirUpload()
+{
+    Device device;
+    const std::uint32_t mesh = device.create_mesh().slot;
+    std::vector<TextureHandle> kept;
+    std::vector<TextureHandle> gone;
+    for (int index = 0; index != 24; ++index)
+    {
+        const TextureHandle texture = device.reserve_texture();
+        Require(device.core.enqueue_sampled_image(texture, MippedImage(1024)), "a texture was not queued");
+        (index % 2 == 0 ? kept : gone).push_back(texture);
+        if (index % 6 == 5)
+        {
+            for (const TextureHandle doomed : gone)
+                Require(device.core.destroy_sampled_image(doomed), "a texture was not destroyed");
+            gone.clear();
+        }
+    }
+    const SampledOpaqueMaterialHandle material = device.create_material(kept[0]);
+    const std::vector<R5GameplayDrawInput> draws = {Device::draw(mesh, material.slot)};
+    for (int frame = 0; frame != 500 && !std::ranges::all_of(kept, [&](TextureHandle texture) {
+             return device.core.sampled_image_ready(texture); }); ++frame)
+        device.render(draws);
+    for (int frame = 0; frame != 4; ++frame)
+        device.render(draws);
+    const std::uint64_t image = device.core.texture_bytes() / kept.size();
+    Require(image >= 1024 * 1024 * 4 && image < 2 * 1024 * 1024 * 4,
+        "the textures that stayed have " + std::to_string(device.core.texture_bytes()) + " bytes");
+    Require(device.core.destroy_sampled_opaque_material(material), "the material was not destroyed");
+    for (const TextureHandle texture : kept)
+        Require(device.core.destroy_sampled_image(texture), "a texture was not destroyed");
+    for (int frame = 0; frame != 4; ++frame)
+        device.render({});
+    Require(device.core.texture_bytes() == 0, "a texture that went during its upload kept its memory");
+}
+
 void TextureMemoryStaysFlatOverManyLevels()
 {
     FakeLevels levels;
@@ -10127,6 +10165,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("TexturesThatAreNotThereAreNeverWhite", TexturesThatAreNotThereAreNeverWhite);
     Run("TextureStagingIsReleasedWhenIdle", TextureStagingIsReleasedWhenIdle);
     Run("DeviceLossDuringAnUploadIsFatal", DeviceLossDuringAnUploadIsFatal);
+    Run("TexturesCanGoDuringTheirUpload", TexturesCanGoDuringTheirUpload);
     Run("TextureMemoryStaysFlatOverManyLevels", TextureMemoryStaysFlatOverManyLevels);
     Run("TextureResolutionRecoversWithTheMemory", TextureResolutionRecoversWithTheMemory);
     Run("MeshesShareTheIndicesOfAnother", MeshesShareTheIndicesOfAnother);

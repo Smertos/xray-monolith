@@ -5272,6 +5272,7 @@ R5TextureMemory VulkanCore::texture_memory() const
     result.used = device_heap.usage - std::min<std::uint64_t>(device_heap.usage, retired);
     for (const PendingTextureUpload& pending : pending_texture_uploads_)
         result.used += pending.image.data.size();
+    result.used += preparing_texture_bytes_;
     if (result.shared)
     {
         result.system_available = available_system_memory_();
@@ -5326,7 +5327,8 @@ std::vector<TextureHandle> VulkanCore::reload_reduced_textures()
     constexpr std::uint64_t MaximumBytes = 64ULL << 20U;
     std::vector<TextureHandle> handles;
     std::lock_guard streaming_lock(sampled_image_streaming_mutex_);
-    if (!pending_texture_uploads_.empty() || !submitted_texture_uploads_.empty() ||
+    if (preparing_texture_upload_ || !pending_texture_uploads_.empty() ||
+        !submitted_texture_uploads_.empty() ||
         std::ranges::none_of(textures_, [](const TextureResource& texture) {
             return texture.occupied && texture.reduced_mips != 0; }))
     {
@@ -5548,8 +5550,10 @@ bool VulkanCore::create_sampled_image_streaming_resources() noexcept
     }
 }
 
+// Creates and fills the images without the lock. That takes many milliseconds, and the
+// render thread needs the lock for each new material.
 void VulkanCore::submit_sampled_image_uploads(
-    std::uint64_t completed_value) noexcept
+    std::uint64_t completed_value, std::unique_lock<std::mutex>& streaming_lock) noexcept
 {
     if (pending_texture_uploads_.empty())
         return;
@@ -5560,6 +5564,7 @@ void VulkanCore::submit_sampled_image_uploads(
         PendingTextureUpload upload;
         R5SampledImageStagingRange staging;
         SubmittedTextureUpload submitted;
+        bool ready = false;
     };
     std::vector<PreparedCopy> copies;
     copies.reserve(pending_texture_uploads_.size());
@@ -5590,38 +5595,20 @@ void VulkanCore::submit_sampled_image_uploads(
     if (copies.empty())
         return;
 
-    SampledImageUploadBatch batch;
-    batch.timeline_value = next_graphics_timeline_value_++;
-    for (const PreparedCopy& copy : copies)
-        sampled_image_staging_layout_.submit(copy.staging, batch.timeline_value);
-    const auto fail_copy = [&](PreparedCopy& failed) noexcept
-    {
-        if (failed.submitted.view != VK_NULL_HANDLE)
-            vkDestroyImageView(device_, failed.submitted.view, nullptr);
-        if (failed.submitted.image != VK_NULL_HANDLE)
-            vkDestroyImage(device_, failed.submitted.image, nullptr);
-        if (failed.submitted.memory != VK_NULL_HANDLE)
-            memory_allocator_.free(failed.submitted.memory);
-        failed.submitted = {};
-        sampled_image_ledger_.mark_failed(failed.upload.ticket);
-    };
-    const auto abandon_batch = [&]() noexcept
-    {
-        sampled_image_staging_layout_.cancel(batch.timeline_value);
-        for (PreparedCopy& abandoned : copies)
-            fail_copy(abandoned);
-        if (batch.command != VK_NULL_HANDLE)
-            vkFreeCommandBuffers(device_, sampled_image_command_pool_, 1, &batch.command);
-    };
+    std::vector<std::size_t> chunk_capacities;
+    for (const auto& chunk : sampled_image_staging_layout_.chunks())
+        chunk_capacities.push_back(chunk.capacity);
+    preparing_texture_upload_ = true;
+    preparing_texture_bytes_ = selected_bytes;
+    streaming_lock.unlock();
 
-    const auto& layout_chunks = sampled_image_staging_layout_.chunks();
-    while (sampled_image_staging_chunks_.size() < layout_chunks.size())
+    // Only this thread uses the staging buffers while it prepares an upload.
+    while (sampled_image_staging_chunks_.size() < chunk_capacities.size())
     {
-        const auto& layout = layout_chunks[sampled_image_staging_chunks_.size()];
         SampledImageStagingChunk chunk;
         const VkBufferCreateInfo buffer_info = {
             .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-            .size = static_cast<VkDeviceSize>(layout.capacity),
+            .size = static_cast<VkDeviceSize>(chunk_capacities[sampled_image_staging_chunks_.size()]),
             .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
             .sharingMode = VK_SHARING_MODE_EXCLUSIVE};
         if (!check_upload(vkCreateBuffer(device_, &buffer_info, nullptr, &chunk.buffer),
@@ -5644,8 +5631,105 @@ void VulkanCore::submit_sampled_image_uploads(
         }
         sampled_image_staging_chunks_.push_back(chunk);
     }
+    for (PreparedCopy& copy : copies)
+    {
+        if (copy.staging.chunk >= sampled_image_staging_chunks_.size())
+            continue;
+        const VkFormat format = texture_format(copy.upload.image.format);
+        const VkImageCreateInfo image_info = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+            .flags = copy.upload.image.cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0u,
+            .imageType = VK_IMAGE_TYPE_2D,
+            .format = format,
+            .extent = {copy.upload.image.width, copy.upload.image.height, 1},
+            .mipLevels = copy.upload.image.mip_levels,
+            .arrayLayers = copy.upload.image.array_layers,
+            .samples = VK_SAMPLE_COUNT_1_BIT,
+            .tiling = VK_IMAGE_TILING_OPTIMAL,
+            .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+            .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
+        if (!check_upload(vkCreateImage(device_, &image_info, nullptr,
+                &copy.submitted.image), "vkCreateImage(R5 streamed sampled image)"))
+            continue;
+        const VkResult allocation_result = memory_allocator_.allocate_for_image(
+            copy.submitted.image, R5VulkanMemoryUsage::Device,
+            "R5 streamed sampled image", copy.submitted.memory);
+        if (!check_upload(allocation_result, "VMA allocate(R5 streamed sampled image)"))
+            continue;
+        preparing_texture_bytes_ -= copy.upload.image.data.size();
+        const VkImageViewCreateInfo view_info = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+            .image = copy.submitted.image,
+            .viewType = copy.upload.image.cube
+                ? (copy.upload.image.array_layers == 6 ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_CUBE_ARRAY)
+                : (copy.upload.image.array_layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D),
+            .format = format,
+            .components = copy.upload.image.format == TextureFormat::A8Unorm
+                ? VkComponentMapping{VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_ONE,
+                    VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_R}
+                : VkComponentMapping{},
+            .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0,
+                copy.upload.image.mip_levels, 0, copy.upload.image.array_layers}};
+        if (!check_upload(vkCreateImageView(device_, &view_info, nullptr,
+                &copy.submitted.view), "vkCreateImageView(R5 streamed sampled image)"))
+            continue;
+        std::vector<std::byte>& data = copy.upload.image.data;
+        std::memcpy(static_cast<std::byte*>(sampled_image_staging_chunks_[copy.staging.chunk].mapped) +
+            copy.staging.offset, data.data(), data.size());
+        data = {};
+        copy.ready = true;
+    }
+    for (auto& chunk : sampled_image_staging_chunks_)
+    {
+        if (!(chunk.properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) &&
+            !check_upload(memory_allocator_.flush(chunk.memory),
+                "vmaFlushAllocation(R5 sampled-image staging)"))
+        {
+            for (PreparedCopy& copy : copies)
+                copy.ready = false;
+        }
+    }
+
+    streaming_lock.lock();
+    preparing_texture_upload_ = false;
+    preparing_texture_bytes_ = 0;
     // Later batches must not depend on a chunk that could not be allocated.
     sampled_image_staging_layout_.truncate(sampled_image_staging_chunks_.size());
+
+    SampledImageUploadBatch batch;
+    // The numbers must rise in the order of the submissions.
+    batch.timeline_value = next_graphics_timeline_value_++;
+    for (const PreparedCopy& copy : copies)
+        sampled_image_staging_layout_.submit(copy.staging, batch.timeline_value);
+    const auto fail_copy = [&](PreparedCopy& failed) noexcept
+    {
+        if (failed.submitted.view != VK_NULL_HANDLE)
+            vkDestroyImageView(device_, failed.submitted.view, nullptr);
+        if (failed.submitted.image != VK_NULL_HANDLE)
+            vkDestroyImage(device_, failed.submitted.image, nullptr);
+        if (failed.submitted.memory != VK_NULL_HANDLE)
+            memory_allocator_.free(failed.submitted.memory);
+        failed.submitted = {};
+        failed.ready = false;
+        sampled_image_ledger_.mark_failed(failed.upload.ticket);
+    };
+    const auto abandon_batch = [&]() noexcept
+    {
+        sampled_image_staging_layout_.cancel(batch.timeline_value);
+        for (PreparedCopy& abandoned : copies)
+            fail_copy(abandoned);
+        if (batch.command != VK_NULL_HANDLE)
+            vkFreeCommandBuffers(device_, sampled_image_command_pool_, 1, &batch.command);
+    };
+
+    for (PreparedCopy& copy : copies)
+    {
+        // The texture can be gone since the lock was released.
+        const auto* state = sampled_image_ledger_.entry(copy.upload.ticket);
+        if (!copy.ready || !state || state->residency != R5SampledImageResidency::Preparing)
+            fail_copy(copy);
+    }
 
     const VkCommandBufferAllocateInfo command_info = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
@@ -5668,64 +5752,9 @@ void VulkanCore::submit_sampled_image_uploads(
 
     for (PreparedCopy& copy : copies)
     {
-        if (copy.staging.chunk >= sampled_image_staging_chunks_.size())
-        {
-            fail_copy(copy);
+        if (!copy.ready)
             continue;
-        }
-        auto& staging = sampled_image_staging_chunks_[copy.staging.chunk];
-        std::memcpy(static_cast<std::byte*>(staging.mapped) + copy.staging.offset,
-            copy.upload.image.data.data(), copy.upload.image.data.size());
-
-        const VkFormat format = texture_format(copy.upload.image.format);
-        const VkImageCreateInfo image_info = {
-            .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-            .flags = copy.upload.image.cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0u,
-            .imageType = VK_IMAGE_TYPE_2D,
-            .format = format,
-            .extent = {copy.upload.image.width, copy.upload.image.height, 1},
-            .mipLevels = copy.upload.image.mip_levels,
-            .arrayLayers = copy.upload.image.array_layers,
-            .samples = VK_SAMPLE_COUNT_1_BIT,
-            .tiling = VK_IMAGE_TILING_OPTIMAL,
-            .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-            .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
-        if (!check_upload(vkCreateImage(device_, &image_info, nullptr,
-                &copy.submitted.image), "vkCreateImage(R5 streamed sampled image)"))
-        {
-            fail_copy(copy);
-            continue;
-        }
-        const VkResult allocation_result = memory_allocator_.allocate_for_image(
-            copy.submitted.image, R5VulkanMemoryUsage::Device,
-            "R5 streamed sampled image", copy.submitted.memory);
-        if (!check_upload(allocation_result, "VMA allocate(R5 streamed sampled image)"))
-        {
-            fail_copy(copy);
-            continue;
-        }
-        // Commands may only reference a copy that can no longer fail on its own.
-        const VkImageViewCreateInfo view_info = {
-            .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-            .image = copy.submitted.image,
-            .viewType = copy.upload.image.cube
-                ? (copy.upload.image.array_layers == 6 ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_CUBE_ARRAY)
-                : (copy.upload.image.array_layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D),
-            .format = format,
-            .components = copy.upload.image.format == TextureFormat::A8Unorm
-                ? VkComponentMapping{VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_ONE,
-                    VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_R}
-                : VkComponentMapping{},
-            .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0,
-                copy.upload.image.mip_levels, 0, copy.upload.image.array_layers}};
-        if (!check_upload(vkCreateImageView(device_, &view_info, nullptr,
-                &copy.submitted.view), "vkCreateImageView(R5 streamed sampled image)"))
-        {
-            fail_copy(copy);
-            continue;
-        }
-
+        const auto& staging = sampled_image_staging_chunks_[copy.staging.chunk];
         const VkImageMemoryBarrier2 to_transfer = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
             .srcStageMask = VK_PIPELINE_STAGE_2_NONE,
@@ -5790,13 +5819,6 @@ void VulkanCore::submit_sampled_image_uploads(
     }
     if (batch.uploads.empty())
         return abandon_batch();
-    for (auto& chunk : sampled_image_staging_chunks_)
-    {
-        if (!(chunk.properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) &&
-            !check_upload(memory_allocator_.flush(chunk.memory),
-                "vmaFlushAllocation(R5 sampled-image staging)"))
-            return abandon_batch();
-    }
     if (!check_upload(vkEndCommandBuffer(command),
             "vkEndCommandBuffer(R5 sampled-image batch)"))
         return abandon_batch();
@@ -5947,7 +5969,8 @@ void VulkanCore::collect_retired_sampled_images(
     // Textures arrive in bursts. Keep the staging memory between them, and give
     // it back about two seconds after the last one.
     constexpr std::uint32_t StagingIdleFrames = 120;
-    if (!pending_texture_uploads_.empty() || !submitted_texture_uploads_.empty())
+    if (preparing_texture_upload_ || !pending_texture_uploads_.empty() ||
+        !submitted_texture_uploads_.empty())
         sampled_image_staging_idle_frames_ = 0;
     else if (!sampled_image_staging_chunks_.empty() &&
         ++sampled_image_staging_idle_frames_ >= StagingIdleFrames)
@@ -6103,7 +6126,7 @@ void VulkanCore::sampled_image_upload_worker() noexcept
         }
         // A failed batch leaves its textures on their fallback. Only a lost
         // device makes later batches pointless.
-        submit_sampled_image_uploads(completed_value);
+        submit_sampled_image_uploads(completed_value, streaming_lock);
         if (upload_device_lost_.load(std::memory_order_acquire))
         {
             sampled_image_upload_stop_ = true;
