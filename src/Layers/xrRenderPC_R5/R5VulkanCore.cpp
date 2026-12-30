@@ -4452,6 +4452,7 @@ void VulkanCore::omit_unusable_gameplay_resources()
     auto& settings = gameplay_scene_.frame.renderer_settings1;
     auto& distortion_area = gameplay_scene_.frame.distortion_area;
     distortion_area = r5_distortion_area(gameplay_scene_);
+    gameplay_scene_.water_source = r5_water_source(gameplay_scene_);
     settings[2] = distortion.first != distortion.end && distortion_area[2] > 0.f ? 1 : 0;
     if (settings[1] == 1 && settings[2] == 0)
         settings[1] = 0;
@@ -7147,6 +7148,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         if (node.operation != R5RenderGraphGraphicsOperation::DrawProcedural ||
             node.ordered_stream == R5OrderedStream::None)
             return true;
+        if (node.ordered_stream == R5OrderedStream::Water)
+            return gameplay_scene_.water_source[2] > 0.f;
         const R5DrawRange range = r5_stream_draws(gameplay_scene_.draws, node.ordered_stream);
         // The pass that moves the image also draws the visor.
         return range.first != range.end ||
@@ -7352,7 +7355,9 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             area.extent = {static_cast<std::uint32_t>(pixels[2] - pixels[0]),
                 static_cast<std::uint32_t>(pixels[3] - pixels[1])};
         };
-        if (node.node_id == "gameplay_distortion_scene")
+        if (node.node_id == "gameplay_water_scene")
+            keep_to(gameplay_scene_.water_source);
+        else if (node.node_id == "gameplay_distortion_scene")
             keep_to(r5_distortion_source(gameplay_scene_.frame));
         else if (node.node_id == "gameplay_distortion_mask" || node.node_id == "gameplay_distortion")
             keep_to(gameplay_scene_.frame.distortion_area);
