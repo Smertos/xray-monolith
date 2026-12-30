@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Checks each changed C and C++ source on its own, with its real compile command.
+
+A unity build hides a missing include. For each changed header, this also checks
+a few sources that include it.
+
+usage: check-changed-sources BUILD_DIR BASE_COMMIT
+BUILD_DIR is a configured tree without unity build. It need not be built.
+"""
+import collections
+import concurrent.futures
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+SOURCES_PER_HEADER = 2
+INCLUDE = re.compile(rb'^[ \t]*#[ \t]*include[ \t]*["<]([^">]+)[">]', re.M)
+
+
+def git(*arguments):
+    return subprocess.run(["git", *arguments], check=True, capture_output=True, text=True).stdout
+
+
+def read_commands(build_dir):
+    """The first compile command of each source in the repository."""
+    commands = {}
+    with open(os.path.join(build_dir, "compile_commands.json")) as file:
+        for entry in json.load(file):
+            path = os.path.relpath(os.path.join(entry["directory"], entry["file"]))
+            commands.setdefault(path, entry)
+    return commands
+
+
+def sources_including(header, includers, commands, chosen):
+    """The nearest sources that include the header, first those checked anyway."""
+    seen = {header}
+    level = [header]
+    found = []
+    while level and len(found) < SOURCES_PER_HEADER:
+        # Compares only file names, so a header with the same name can match too.
+        level = sorted({path for name in level for path in includers[os.path.basename(name).lower()]} - seen)
+        seen.update(level)
+        found += sorted((path for path in level if path in commands), key=lambda path: path not in chosen)
+    return found[:SOURCES_PER_HEADER]
+
+
+def check(entry):
+    command = shlex.split(entry["command"])
+    output = command.index("-o")
+    del command[output:output + 2]
+    start = time.monotonic()
+    result = subprocess.run([*command, "-fsyntax-only", "-w"], cwd=entry["directory"],
+                            capture_output=True, text=True, errors="replace")
+    return result.returncode, result.stderr, time.monotonic() - start
+
+
+def main():
+    build_dir, base = sys.argv[1:]
+    changed = git("diff", "--name-only", "--diff-filter=d", "-z", base, "HEAD").split("\0")
+    commands = read_commands(build_dir)
+    chosen = {path for path in changed if path in commands}
+
+    headers = [path for path in changed if path.endswith((".h", ".hpp", ".hxx", ".inl"))]
+    if headers:
+        includers = collections.defaultdict(set)
+        for path in git("ls-files", "-z", "src", "tests", "sdk").split("\0"):
+            if path.endswith((".h", ".hpp", ".hxx", ".inl", ".c", ".cc", ".cpp", ".cxx")):
+                with open(path, "rb") as file:
+                    for name in INCLUDE.findall(file.read()):
+                        name = name.decode("latin-1").replace("\\", "/")
+                        includers[os.path.basename(name).lower()].add(path)
+        for header in headers:
+            sources = sources_including(header, includers, commands, chosen)
+            print(f"{header}: {', '.join(sources) or 'no source of this build includes it'}")
+            chosen.update(sources)
+
+    failed = 0
+    with concurrent.futures.ThreadPoolExecutor(os.process_cpu_count()) as pool:
+        jobs = {pool.submit(check, commands[path]): path for path in sorted(chosen)}
+        for job in concurrent.futures.as_completed(jobs):
+            code, errors, seconds = job.result()
+            print(f"{'FAILED' if code else 'ok':6} {seconds:5.1f} s  {jobs[job]}", flush=True)
+            if code:
+                failed += 1
+                print(errors, flush=True)
+    print(f"{len(chosen)} sources checked, {failed} failed")
+    return 1 if failed else 0
+
+
+sys.exit(main())
