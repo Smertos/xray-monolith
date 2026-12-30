@@ -656,7 +656,8 @@ inline int strncpy_s(char* destination, std::size_t size, const char* source, st
     const std::size_t copied = std::min(count, size - 1);
     std::strncpy(destination, source, copied);
     destination[copied] = '\0';
-    return std::strlen(source) > copied ? ERANGE : 0;
+    // The source needs no terminating zero after count characters.
+    return strnlen(source, count) > copied ? ERANGE : 0;
 }
 
 inline int vsnprintf_s(char* destination, std::size_t size, std::size_t, const char* format, va_list args)

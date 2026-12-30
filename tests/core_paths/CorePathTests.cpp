@@ -13,6 +13,11 @@
 #include <string>
 #include <string_view>
 
+#if !defined(_WIN32)
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
+
 extern LPCSTR log_name();
 
 namespace core_path_tests
@@ -69,6 +74,26 @@ void RequireNoBackslashNames(const fs::path& root)
         Require(entry.path().filename().string().find('\\') == std::string::npos,
             "a file name contains a backslash: " + entry.path().string());
 }
+
+#if !defined(_WIN32)
+// The text of a mapped file can end where the mapping ends, without a zero.
+void CopyingAMappedLineStaysInTheMapping()
+{
+    const std::size_t page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+    void* const memory = mmap(nullptr, page * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    Require(memory != MAP_FAILED && mprotect(static_cast<char*>(memory) + page, page, PROT_NONE) == 0,
+        "cannot make a mapping");
+    char* const line = static_cast<char*>(memory) + page - 4;
+    std::copy_n("line", 4, line);
+    char copy[16];
+    char* const destination = copy; // The overload for a pointer.
+    Require(strncpy_s(destination, sizeof(copy), line, 4) == 0 && std::string_view(copy) == "line",
+        "a line at the end of a mapping was not copied");
+    Require(strncpy_s(destination, 4, line, 4) == ERANGE && std::string_view(copy) == "lin",
+        "a line that does not fit was not reported");
+    munmap(memory, page * 2);
+}
+#endif
 
 void AFileIsReplacedAsAWhole(const fs::path& root)
 {
@@ -371,6 +396,9 @@ int CorePathTests(int, char**)
 
     Core._initialize("CorePathTests", nullptr, TRUE, "fsgame.ltx");
 
+#if !defined(_WIN32)
+    CopyingAMappedLineStaysInTheMapping();
+#endif
     VerifyPathCreatesDirectoriesForBothSeparators(root);
     LogIsCreatedInANewLogDirectory(root);
     SaveIsWrittenAndRegistered(root);
