@@ -40,8 +40,14 @@ def view_script(view):
     x, y, z = view["position"]
     dx, dy, dz = view["direction"]
     yaw, pitch = math.atan2(dx, dz), -math.asin(max(-1, min(1, dy)))
+    # The camera of the script turns the other way.
+    camera = f"vector():set({x:.4f}, {y:.4f}, {z:.4f}), vector():set({-yaw:.5f}, {-pitch:.5f}, 0)"
     hours, minutes = map(int, view["time"].split(":"))
     return f"""bench_view, bench_weather = "{view['name']}", "{view['weather']}"
+-- The player falls, slides and gets pushed, so the script holds the camera until the next view.
+function bench_hold_camera()
+    level.set_cam_custom_position_direction({camera}, 1, true, true)
+end
 if not bench_holds_view then
     bench_holds_view = true
     local function log_camera()
@@ -62,11 +68,11 @@ if not bench_holds_view then
                 far.x = far.x + 600
                 level.set_cam_custom_position_direction(far, vector():set(0, 0, 0), 1, false)
             elseif bench_frames == 4 then
-                level.remove_cam_custom_position_direction()
+                bench_hold_camera()
             elseif bench_frames == 10 then
                 log_camera()
             elseif bench_frames == 40 then
-                -- The last one counts: a fall or a push can still turn the camera at first.
+                -- The last one counts.
                 log_camera()
                 bench_frames = nil
             end
@@ -97,9 +103,9 @@ def wrong_views(log, views):
             continue
         camera, weather = cameras[view["name"]]
         distance = math.dist(camera[:3], view["position"])
-        turned = math.degrees(math.acos(max(-1, min(1, sum(a * b for a, b in zip(camera[3:], view["direction"]))))))
-        if distance > 1 or turned > 5:
-            wrong[view["name"]] = f"{distance:.1f} m away and turned by {turned:.0f} degrees"
+        turned = math.degrees(math.dist(camera[3:], view["direction"]))  # Good enough for small angles.
+        if distance > 0.1 or turned > 1:
+            wrong[view["name"]] = f"{distance:.2f} m away and turned by {turned:.1f} degrees"
         elif weather != view["weather"]:
             wrong[view["name"]] = f"the weather is {weather}"
     return wrong
@@ -113,8 +119,9 @@ def write_plan(path, output, options, views, variants):
         script.write_text(view_script(view))
         lines.append(f"view {view['name']}")
         # One command for all: the game gives each run_string the same function name, so of two
-        # in one frame, only one runs. The first view begins while the save still loads.
-        for seconds in (0, 4, 8) if view is views[0] else (0, 1, 2.5):
+        # in one frame, only one runs. The first view begins while the save still loads, and it
+        # waits until the chip is as warm as it stays.
+        for seconds in (0, 4, max(8, options.heat)) if view is views[0] else (0, 1, 2.5):
             lines.append(f'run {seconds} run_string dofile("{script.relative_to(GAME)}")')
     for name in [BASELINE, CONTROL] + variants:
         lines.append(f"variant {name}")
@@ -161,15 +168,81 @@ def power_state():
     return state
 
 
-def compare(rounds, reference):
-    """The median difference between two series with the same rounds, and its uncertainty."""
-    differences = [rounds[key] - reference[key] for key in rounds if key in reference]
-    if not differences:
-        return None, None
-    rounds = len(differences)
-    error = statistics.stdev(differences) / math.sqrt(rounds) if rounds > 1 else abs(differences[0])
+def uncertainty(values):
+    """Of the median of some differences, with 95 % certainty."""
+    rounds = len(values)
+    error = statistics.stdev(values) / math.sqrt(rounds) if rounds > 1 else math.inf
     # JSON has no infinity.
-    return statistics.median(differences), min(CERTAINTY.get(rounds, 2.2) * error, UNKNOWN)
+    return min(CERTAINTY.get(rounds, 2.2) * error, UNKNOWN)
+
+
+def common_speed(own, reference, usual):
+    """How much slower the chip was in each turn than usual, and the passes that tell it.
+
+    A warm chip changes its clock all the time, and that slows down all passes. A variant
+    changes only some. So the time of the others tells the speed of the chip in that turn.
+    own and reference have the times of the passes for each round.
+    """
+    passes = [node for node in usual if usual[node] > 0.02
+              and all(turn.get(node, 0) > 0 for turn in [*own.values(), *reference.values()])]
+    same, ratio = passes, {}
+    for attempt in range(6):
+        for turn in own:
+            if attempt:
+                ratio[turn] = sum(own[turn][node] for node in same) / sum(reference[turn][node] for node in same)
+                continue
+            # The first guess is the median, weighted with the time, because a few passes changed.
+            left = sum(usual[node] for node in passes) / 2
+            for value, node in sorted((own[turn][node] / reference[turn][node], node) for node in passes):
+                left -= usual[node]
+                if left <= 0:
+                    ratio[turn] = value
+                    break
+        kept = []
+        for node in passes:
+            changes = [math.log(own[turn][node] / reference[turn][node] / ratio[turn]) for turn in own]
+            # The clock slows some passes down a few percent more than others.
+            if abs(statistics.median(changes)) <= max(uncertainty(changes), 0.06):
+                kept.append(node)
+        if kept == same or not kept:
+            break
+        same = kept
+    base = {turn: sum(reference[turn][node] for node in same) / sum(usual[node] for node in same) for turn in own}
+    return {turn: base[turn] * ratio[turn] for turn in own}, base, same
+
+
+def compare(own, reference, usual):
+    """The changed times of a variant, by node and in total, without the speed of the chip if possible."""
+    turns = own.keys() & reference.keys()
+    own, reference = ({turn: series[turn] for turn in sorted(turns)} for series in (own, reference))
+    nodes = sorted({*usual, *(node for turn in own.values() for node in turn)} - {"total"})
+    plain = [own[turn]["total"] - reference[turn]["total"] for turn in own]
+    result = {"total": {"gpu_ms": statistics.median(turn["total"] for turn in own.values()),
+                        "difference_ms": statistics.median(plain), "noise_ms": uncertainty(plain)}}
+    if not all(len(turn) > 1 for turn in own.values()):
+        return result, False  # With r5_pass_times 0, only the total is known.
+    usual = {node: time for node, time in usual.items() if node != "total"}
+    speed, base, same = common_speed(own, reference, usual)
+    differences = {node: [own[turn].get(node, 0) / speed[turn] - reference[turn].get(node, 0) / base[turn] for turn in own]
+                   for node in nodes}
+    totals = [sum(values) for values in zip(*differences.values())]
+    # These did not change, so what they still show is the error of the speed.
+    error = 2 * math.sqrt(sum(statistics.median(differences[node]) ** 2 for node in same))
+    difference = statistics.median(totals)
+    corrected = (sum(usual[node] for node in same) > 0.6 * sum(usual.values())
+                 # If all passes gain the same, that looks like a faster chip.
+                 and abs(difference - result["total"]["difference_ms"]) <= 2 * result["total"]["noise_ms"])
+    if corrected:
+        result["total"] |= {"gpu_ms": sum(usual.values()) + difference, "difference_ms": difference,
+                            "noise_ms": min(math.hypot(uncertainty(totals), error), UNKNOWN)}
+    else:
+        speed = base = dict.fromkeys(own, 1)
+    for node in nodes:
+        values = [own[turn].get(node, 0) / speed[turn] for turn in own]
+        changes = [value - reference[turn].get(node, 0) / base[turn] for turn, value in zip(own, values)]
+        result[node] = {"gpu_ms": statistics.median(values), "difference_ms": statistics.median(changes),
+                        "noise_ms": uncertainty(changes)}
+    return result, corrected
 
 
 def evaluate(raw):
@@ -177,44 +250,42 @@ def evaluate(raw):
     result["errors"] = {variant["name"]: variant["error"].strip() for variant in raw["variants"] if variant["error"]}
     result["views"] = {}
     for view in raw["views"]:
-        series = {}  # Variant, then node or "total", then round.
+        series = {}  # Variant, then round, then node or "total".
         clocks, limits, frames = {}, {}, {}
         for turn in view["turns"]:
             # Builds before #264 have no time of the whole frame.
             whole = turn.get("gpu_ms") or [sum(values) for values in zip(*turn["node_ms"].values())]
             if not whole:
                 continue
-            times = {node: statistics.median(values) for node, values in turn["node_ms"].items()}
-            total = statistics.median(whole)
             name = turn["variant"]
-            for node, value in [*times.items(), ("total", total)]:
-                series.setdefault(name, {}).setdefault(node, {})[turn["round"]] = value
+            series.setdefault(name, {})[turn["round"]] = {
+                **{node: statistics.median(values) for node, values in turn["node_ms"].items()},
+                "total": statistics.median(whole)}
             clocks.setdefault(name, []).extend(turn["gpu_mhz"])
             limits.setdefault(name, set()).update(turn["gpu_limits"])
             frames.setdefault(name, []).extend(turn["frame_ms"])
         if BASELINE not in series:
             continue
         pictures = {picture["variant"]: picture for picture in view["pictures"]}
+        baseline = [*series[BASELINE].values()]
+        same = baseline + [*series.get(CONTROL, {}).values()]
+        usual = {node: statistics.median(turn[node] for turn in same if node in turn) for node in baseline[0]}
         variants = {}
-        for name, nodes in series.items():
-            measured = {"rounds": len(nodes["total"]), "gpu_mhz": round(statistics.median(clocks[name])),
+        for name, turns in series.items():
+            measured = {"rounds": len(turns), "gpu_mhz": round(statistics.median(clocks[name])),
                         "gpu_limits": sorted(limits[name]), "frame_ms": round(statistics.median(frames[name]), 3)}
-            measured["nodes"] = {}
-            baseline = series[BASELINE]
-            # A node that one of the two does not have took no time there. But r5_pass_times 0
-            # leaves only the total.
-            for node in sorted({*nodes, *baseline} if len(nodes) > 1 else nodes):
-                own = nodes.get(node) or dict.fromkeys(nodes["total"], 0.0)
-                reference = baseline.get(node) or dict.fromkeys(baseline["total"], 0.0)
-                entry = {"gpu_ms": round(statistics.median(own.values()), 4)}
-                if node not in baseline:
-                    entry["new"] = True
-                if name != BASELINE:
-                    difference, noise = compare(own, reference)
-                    if difference is not None:
-                        entry |= {"difference_ms": round(difference, 4), "noise_ms": round(noise, 4)}
-                measured["nodes"][node] = entry
-            measured["total"] = measured["nodes"].pop("total")
+            if name == BASELINE:
+                nodes = {node: {"gpu_ms": statistics.median(turn[node] for turn in baseline if node in turn)} for node in usual}
+            elif turns.keys() & series[BASELINE].keys():
+                nodes, measured["without_chip_speed"] = compare(turns, series[BASELINE], usual)
+            else:
+                continue
+            for node, entry in nodes.items():
+                nodes[node] = {key: round(value, 4) for key, value in entry.items()}
+                if node not in usual:
+                    nodes[node]["new"] = True
+            measured["nodes"] = nodes
+            measured["total"] = nodes.pop("total")
             if name in pictures:
                 picture = pictures[name]
                 measured["picture"] = {key: picture[key] for key in ("largest", "mean", "changed")}
@@ -224,8 +295,7 @@ def evaluate(raw):
             if control and name not in (BASELINE, CONTROL):
                 for node, entry in [*measured["nodes"].items(), ("total", measured["total"])]:
                     twin = control["total"] if node == "total" else control["nodes"].get(node, {})
-                    if "noise_ms" in entry:
-                        entry["noise_ms"] = max(entry["noise_ms"], abs(twin.get("difference_ms", 0)))
+                    entry["noise_ms"] = max(entry["noise_ms"], abs(twin.get("difference_ms", 0)))
         result["views"][view["name"]] = variants
     return result
 
@@ -253,8 +323,6 @@ def summary(result):
             if name == BASELINE:
                 continue
             total = measured["total"]
-            if "difference_ms" not in total:
-                continue
             noise = f"±{total['noise_ms']:.2f}" if total["noise_ms"] < UNKNOWN else "(one round)"
             word = ("only noise, it equals the baseline" if name == CONTROL else "no clear difference"
                     if not certain(total) else "faster" if total["difference_ms"] < 0 else "SLOWER")
@@ -262,8 +330,8 @@ def summary(result):
                     f"{noise}  {word}")
             if name != CONTROL:
                 sums.setdefault(name, []).append((baseline["total"]["gpu_ms"], total["difference_ms"]))
-            if baseline["gpu_mhz"] and abs(measured["gpu_mhz"] / baseline["gpu_mhz"] - 1) > 0.02:
-                line += f"; clock {measured['gpu_mhz']} MHz, so do not trust it"
+            if not measured["without_chip_speed"]:
+                line += f"; it contains the changing speed of the chip, here at {measured['gpu_mhz']} MHz"
             picture = measured.get("picture")
             # Rain overlaps in another order each time, and icons of the interface blink.
             usual = variants.get(CONTROL, {}).get("picture", {"changed": 0, "mean": 0})
@@ -320,6 +388,8 @@ def main():
     parser.add_argument("--set", action="append", default=[], metavar="'COMMAND VALUE'",
                         help="a setting for all variants and the baseline; can be repeated")
     parser.add_argument("--seconds", type=float, default=140, help="for all measurements (default: %(default)s)")
+    parser.add_argument("--heat", type=float, default=60, metavar="SECONDS",
+                        help="to warm up the chip before the first measurement (default: %(default)s)")
     parser.add_argument("--warm", type=int, default=20, help="frames before each measurement (default: %(default)s)")
     parser.add_argument("--frames", type=int, default=12, help="frames of each measurement (default: %(default)s)")
     options = parser.parse_args()
@@ -353,7 +423,7 @@ def main():
     turn = 0.3 + 0.04 * (options.warm + options.frames + 3)
     seconds = max(options.seconds, MINIMUM_ROUNDS * len(views) * (len(variants) + 2) * turn)
     print(f"Measuring {len(variants)} variants in {len(views)} views. This takes about "
-          f"{(seconds + 30 + 5 * len(views)) / 60:.1f} minutes. Do not use the computer. Escape ends it.", flush=True)
+          f"{(seconds + options.heat + 30 + 5 * len(views)) / 60:.1f} minutes. Do not use the computer. Escape ends it.", flush=True)
     try:
         with open(BENCH / "work" / "output.txt", "w") as output:
             code = subprocess.run(
