@@ -5,6 +5,7 @@
 #include "R5DrawPacket.h"
 #include "R5FrameResources.h"
 #include "R5GameplayScene.h"
+#include "R5InputPacer.h"
 #include "R5RenderGraphExecution.h"
 #include "R5SampledImageStreaming.h"
 #include "R5SavePicture.h"
@@ -256,6 +257,9 @@ public:
     // render graph is sized for another swapchain. Restage the graph, then retry.
     Status begin_frame(const FrameWindowState& state) noexcept;
     Status end_frame() noexcept;
+    // Call it right before the game reads the input of the next frame, always. If "wait"
+    // is set, it returns as late as possible without making the GPU idle.
+    void wait_before_input(bool wait) noexcept;
     // Drops the frame's recorded content. end_frame() then presents a cleared
     // image, so a rejected frame does not cost the device. Returns Fatal only if
     // the core already failed.
@@ -424,6 +428,7 @@ private:
         std::vector<FrameProfileNodeSample> nodes;
         std::uint32_t history_number = 0;
         std::uint32_t query_count = 0;
+        std::optional<R5InputPacer::Clock::time_point> input_time;
         bool submitted = false;
     };
     struct MeshResource
@@ -641,6 +646,8 @@ private:
     bool create_sync_objects();
     void collect_frame_profile(std::uint32_t frame_index) noexcept;
     void report_frame_profile() noexcept;
+    // The time of the GPU now, and the same moment on the clock of the processor.
+    bool read_gpu_time(std::uint64_t& gpu, R5InputPacer::Clock::time_point& cpu) noexcept;
     bool synchronize_profiler_clock() noexcept;
     void plot_memory() noexcept;
     void set_frame_profile_cpu(FrameProfileStage stage, double milliseconds) noexcept;
@@ -712,6 +719,9 @@ private:
     bool memory_budget_enabled_ = false;
     bool shader_float16_ = false;
     bool calibrated_timestamps_enabled_ = false;
+    R5InputPacer input_pacer_;
+    // When the game read the input of the next frame.
+    std::optional<R5InputPacer::Clock::time_point> input_time_;
     std::unique_ptr<profiler::GpuClockSampler> gpu_clock_sampler_;
     VkCommandPool command_pool_ = VK_NULL_HANDLE;
     VkCommandPool sampled_image_command_pool_ = VK_NULL_HANDLE;

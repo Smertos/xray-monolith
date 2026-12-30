@@ -9,7 +9,7 @@ const char* phase_name(Phase phase) noexcept
         "visibility", "static_submission", "dynamic_submission", "skinning", "new_materials",
         "model_upload", "details", "hud_submission", "shadow_casters", "render_scene", "scene_upload",
         "ui", "record_graph", "wait_for_gpu", "acquire_image", "submit", "present",
-        "wait_for_second_thread"};
+        "wait_for_second_thread", "wait_before_input"};
     static_assert(names.back() != nullptr);
     const auto index = static_cast<std::size_t>(phase);
     return index < names.size() ? names[index] : "unknown";
@@ -31,21 +31,22 @@ void FrameHistory::begin_frame(Clock::time_point now) noexcept
     started_ = true;
 }
 
-void FrameHistory::set_gpu_time(std::uint32_t number, double milliseconds) noexcept
+void FrameHistory::set_gpu_time(
+    std::uint32_t number, double milliseconds, double input_delay) noexcept
 {
-    if (current_.number == number)
-    {
-        current_.gpu_ms = static_cast<float>(milliseconds);
+    const auto set = [&](FrameTimes& frame) {
+        if (frame.number != number)
+            return false;
+        frame.gpu_ms = static_cast<float>(milliseconds);
+        frame.input_delay_ms = static_cast<float>(input_delay);
+        return true;
+    };
+    if (set(current_))
         return;
-    }
     for (std::size_t age = 1; age <= 16 && age <= count_; ++age)
     {
-        FrameTimes& frame = frames_[(count_ - age) % Capacity];
-        if (frame.number == number)
-        {
-            frame.gpu_ms = static_cast<float>(milliseconds);
+        if (set(frames_[(count_ - age) % Capacity]))
             return;
-        }
     }
 }
 

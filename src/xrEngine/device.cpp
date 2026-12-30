@@ -681,6 +681,30 @@ void CRenderDevice::on_idle()
 	mt_csEnter.Leave();
 	STOP_PROFILE;
 
+#ifndef DEDICATED_SERVER
+	Statistic->RenderTOTAL_Real.FrameStart();
+	Statistic->RenderTOTAL_Real.Begin();
+
+	if (b_is_Active && Begin())
+	{
+		START_PROFILE("Process seqRender");
+		seqRender.Process(rp_Render);
+		STOP_PROFILE;
+
+		if (psDeviceFlags.test(rsCameraPos) || psDeviceFlags.test(rsStatistic) || Statistic->errors.size())
+		{
+			PROF_EVENT("Draw statistics");
+			Statistic->Show();
+		}
+
+		End();
+	}
+	Statistic->RenderTOTAL_Real.End();
+	Statistic->RenderTOTAL_Real.FrameEnd();
+	Statistic->RenderTOTAL.accum = Statistic->RenderTOTAL_Real.accum;
+
+	// The next thing that happens is reading the input. What waits, waits here, so that
+	// the picture shows what the player does now.
 #ifdef ECO_RENDER // ECO_RENDER START
 	if (Device.Paused() || IsMainMenuActive() || ps_framelimiter)
 	{
@@ -705,28 +729,10 @@ void CRenderDevice::on_idle()
 		tlastf = std::chrono::high_resolution_clock::now();
 	}
 #endif // ECO_RENDER END
-
-#ifndef DEDICATED_SERVER
-	Statistic->RenderTOTAL_Real.FrameStart();
-	Statistic->RenderTOTAL_Real.Begin();
-
-	if (b_is_Active && Begin())
 	{
-		START_PROFILE("Process seqRender");
-		seqRender.Process(rp_Render);
-		STOP_PROFILE;
-
-		if (psDeviceFlags.test(rsCameraPos) || psDeviceFlags.test(rsStatistic) || Statistic->errors.size())
-		{
-			PROF_EVENT("Draw statistics");
-			Statistic->Show();
-		}
-
-		End();
+		PROF_PHASE(WaitBeforeInput, "Wait before input")
+		m_pRender->WaitBeforeInput();
 	}
-	Statistic->RenderTOTAL_Real.End();
-	Statistic->RenderTOTAL_Real.FrameEnd();
-	Statistic->RenderTOTAL.accum = Statistic->RenderTOTAL_Real.accum;
 #endif // #ifndef DEDICATED_SERVER
 	parallel_gc_rendering.store(false, std::memory_order_relaxed);
 	Device.isRendering = false;

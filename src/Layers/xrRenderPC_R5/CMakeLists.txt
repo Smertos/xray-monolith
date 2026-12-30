@@ -77,6 +77,7 @@ add_library(xrRenderPC_R5Core STATIC
     R5SurfaceContract.h
     R5LightWorld.cpp
     R5LightWorld.h
+    R5InputPacer.h
     R5Occlusion.cpp
     R5Occlusion.h
     R5RainMaps.cpp

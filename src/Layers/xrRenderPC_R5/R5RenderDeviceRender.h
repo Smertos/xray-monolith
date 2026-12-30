@@ -88,6 +88,7 @@ public:
     bool CaptureFrame() override;
     bool ReadyToShow() override;
     void FinishWriting() override;
+    void WaitBeforeInput() override;
     void request_gameplay_graph(bool gameplay) noexcept;
     // Frees the memory of the graph that is not in use.
     void forget_kept_graph() noexcept;
