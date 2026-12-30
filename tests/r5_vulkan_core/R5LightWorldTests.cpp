@@ -98,6 +98,39 @@ int R5LightWorldTests(int, char**)
     // ssa = .5 * 7.071 / 100 = .0354: sqrt(.282).
     assert(std::abs(r4_light_fade(lamp, beside, .5f, .1f, .01f) - .531f) < 1e-3f);
 
+    // accum_point of stock R4: what the stencil finds for a light in the hands.
+    const auto stored = [](float near_plane, float distance) {
+        constexpr float FarPlane = 400.f;
+        return .02f * FarPlane / (FarPlane - near_plane) * (1.f - near_plane / distance);
+    };
+    // The back of the volume must lie behind the pixel.
+    const auto marks = [&stored](float pixel_depth, float light_ends) {
+        return stored(.2f, light_ends) > pixel_depth;
+    };
+    // As the game places them, with their ranges: the light around device_flashlight, and
+    // the light of detector_simple. The hands that hold them lie around the lamps.
+    for (const auto& [lamp_depth, range] : {std::pair{.238f, .5f}, {.461f, .1f}})
+    {
+        for (const float beside : {-.12f, 0.f, .12f})
+            assert(!marks(stored(.005f, lamp_depth + beside), lamp_depth + range));
+    }
+    // The world lies behind the first 2% of the depth.
+    assert(!marks(.021f, 100.f));
+    // It would need a light of many metres.
+    assert(marks(stored(.005f, .15f), 7.f) && !marks(stored(.005f, .15f), 5.f));
+    FrameLight held;
+    held.type = FrameLightType::Point;
+    held.range = .5f;
+    held.shadow = false;
+    assert(!r4_marks_no_pixel(held));
+    held.hud = true;
+    assert(r4_marks_no_pixel(held));
+    // The beam of the flashlight, and the six faces of a light with shadows, use accum_spot.
+    held.shadow = true;
+    assert(!r4_marks_no_pixel(held));
+    held.type = FrameLightType::Spot;
+    assert(!r4_marks_no_pixel(held));
+
     FrameEnvironment environment;
     environment.sun_color[0] = 1.f;
     environment.fog_near = 10.f;

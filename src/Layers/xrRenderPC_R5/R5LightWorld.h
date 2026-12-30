@@ -51,6 +51,13 @@ std::array<float, 4> r4_light_sphere(const FrameLight& light) noexcept;
 float r4_light_fade(const FrameLight& light, const float camera_position[3],
     float slight_fade, float ssa_start, float ssa_end) noexcept;
 
+// Stock R4 (accum_point) draws the volume of a point light in the hands with a near plane
+// of 0.2 m, but the hands with 5 mm, both into the same 2% of the depth. The stencil then
+// marks a pixel of the hands only if the light ends 40 times as far away, and it never
+// marks the world. The lights of the flashlight and of the detectors end within a metre
+// or two, so they light nothing.
+bool r4_marks_no_pixel(const FrameLight& light) noexcept;
+
 class FrameLightSet
 {
 public:

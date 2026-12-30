@@ -5653,7 +5653,8 @@ void R5RenderInterface::prepare_local_lights()
     local_lights.clear();
     for (const FrameLight& source : m_impl->frame_lights.lights())
     {
-        if (source.type == FrameLightType::Direct || source.type == FrameLightType::Reflected)
+        if (source.type == FrameLightType::Direct || source.type == FrameLightType::Reflected ||
+            r4_marks_no_pixel(source))
             continue;
         const float fade = r4_light_fade(source, camera, ps_r2_slight_fade,
             m_impl->tree_lod_start, m_impl->tree_lod_end);
