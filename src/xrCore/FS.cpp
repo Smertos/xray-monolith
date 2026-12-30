@@ -473,33 +473,41 @@ void IReader::r_string(xr_string& dest)
 	dest.assign(src, sz);
 }
 
+// The file can end without a zero, and the memory behind it need not be readable.
+u32 IReader::length_to_zero() const
+{
+	if (eof())
+		return 0;
+	const char* const zero = static_cast<const char*>(memchr(data + Pos, 0, elapsed()));
+	return zero ? u32(zero - (data + Pos)) : u32(elapsed());
+}
+
 void IReader::r_stringZ(char* dest, u32 tgt_sz)
 {
-	char* src = (char*)data;
-	u32 sz = xr_strlen(src);
+	const u32 sz = length_to_zero();
 	R_ASSERT2(sz < tgt_sz, "Dest string less than needed.");
-	while ((src[Pos] != 0) && (!eof())) *dest++ = src[Pos++];
-	*dest = 0;
-	Pos++;
+	CopyMemory(dest, data + Pos, sz);
+	dest[sz] = 0;
+	Pos += sz + 1;
 }
-
 void IReader::r_stringZ(shared_str& dest)
 {
-	dest = (char*)(data + Pos);
-	Pos += (dest.size() + 1);
+	const u32 sz = length_to_zero();
+	if (int(sz) < elapsed())
+		dest = data + Pos;
+	else
+		dest = xr_string(data + Pos, sz).c_str();
+	Pos += sz + 1;
 }
-
 void IReader::r_stringZ(xr_string& dest)
 {
-	dest = (char*)(data + Pos);
-	Pos += int(dest.size() + 1);
+	const u32 sz = length_to_zero();
+	dest.assign(data + Pos, sz);
+	Pos += sz + 1;
 };
-
 void IReader::skip_stringZ()
 {
-	char* src = (char*)data;
-	while ((src[Pos] != 0) && (!eof())) Pos++;
-	Pos++;
+	Pos += length_to_zero() + 1;
 };
 
 //---------------------------------------------------
