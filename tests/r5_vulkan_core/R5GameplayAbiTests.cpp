@@ -1079,7 +1079,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
                   "the gameplay graph must plan its G-buffer, lighting, and final images") &&
-           expect(resources.buffers.size() == 77U,
+           expect(resources.buffers.size() == 78U,
                   "the gameplay graph must retain scene and persistent rain buffers") &&
            expect(rain_depth != resources.images.end() &&
                       rain_depth->extent == R5RenderGraphExtent2D{512U, 512U} &&
@@ -1105,7 +1105,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       (indirect_count->usage &
                           R5RenderGraphBufferTransferDestination) != 0,
                   "the cull output must expose one clearable indirect count") &&
-           expect(resources.buffer_descriptors.size() == 133U,
+           expect(resources.buffer_descriptors.size() == 136U,
                   "all producer and consumer storage-buffer descriptors must be planned") &&
            expect(rendering.compute_nodes.size() == 26U &&
                       rain_compute != rendering.compute_nodes.end() &&

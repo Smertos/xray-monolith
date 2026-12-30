@@ -8,6 +8,7 @@
     "lights": {"source": "builtin.scene.lights", "type": "storage_buffer<R5LightRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
     "localShadows": {"source": "builtin.scene.localShadows", "type": "storage_buffer<R5LocalShadowRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
     "shadowViews": {"source": "gameplay_shadow_views.shadowViews", "type": "storage_buffer<R5ShadowViewState>", "access": "read_write", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "shadowSearch": {"source": "gameplay_shadow_views.shadowSearch", "type": "storage_buffer<R5ShadowSearch>", "access": "read_write", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
     "gbufferNormal": {"source": "gameplay_rigid.normal", "type": "image2d<gbuffer_normal>", "binding": {"class": "sampled_image", "visibility": ["compute"]}},
     "gbufferMaterial": {"source": "gameplay_rigid.material", "type": "image2d<gbuffer_material>", "binding": {"class": "sampled_image", "visibility": ["compute"]}},
     "sceneDepth": {"source": "gameplay_near_solid_depth.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["compute"]}}

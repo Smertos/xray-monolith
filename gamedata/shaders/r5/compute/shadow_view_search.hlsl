@@ -4,6 +4,7 @@
 #include "common/abi_types.hlsl"
 #include "common/fog.hlsl"
 #include "common/surface.hlsl"
+#include "common/view_ray.hlsl"
 #include "lighting/light_tiles.hlsl"
 #include "lighting/shadow_view.hlsl"
 
@@ -11,6 +12,7 @@ XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_lights StructuredBuffer<R5LightRecord> lights;
 XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
 XRAY_R5_BINDING_shadowViews RWStructuredBuffer<R5ShadowViewState> shadowViews;
+XRAY_R5_BINDING_shadowSearch RWStructuredBuffer<R5ShadowSearch> shadowSearch;
 XRAY_R5_BINDING_gbufferNormal Texture2D<float2> gbufferNormal;
 XRAY_R5_BINDING_gbufferMaterial Texture2D<float4> gbufferMaterial;
 XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
@@ -18,56 +20,6 @@ XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 #endif
 #include "compute/screen_cells.hlsl"
-
-static const uint R5_SHADOWED_LIGHTS = 64u;
-static const uint R5_SPOT = 1u << 31u;
-
-// Of each light with a shadow map, which come first: the views that wait, where its light
-// ends, and its first view, with a bit for a spot. A thread for each light reads them once
-// for the whole group, because reading a light for each pixel took 10 ms on Intel Xe.
-groupshared uint groupViews[R5_SHADOWED_LIGHTS];
-groupshared uint groupFirstViews[R5_SHADOWED_LIGHTS];
-groupshared float4 groupSpheres[R5_SHADOWED_LIGHTS];
-
-void r5_load_group_light(uint index)
-{
-    uint waiting = 0u;
-    uint firstView = 0u;
-    float4 sphere = 0.0;
-    uint mapCount = frameData[0].rendererSettings1.w;
-    if (index < r5_light_count(frameData[0]))
-    {
-        R5LightRecord light = lights[index];
-        sphere = float4(light.positionAndRange.xyz, r5_light_reach(light));
-        if (light.projectionIndex < mapCount && any(light.colorAndSpecular.rgb > 0.0))
-        {
-            bool spot = light.type == XRAY_R5_LIGHT_SPOT;
-            firstView = light.projectionIndex | (spot ? R5_SPOT : 0u);
-            uint views = spot ? 1u : 6u;
-            for (uint view = 0u; view < views; ++view)
-            {
-                R5LocalShadowRecord shadow = localShadows[light.projectionIndex + view];
-                if (shadow.axisAndTexel.w <= 0.0)
-                    continue;
-                R5ShadowViewState state = shadowViews[shadow.stateIndex];
-                if (state.outdated != 0u && state.needed == 0u)
-                    waiting |= 1u << view;
-            }
-        }
-    }
-    groupViews[index] = waiting;
-    groupFirstViews[index] = firstView;
-    groupSpheres[index] = sphere;
-}
-
-// The end of the lights in the group that have views to find.
-uint r5_group_light_end()
-{
-    uint end = 0u;
-    for (uint index = 0u; index < R5_SHADOWED_LIGHTS; ++index)
-        end = groupViews[index] != 0u ? index + 1u : end;
-    return end;
-}
 
 // The position that the lamps light, or false for the sky.
 bool r5_lit_pixel(int3 pixel, out float3 position)
@@ -82,29 +34,41 @@ bool r5_lit_pixel(int3 pixel, out float3 position)
     return true;
 }
 
-// Marks the views of a light that light a pixel.
-void r5_mark_views(uint lightIndex, uint waiting, int3 pixel, float3 position)
+// The waiting views of a light that light a pixel.
+uint r5_lit_views(R5WaitingLight waiting, int3 pixel, float3 position)
 {
-    float4 sphere = groupSpheres[lightIndex];
-    float3 toLight = sphere.xyz - position;
-    if (dot(toLight, toLight) >= sphere.w * sphere.w)
-        return;
-    uint firstView = groupFirstViews[lightIndex];
-    uint views = 1u;
-    if ((firstView & R5_SPOT) != 0u)
+    uint views = waiting.views;
+    float3 toLight = waiting.sphere.xyz - position;
+    if (dot(toLight, toLight) >= waiting.sphere.w * waiting.sphere.w)
+        return 0u;
+    if (waiting.spot != 0u)
     {
-        firstView &= ~R5_SPOT;
-        if (!r5_in_spot(lights[lightIndex], localShadows[firstView], position, normalize(toLight)))
-            return;
+        if (!r5_in_spot(lights[waiting.light], localShadows[waiting.firstView], position,
+                normalize(toLight)))
+            return 0u;
     }
     else
-        views = r5_point_shadow_faces(toLight);
-    views &= waiting;
+        views &= r5_point_shadow_faces(toLight);
     if (views == 0u || !r5_shadow_view_matters(
-            r5_decode_normal_octahedron(gbufferNormal.Load(pixel)),
+            r5_decode_normal_octahedron(gbufferNormal.Load(pixel).xy),
             r5_receiver_normal(r5_receiver_bits(gbufferMaterial.Load(pixel))), toLight))
+        return 0u;
+    return views;
+}
+
+// Only one thread of a wave marks them, and only what nobody has marked. Many threads
+// that write to the same place wait for each other on Intel Xe.
+void r5_mark_views(uint slot, uint firstView, uint views)
+{
+    views = WaveActiveBitOr(views);
+    if (views == 0u || !WaveIsFirstLane())
         return;
-    [loop]
+    views &= ~shadowSearch[0].found[slot];
+    if (views == 0u)
+        return;
+    uint before;
+    InterlockedOr(shadowSearch[0].found[slot], views, before);
+    views &= ~before;
     while (views != 0u)
     {
         uint view = firstView + firstbitlow(views);
@@ -115,47 +79,42 @@ void r5_mark_views(uint lightIndex, uint waiting, int3 pixel, float3 position)
 
 #ifndef XRAY_R5_BINDING_materialSamplers
 [numthreads(64, 1, 1)]
-void cs_shadow_views_sample(uint3 dispatchThread : SV_DispatchThreadID,
-    uint member : SV_GroupIndex)
+void cs_shadow_views_sample(uint3 dispatchThread : SV_DispatchThreadID)
 {
-    r5_load_group_light(member);
-    GroupMemoryBarrierWithGroupSync();
-    uint lightEnd = r5_group_light_end();
+    uint count = shadowSearch[0].count;
+    if (count == 0u)
+        return;
     R5Cell cell = r5_cell(dispatchThread.x);
-    // The last cells can lie beyond the picture.
-    if (lightEnd == 0u || any(cell.first >= cell.last))
-        return;
     int3 pixel = int3((cell.first + cell.last) / 2u, 0);
-    float3 position;
-    if (!r5_lit_pixel(pixel, position))
-        return;
-    for (uint lightIndex = 0u; lightIndex < lightEnd; ++lightIndex)
+    float3 position = 0.0;
+    // The last cells can lie beyond the picture.
+    bool lit = all(cell.first < cell.last) && r5_lit_pixel(pixel, position);
+    for (uint slot = 0u; slot < count; ++slot)
     {
-        uint waiting = groupViews[lightIndex];
-        if (waiting != 0u)
-            r5_mark_views(lightIndex, waiting, pixel, position);
+        R5WaitingLight waiting = shadowSearch[0].lights[slot];
+        r5_mark_views(slot, waiting.firstView,
+            lit ? r5_lit_views(waiting, pixel, position) : 0u);
     }
 }
 #else
 // The waiting views that a box can touch. Its corners are relative to the light.
-uint r5_views_at_box(uint lightIndex, uint waiting, float3 low, float3 high, float reach)
+uint r5_views_at_box(R5WaitingLight waiting, float3 low, float3 high)
 {
     // From the light to the box, along each axis.
     float3 gap = max(max(low, -high), 0.0);
-    if (dot(gap, gap) >= reach * reach)
+    if (dot(gap, gap) >= waiting.sphere.w * waiting.sphere.w)
         return 0u;
-    uint firstView = groupFirstViews[lightIndex];
-    if ((firstView & R5_SPOT) == 0u)
+    if (waiting.spot == 0u)
     {
         // A view sees what is at least as far along its axis as beside it.
         float3 beside = max(gap.yxx, gap.zzy);
         bool3 ahead = high >= beside;
         bool3 behind = -low >= beside;
-        return waiting & (uint(ahead.x) | uint(behind.x) << 1u | uint(ahead.y) << 2u |
+        return waiting.views & (uint(ahead.x) | uint(behind.x) << 1u | uint(ahead.y) << 2u |
             uint(behind.y) << 3u | uint(ahead.z) << 4u | uint(behind.z) << 5u);
     }
-    float4x4 view = localShadows[firstView & ~R5_SPOT].viewProjection;
-    float3 middle = (low + high) * 0.5 + groupSpheres[lightIndex].xyz;
+    float4x4 view = localShadows[waiting.firstView].viewProjection;
+    float3 middle = (low + high) * 0.5 + waiting.sphere.xyz;
     float3 extent = (high - low) * 0.5;
     float4 sides[4] = {view[3] + view[0], view[3] - view[0], view[3] + view[1], view[3] - view[1]};
     [unroll]
@@ -164,7 +123,7 @@ uint r5_views_at_box(uint lightIndex, uint waiting, float3 low, float3 high, flo
         if (dot(sides[side], float4(middle, 1.0)) + dot(abs(sides[side].xyz), extent) < 0.0)
             return 0u;
     }
-    return waiting;
+    return waiting.views;
 }
 
 uint2 r5_light_bit(uint index)
@@ -173,38 +132,29 @@ uint2 r5_light_bit(uint index)
     return index < 32u ? uint2(bit, 0u) : uint2(0u, bit);
 }
 
-// Takes the first light out of a set.
-uint r5_next_light(inout uint2 set)
-{
-    bool first = set.x != 0u;
-    uint index = first ? firstbitlow(set.x) : 32u + firstbitlow(set.y);
-    set = first ? uint2(set.x & (set.x - 1u), set.y) : uint2(0u, set.y & (set.y - 1u));
-    return index;
-}
-
 [numthreads(64, 1, 1)]
-void cs_shadow_views_find(uint3 dispatchThread : SV_DispatchThreadID,
-    uint member : SV_GroupIndex)
+void cs_shadow_views_find(uint3 dispatchThread : SV_DispatchThreadID)
 {
-    r5_load_group_light(member);
-    GroupMemoryBarrierWithGroupSync();
-    uint lightEnd = r5_group_light_end();
+    uint count = shadowSearch[0].count;
+    if (count == 0u)
+        return;
     R5Cell cell = r5_cell(dispatchThread.x);
     // The last cells can lie beyond the picture.
-    if (lightEnd == 0u || any(cell.first >= cell.last))
+    if (any(cell.first >= cell.last))
         return;
     // Nothing is read for a cell whose line of sight misses all the lights.
     R5TilePlanes planes = r5_tile_planes(frameData[0], float2(cell.first), float2(cell.last));
     uint2 near = 0u;
-    uint lightIndex;
-    for (lightIndex = 0u; lightIndex < lightEnd; ++lightIndex)
+    uint slot;
+    for (slot = 0u; slot < count; ++slot)
     {
-        float4 center = float4(groupSpheres[lightIndex].xyz, 1.0);
+        R5WaitingLight waiting = shadowSearch[0].lights[slot];
+        float4 center = float4(waiting.sphere.xyz, 1.0);
         float4 outside = float4(dot(planes.sides[0], center), dot(planes.sides[1], center),
             dot(planes.sides[2], center), dot(planes.sides[3], center));
-        if (groupViews[lightIndex] != 0u &&
-            all(outside <= groupSpheres[lightIndex].w * 1.001 + 0.02))
-            near |= r5_light_bit(lightIndex);
+        if ((waiting.views & ~shadowSearch[0].found[slot]) != 0u &&
+            all(outside <= waiting.sphere.w * 1.001 + 0.02))
+            near |= r5_light_bit(slot);
     }
     if (all(near == 0u))
         return;
@@ -212,53 +162,57 @@ void cs_shadow_views_find(uint3 dispatchThread : SV_DispatchThreadID,
     if (range.y <= 0.0)
         return;
 
+    // The box around the part of the view between these depths.
+    R5ViewRays rays = r5_view_rays(frameData[0]);
     float2 texel = frameData[0].resolutionAndInvResolution.zw;
-    float4 edges = float4(cell.first, cell.last) * texel.xyxy * 2.0 - 1.0;
-    float3 low = 1e9;
-    float3 high = -1e9;
-    [unroll]
-    for (uint corner = 0u; corner < 8u; ++corner)
-    {
-        float3 position = r5_world_position(frameData[0], XRAY_R5_DRAW_DOMAIN_WORLD,
-            float2((corner & 1u) != 0u ? edges.z : edges.x, (corner & 2u) != 0u ? edges.w : edges.y),
-            (corner & 4u) != 0u ? range.y : range.x);
-        low = min(low, position);
-        high = max(high, position);
-    }
+    float2 middle = float2(cell.first + cell.last) * texel - 1.0;
+    float2 size = float2(cell.last - cell.first) * texel;
+    float3 center = rays.forward + middle.x * rays.right + middle.y * rays.up;
+    float3 extent = size.x * abs(rays.right) + size.y * abs(rays.up);
+    float nearest = r5_world_view_depth(frameData[0], range.x);
+    float farthest = r5_world_view_depth(frameData[0], range.y);
+    float3 low = min((center - extent) * nearest, (center - extent) * farthest);
+    float3 high = max((center + extent) * nearest, (center + extent) * farthest);
     // The pixels compute their positions with other rounding errors.
-    float3 camera = frameData[0].cameraPosition.xyz;
-    float3 margin = 0.02 + 0.002 * max(abs(low - camera), abs(high - camera));
-    low -= margin;
-    high += margin;
+    float3 margin = 0.02 + 0.002 * max(abs(low), abs(high));
+    low += frameData[0].cameraPosition.xyz - margin;
+    high += frameData[0].cameraPosition.xyz + margin;
 
     uint2 reached = 0u;
-    uint2 rest = near;
-    [loop]
-    while (any(rest != 0u))
+    for (slot = 0u; slot < count; ++slot)
     {
-        lightIndex = r5_next_light(rest);
-        float4 sphere = groupSpheres[lightIndex];
-        if (r5_views_at_box(lightIndex, groupViews[lightIndex], low - sphere.xyz,
-                high - sphere.xyz, sphere.w) != 0u)
-            reached |= r5_light_bit(lightIndex);
+        R5WaitingLight waiting = shadowSearch[0].lights[slot];
+        if (any((near & r5_light_bit(slot)) != 0u) &&
+            r5_views_at_box(waiting, low - waiting.sphere.xyz, high - waiting.sphere.xyz) != 0u)
+            reached |= r5_light_bit(slot);
     }
     if (all(reached == 0u))
         return;
 
+    // All lights at one pixel after the other, so that a position is made only once.
     for (uint y = cell.first.y; y < cell.last.y; ++y)
     {
+        // Others may have found the rest of a light meanwhile.
+        for (slot = 0u; slot < count; ++slot)
+        {
+            if ((shadowSearch[0].lights[slot].views & ~shadowSearch[0].found[slot]) == 0u)
+                reached &= ~r5_light_bit(slot);
+        }
+        if (all(reached == 0u))
+            return;
         for (uint x = cell.first.x; x < cell.last.x; ++x)
         {
             int3 pixel = int3(x, y, 0);
             float3 position;
             if (!r5_lit_pixel(pixel, position))
                 continue;
-            rest = reached;
-            [loop]
-            while (any(rest != 0u))
+            for (slot = 0u; slot < count; ++slot)
             {
-                lightIndex = r5_next_light(rest);
-                r5_mark_views(lightIndex, groupViews[lightIndex], pixel, position);
+                if (all((reached & r5_light_bit(slot)) == 0u))
+                    continue;
+                R5WaitingLight waiting = shadowSearch[0].lights[slot];
+                r5_mark_views(slot, waiting.firstView,
+                    r5_lit_views(waiting, pixel, position));
             }
         }
     }

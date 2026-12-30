@@ -31,12 +31,18 @@ void cs_order_leaves(uint3 dispatchThread : SV_DispatchThreadID)
     {
         float depth = alphaDepths[index];
         place = 0u;
+        // Eight numbers at a time, because Intel Xe reads them in one step. Those behind the
+        // last one belong to an older frame, or are 0.
         [loop]
-        for (uint other = 0u; other < count; ++other)
+        for (uint first = 0u; first < count; first += 8u)
         {
-            float otherDepth = alphaDepths[other];
-            if (otherDepth < depth || (otherDepth == depth && other < index))
-                ++place;
+            [unroll]
+            for (uint other = first; other != first + 8u; ++other)
+            {
+                float otherDepth = alphaDepths[other];
+                place += other < count && (otherDepth < depth ||
+                    (otherDepth == depth && other < index)) ? 1u : 0u;
+            }
         }
     }
     indirectDraws[place] = r5_indexed_command(alphaDraws[index], index);

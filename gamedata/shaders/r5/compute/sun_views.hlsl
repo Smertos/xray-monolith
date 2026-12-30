@@ -3,6 +3,7 @@
 #include "common/abi_types.hlsl"
 #include "common/fog.hlsl"
 #include "common/sun_maps.hlsl"
+#include "common/view_ray.hlsl"
 
 XRAY_R5_BINDING_sunViews RWStructuredBuffer<R5SunViewState> sunViews;
 static const int R5_NO_EDGE = 0x7fffffff;
@@ -33,18 +34,19 @@ static const float R5_SEES_SKY = 2.5 / 255.0;
 
 bool r5_cell_sees_sky(R5Cell cell)
 {
-    float most = 0.0;
-    float2 texel = frameData[0].resolutionAndInvResolution.zw;
-    for (uint y = cell.first.y; y < cell.last.y; y += 2u)
+    float4 most = 0.0;
+    for (uint y = cell.first.y; y < cell.last.y; y += 4u)
     {
-        for (uint x = cell.first.x; x < cell.last.x; x += 2u)
+        for (uint x = cell.first.x; x < cell.last.x; x += 4u)
         {
-            float4 hemi = gbufferMaterial.GatherBlue(
-                materialSamplers[XRAY_R5_SAMPLER_POINT_CLAMP], (float2(x, y) + 1.0) * texel);
-            most = max(most, max(max(hemi.x, hemi.y), max(hemi.z, hemi.w)));
+            R5CellGathers gathers = r5_cell_gathers(cell, uint2(x, y));
+            [unroll]
+            for (uint index = 0u; index < 4u; ++index)
+                most = max(most, gbufferMaterial.GatherBlue(
+                    materialSamplers[XRAY_R5_SAMPLER_POINT_CLAMP], gathers.uv[index]));
         }
     }
-    return most > R5_SEES_SKY;
+    return -r5_smallest(-most) > R5_SEES_SKY;
 }
 
 // How far r5_sun_shadow of deferred_light.hlsl reads around a receiver, in texture
@@ -96,6 +98,15 @@ void cs_sun_views(uint3 dispatchThread : SV_DispatchThreadID, uint member : SV_G
         InterlockedMin(sunViews[member].farthest, limits[4]);
 }
 
+// The squared lengths of four rays.
+float4 r5_ray_square(R5ViewRays rays, float4 across, float4 upward)
+{
+    float4 x = rays.forward.x + across * rays.right.x + upward * rays.up.x;
+    float4 y = rays.forward.y + across * rays.right.y + upward * rays.up.y;
+    float4 z = rays.forward.z + across * rays.right.z + upward * rays.up.z;
+    return x * x + y * y + z * z;
+}
+
 void r5_find_sun_views(uint thread)
 {
     uint maps = sunShadowData[0].settings.x;
@@ -109,54 +120,57 @@ void r5_find_sun_views(uint thread)
             r5_cell_sees_sky(cell)))
         sunViews[0].seesSky = 1u;
 
-    // The distances of the pixels lie between these, along the four corners of the cell.
-    float3 camera = frameData[0].cameraPosition.xyz;
+    // Along the four corners of the cell. A pixel lies at camera + ray * its view depth,
+    // and the distances of its pixels lie between these.
+    R5ViewRays rays = r5_view_rays(frameData[0]);
     float2 texel = frameData[0].resolutionAndInvResolution.zw;
     float4 corners = float4(cell.first, cell.last) * texel.xyxy * 2.0 - 1.0;
-    float3 rays[4];
-    float nearest = 1e9;
-    float farthest = 0.0;
-    uint corner;
-    [unroll]
-    for (corner = 0u; corner < 4u; ++corner)
-    {
-        float2 ndc = float2((corner & 1u) != 0u ? corners.z : corners.x,
-            (corner & 2u) != 0u ? corners.w : corners.y);
-        float3 far = r5_unproject(frameData[0].inverseViewProjection, ndc, depths.y) - camera;
-        rays[corner] = normalize(far);
-        farthest = max(farthest, length(far));
-        nearest = min(nearest, length(
-            r5_unproject(frameData[0].inverseViewProjection, ndc, depths.x) - camera));
-    }
+    float4 across = corners.xzxz;
+    float4 upward = corners.yyww;
+    float4 lengths = sqrt(r5_ray_square(rays, across, upward));
+    float nearest = r5_smallest(lengths) * r5_world_view_depth(frameData[0], depths.x);
+    float farthest = -r5_smallest(-lengths) * r5_world_view_depth(frameData[0], depths.y);
     nearest = nearest * 0.998 - 0.02;
     farthest = depths.y > 0.0 ? farthest * 1.002 + 0.02 : -1.0;
+    float4 perMetre = 1.0 / lengths;
 
     R5SunShadowData shadow = sunShadowData[0];
     float4x4 projections[3] = {
         shadow.viewProjection0, shadow.viewProjection1, shadow.viewProjection2};
+    float4 camera = float4(frameData[0].cameraPosition.xyz, 1.0);
     // Surfaces that are nearer use only the maps before; see r5_sun_map_share.
     float unserved = nearest;
     [unroll]
     for (uint cascade = 0u; cascade < 3u; ++cascade)
     {
+        // The camera, and one metre along each ray, in the map.
+        float4x4 projection = projections[cascade];
+        float3 start = mul(projection, camera).xyz;
+        float3x3 turn = (float3x3)projection;
+        R5ViewRays inMap;
+        inMap.forward = mul(turn, rays.forward);
+        inMap.right = mul(turn, rays.right);
+        inMap.up = mul(turn, rays.up);
+        float4 stepX = (inMap.forward.x + across * inMap.right.x + upward * inMap.up.x) * perMetre;
+        float4 stepY = (inMap.forward.y + across * inMap.right.y + upward * inMap.up.y) * perMetre;
+        float4 stepZ = (inMap.forward.z + across * inMap.right.z + upward * inMap.up.z) * perMetre;
+
         float from = unserved;
         float to = min(farthest, shadow.splitDistances[cascade]);
         [branch]
         if (cascade < 2u)
         {
             // The rays leave the map, and before that the part that only this map serves.
-            float leaves = 0.0;
-            float alone = shadow.splitDistances[cascade] - shadow.transitionWidths[cascade];
-            [unroll]
-            for (corner = 0u; corner < 4u; ++corner)
-            {
-                leaves = max(leaves, r5_sun_map_exit(projections[cascade], camera,
-                    rays[corner], R5_SUN_MAP_END));
-                alone = min(alone, r5_sun_map_exit(projections[cascade], camera,
-                    rays[corner], R5_SUN_MAP_END - R5_SUN_MAP_BLEND));
-            }
-            to = min(to, leaves * 1.002 + 0.02);
-            unserved = max(unserved, alone * 0.998 - 0.02);
+            float4 perX = 1.0 / max(abs(stepX), 0.000001);
+            float4 perY = 1.0 / max(abs(stepY), 0.000001);
+            float4 startX = start.x * sign(stepX);
+            float4 startY = start.y * sign(stepY);
+            float4 leaves = min((R5_SUN_MAP_END - startX) * perX, (R5_SUN_MAP_END - startY) * perY);
+            const float part = R5_SUN_MAP_END - R5_SUN_MAP_BLEND;
+            float4 alone = min((part - startX) * perX, (part - startY) * perY);
+            to = min(to, max(-r5_smallest(-leaves), 0.0) * 1.002 + 0.02);
+            unserved = max(unserved, min(r5_smallest(alone), shadow.splitDistances[cascade] -
+                shadow.transitionWidths[cascade]) * 0.998 - 0.02);
         }
         float2 reach = r5_sun_view_reach(cascade);
         // The sun shafts look up the whole way to each surface in the last map. The way to
@@ -167,30 +181,26 @@ void r5_find_sun_views(uint thread)
             to = farthest;
             reach += float2(shadow.inverseExtents.z, 1.0);
         }
-        int4 edges = R5_NO_EDGE;
-        int depth = R5_NO_EDGE;
+        // The smallest x and y, minus the largest x and y, and minus the largest depth. 2 is
+        // beyond every map.
+        float4 sides = 2.0;
+        float back = 2.0;
         if (from <= to && (maps & (1u << cascade)) != 0u)
         {
-            float3 low = 2.0;
-            float3 high = -2.0;
-            [unroll]
-            for (corner = 0u; corner < 4u; ++corner)
-            {
-                float3 first = mul(projections[cascade],
-                    float4(camera + rays[corner] * from, 1.0)).xyz;
-                float3 last = mul(projections[cascade],
-                    float4(camera + rays[corner] * to, 1.0)).xyz;
-                low = min(low, min(first, last));
-                high = max(high, max(first, last));
-            }
-            float deeper = reach.y * length(projections[cascade][2].xyz);
-            edges = int4(floor(clamp(float4(low.xy, -high.xy) - 2.0 * reach.x, -1.0, 1.0) *
-                XRAY_R5_SUN_VIEW_SCALE));
-            depth = int(floor(-saturate(high.z + deeper) * XRAY_R5_SUN_VIEW_SCALE));
+            // The ends of the four rays bound everything between them.
+            float4 nearX = stepX * from, farX = stepX * to;
+            float4 nearY = stepY * from, farY = stepY * to;
+            sides = float4(
+                start.x + r5_smallest(min(nearX, farX)), start.y + r5_smallest(min(nearY, farY)),
+                r5_smallest(-max(nearX, farX)) - start.x, r5_smallest(-max(nearY, farY)) - start.y);
+            back = r5_smallest(-max(stepZ * from, stepZ * to)) - start.z;
         }
-        edges = WaveActiveMin(edges);
-        depth = WaveActiveMin(depth);
-        if (WaveIsFirstLane() && edges.x != R5_NO_EDGE)
+        sides = WaveActiveMin(sides);
+        back = WaveActiveMin(back);
+        float deeper = reach.y * length(projection[2].xyz);
+        int4 edges = int4(floor(clamp(sides - 2.0 * reach.x, -1.0, 1.0) * XRAY_R5_SUN_VIEW_SCALE));
+        int depth = int(floor(-saturate(deeper - back) * XRAY_R5_SUN_VIEW_SCALE));
+        if (WaveIsFirstLane() && sides.x < 2.0)
         {
             InterlockedMin(groupLimits[cascade][0], edges.x);
             InterlockedMin(groupLimits[cascade][1], edges.y);
