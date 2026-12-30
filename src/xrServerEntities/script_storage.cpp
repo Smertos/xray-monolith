@@ -1129,22 +1129,12 @@ bool CScriptStorage::namespace_loaded(LPCSTR N, bool remove_from_stack)
 bool CScriptStorage::object(LPCSTR identifier, int type)
 {
 	int start = lua_gettop(lua());
-	lua_pushnil(lua());
-	while (lua_next(lua(), -2))
-	{
-		if ((lua_type(lua(), -1) == type) && !xr_strcmp(identifier, lua_tostring(lua(), -2)))
-		{
-			VERIFY(lua_gettop(lua()) >= 3);
-			lua_pop(lua(), 3);
-			VERIFY(lua_gettop(lua()) == start - 1);
-			return (true);
-		}
-		lua_pop(lua(), 1);
-	}
-	VERIFY(lua_gettop(lua()) >= 1);
-	lua_pop(lua(), 1);
+	lua_pushstring(lua(), identifier);
+	lua_rawget(lua(), -2);
+	const bool found = lua_type(lua(), -1) == type;
+	lua_pop(lua(), 2);
 	VERIFY(lua_gettop(lua()) == start - 1);
-	return (false);
+	return (found);
 }
 
 bool CScriptStorage::object(LPCSTR namespace_name, LPCSTR identifier, int type)
