@@ -765,6 +765,8 @@ enum class Shaders
     WithoutHiddenTest,
     // The terrain reads all four layers everywhere.
     WithAllLayers,
+    // What lies beside a view is drawn, too.
+    WithoutSphereTest,
     // The same files, with 32 bits for each value.
     WithoutHalfFloats,
 };
@@ -781,6 +783,8 @@ bool ReadChangedShaderFile(void* context, std::string_view path, std::vector<std
             "compute/cull_classify.hlsl", "NearLeafDistance = 40.0", "NearLeafDistance = -9e9"} :
         Variant == Shaders::WithoutNearSolids ? std::array<std::string_view, 3>{
             "compute/cull_classify.hlsl", "NearSolidDistance = 40.0", "NearSolidDistance = -9e9"} :
+        Variant == Shaders::WithoutSphereTest ? std::array<std::string_view, 3>{
+            "compute/cull_classify.hlsl", "sphere.xyz, 1.0)) < -reach", "sphere.xyz, 1.0)) < -9e9  "} :
         Variant == Shaders::WithoutHiddenTest ? std::array<std::string_view, 3>{
             "compute/cull_classify.hlsl",
             // No frame has so many draws. The test must still read the depths.
@@ -835,6 +839,8 @@ const R5LoadedRenderGraph& LoadGraph(
         ReadChangedShaderFile<Shaders::WithoutHiddenTest>, &root);
     static R5RenderGraphShaderCompiler with_all_layers(
         ReadChangedShaderFile<Shaders::WithAllLayers>, &root);
+    static R5RenderGraphShaderCompiler without_sphere_test(
+        ReadChangedShaderFile<Shaders::WithoutSphereTest>, &root);
     static std::map<std::tuple<std::string, Shaders, bool>, R5RenderGraphRuntime> runtimes;
     R5RenderGraphShaderCompiler& compiler = shaders == Shaders::WithoutLightTiles ? without_tiles :
         shaders == Shaders::WithoutNearLeaves ? without_near_leaves :
@@ -844,7 +850,8 @@ const R5LoadedRenderGraph& LoadGraph(
         shaders == Shaders::WithoutLeafOrder ? without_leaf_order :
         shaders == Shaders::WithoutBlockerSearch ? without_blocker_search :
         shaders == Shaders::WithoutHiddenTest ? without_hidden_test :
-        shaders == Shaders::WithAllLayers ? with_all_layers : shipped;
+        shaders == Shaders::WithAllLayers ? with_all_layers :
+        shaders == Shaders::WithoutSphereTest ? without_sphere_test : shipped;
     compiler.use_half_floats(half_floats);
     R5RenderGraphRuntime& runtime = runtimes.try_emplace(
         {path, shaders, half_floats}, ReadShaderFile, &root,
@@ -6811,7 +6818,9 @@ void HiddenThingsAreNotMissed()
     device.window.pixel_extent = {Width, Height};
     RequireStatus(device.core.begin_frame(device.window), Status::SwapchainRecreated, "no new swapchain");
     device.publish_graph();
-    device.set_environment(DaylightScene());
+    r4::Scene daylight = DaylightScene();
+    std::ranges::copy(r4::normalize({.4f, -.5f, .77f}), daylight.sun_direction.begin());
+    device.set_environment(daylight);
     const TextureHandle texture = device.create_solid({.5f, .5f, .5f});
     const auto material = device.core.create_sampled_opaque_material(texture);
     const auto leaf = device.core.create_sampled_opaque_material(texture, {}, R4MaterialRecipe::AlphaTest);
@@ -6849,6 +6858,9 @@ void HiddenThingsAreNotMissed()
         R5GameplayDrawInput draw;
         draw.world = {1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f,
             center[0], center[1], center[2], 1.f};
+        // The wind moves a point of a tree by its height above the foot.
+        const float foot = tree ? extent[1] : 0.f;
+        draw.world[13] -= foot;
         draw.previous_world = draw.world;
         auto& points = vertices.emplace_back();
         auto& order = indices.emplace_back();
@@ -6859,8 +6871,11 @@ void HiddenThingsAreNotMissed()
             R5CanonicalVertex& vertex = points.emplace_back();
             for (std::size_t axis = 0; axis != 3; ++axis)
                 vertex.position[axis] = (corner >> axis & 1) != 0 ? extent[axis] : -extent[axis];
+            vertex.position[1] += foot;
             vertex.tangent_lod_factor = color;
-            vertex.vegetation_rigidity = tree ? between(0.f, 3.f) : 0.f;
+            // The tops of the tall ones move most.
+            vertex.vegetation_rigidity = !tree ? 0.f : extent[1] < 1.9f ? between(0.f, 3.f) :
+                (corner & 2) != 0 ? 1.f : 0.f;
             sway = std::max(sway, std::abs(vertex.position[1] * vertex.vegetation_rigidity));
             vertex.uv0 = {between(0.f, 1.f), between(0.f, 1.f)};
         }
@@ -6891,13 +6906,16 @@ void HiddenThingsAreNotMissed()
         Require(frame != 500, "the texture did not arrive");
         device.render_image();
     }
+    // Until all textures of the light are there.
+    for (int frame = 0; frame != 8; ++frame)
+        device.render_image();
     std::size_t covered = 0;
     for (int scene = 0; scene != 4; ++scene)
     {
         device.draws.clear();
         vertices.clear();
         indices.clear();
-        device.frame.wind_direction_and_strength = {between(-.3f, .3f), 0.f, between(-.3f, .3f), 1.f};
+        device.frame.wind_direction_and_strength = {scene % 2 == 0 ? .6f : -.6f, 0.f, between(-.3f, .3f), 1.f};
         device.frame.vegetation_wave = {between(.1f, 2.f), between(.1f, 2.f), between(.1f, 2.f), 0.f};
         // Walls with gaps between them, and many things before and behind them.
         for (int wall = 0; wall != 14; ++wall)
@@ -6916,10 +6934,37 @@ void HiddenThingsAreNotMissed()
             }
             add_box({between(-40.f, 40.f), between(-15.f, 15.f), between(-3.f, 70.f)}, extent,
                 thing % 4 == 0, thing % 3 == 0);
+            // Cubes beside the view, with only an edge in it: the side of the view leans by 1.6.
+            if (thing % 5 == 0)
+            {
+                const float z = between(1.5f, 20.f), size = z * between(.03f, .2f);
+                add_box({(thing % 2 == 0 ? 1.f : -1.f) * (1.6f * z + size * between(2.2f, 2.6f)),
+                    between(-.7f, .7f) * z, z}, {size, size, size}, false, false);
+            }
+            // Tall and thin ones sway far, also into the view from beside it.
+            if (thing % 3 == 0)
+            {
+                const float z = between(2.f, 25.f), height = between(3.f, 6.f);
+                add_box({(thing % 2 == 0 ? 1.f : -1.f) * (1.6f * z + between(2.f, 14.f)), between(-3.f, 1.f), z},
+                    {between(.1f, .4f), height, between(.1f, .4f)}, true, thing % 9 == 0);
+            }
+            if (thing % 7 == 0)
+                add_box({between(-25.f, 25.f), between(-6.f, 6.f), between(3.f, 40.f)},
+                    {between(.05f, .3f), between(2.f, 5.f), between(.05f, .3f)}, true, thing % 3 == 0);
             // Some have no bounds.
             if (thing % 50 == 7)
                 device.draws.back().box = {};
         }
+        // The things cast shadows of the sun and of a lamp.
+        device.sun_shadow = SunShadow(daylight);
+        device.lights.clear();
+        device.local_shadows.clear();
+        FrameLight lamp;
+        lamp.type = FrameLightType::Point;
+        lamp.range = 14.f;
+        for (std::size_t axis = 0; axis != 3; ++axis)
+            lamp.position[axis] = std::array{between(-4.f, 4.f), between(-2.f, 2.f), between(3.f, 9.f)}[axis];
+        AddShadowedLight(device, lamp, r4_point_shadow_faces(lamp), 0);
         // A few small steps, then a jump.
         std::array<std::array<float, 3>, 6> path;
         std::array<float, 3> camera = {between(-3.f, 3.f), between(-1.f, 1.f), 0.f};
@@ -6931,10 +6976,11 @@ void HiddenThingsAreNotMissed()
             path[step] = camera;
         }
         // Each variant takes the whole way, because a frame begins with what the last one showed.
-        std::array<std::vector<std::vector<CapturedImage>>, 2> frames;
-        for (std::size_t variant = 0; variant != 2; ++variant)
+        std::array<std::vector<std::vector<CapturedImage>>, 3> frames;
+        for (std::size_t variant = 0; variant != 3; ++variant)
         {
-            device.publish_graph(variant == 0 ? Shaders::Shipped : Shaders::WithoutHiddenTest);
+            device.publish_graph(std::array{Shaders::Shipped, Shaders::WithoutHiddenTest,
+                Shaders::WithoutSphereTest}[variant]);
             for (std::size_t step = 0; step != path.size(); ++step)
             {
                 device.frame.vegetation_wave[3] = .4f * static_cast<float>(step);
@@ -6944,12 +6990,33 @@ void HiddenThingsAreNotMissed()
         }
         for (std::size_t step = 0; step != path.size(); ++step)
         {
-            for (const char* source : {"gameplay_near_solid_depth.depth", "gameplay_rigid.albedo",
-                     "gameplay_rigid.normal", "gameplay_rigid.material"})
+            for (const std::size_t other : {1U, 2U})
             {
-                Require(ImageOf(frames[0][step], source).bytes == ImageOf(frames[1][step], source).bytes,
-                    "scene " + std::to_string(scene) + ", step " + std::to_string(step) + ": " +
-                    source + " changes when hidden things are left out");
+                // Where two things cross, both can have the same depth to the last bit. The one
+                // drawn last is seen then, and the threads of the GPU decide that. A missing
+                // thing changes the depth, and a missing shadow the light of the same surface.
+                std::vector<bool> tie(std::size_t{Width} * Height);
+                for (const std::string_view source : {"gameplay_near_solid_depth.depth", "gameplay_rigid.albedo",
+                         "gameplay_rigid.normal", "gameplay_rigid.material", "gameplay_lighting.sceneColor"})
+                {
+                    const std::vector<std::byte>& left = ImageOf(frames[0][step], source).bytes;
+                    const std::vector<std::byte>& right = ImageOf(frames[other][step], source).bytes;
+                    const std::size_t pixel_size = left.size() / tie.size();
+                    const bool surface = source.starts_with("gameplay_rigid.");
+                    int wrong = 0;
+                    for (std::size_t pixel = 0; pixel != tie.size(); ++pixel)
+                    {
+                        if (std::memcmp(left.data() + pixel * pixel_size, right.data() + pixel * pixel_size,
+                                pixel_size) == 0)
+                            continue;
+                        wrong += !surface && !tie[pixel];
+                        tie[pixel] = tie[pixel] || surface;
+                    }
+                    Require(wrong == 0 && std::ranges::count(tie, true) <= 8,
+                        "scene " + std::to_string(scene) + ", step " + std::to_string(step) + ": " +
+                        std::to_string(wrong) + " pixels of " + std::string(source) + " change when " +
+                        (other == 1 ? "hidden things" : "things beside a view") + " are left out");
+                }
             }
             const std::vector<std::byte>& depths = ImageOf(frames[0][step], "gameplay_near_solid_depth.depth").bytes;
             for (std::size_t pixel = 0; pixel != depths.size(); pixel += sizeof(float))

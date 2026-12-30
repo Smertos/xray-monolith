@@ -415,24 +415,33 @@ bool r5_sphere_visible(const R5SpotProjection& projection,
 {
     if (sphere[3] < 0.f)
         return true;
-    std::array<float, 4> center;
-    std::array<float, 4> extent;
-    for (std::size_t row = 0; row != 4; ++row)
-    {
-        const float* values = &projection.view_projection[row * 4];
-        center[row] = values[0] * sphere[0] + values[1] * sphere[1] +
-            values[2] * sphere[2] + values[3];
-        extent[row] = sphere[3] *
-            (std::abs(values[0]) + std::abs(values[1]) + std::abs(values[2]));
-    }
+    const float* const rows = projection.view_projection.data();
+    const auto side = [&](std::size_t row, float sign) {
+        // Only the part that the lights read counts.
+        const float scale = row < 2 ? sign / projection.read_share : sign;
+        std::array<float, 4> plane;
+        for (std::size_t column = 0; column != 4; ++column)
+            plane[column] = rows[12 + column] + scale * rows[row * 4 + column];
+        return plane;
+    };
+    const auto distance = [&sphere](const std::array<float, 4>& plane) {
+        return plane[0] * sphere[0] + plane[1] * sphere[1] + plane[2] * sphere[2] + plane[3];
+    };
     // The depth of a perspective view says little about the far plane.
-    if (center[3] + extent[3] <= 0.f || center[3] - sphere[3] > projection.far_distance)
+    if (distance(side(0, 0.f)) - sphere[3] > projection.far_distance)
         return false;
-    for (std::size_t axis = 0; axis != 3; ++axis)
+    for (const std::size_t row : {0U, 1U, 2U})
     {
-        const float share = axis == 2 ? 1.f : projection.read_share;
-        if (std::abs(center[axis]) > share * (center[3] + extent[3]) + extent[axis])
-            return false;
+        for (const float sign : {-1.f, 1.f})
+        {
+            const std::array<float, 4> plane = side(row, sign);
+            const float beside = -distance(plane);
+            // Twice the room that the shader gives to rounding, so that this test never
+            // leaves out what the GPU would draw.
+            if (beside > 0.f && beside > (sphere[3] + .02f) * std::sqrt(plane[0] * plane[0] +
+                    plane[1] * plane[1] + plane[2] * plane[2]) + .002f)
+                return false;
+        }
     }
     return true;
 }
