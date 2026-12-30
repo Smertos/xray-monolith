@@ -81,6 +81,7 @@
 #include <vector>
 
 extern ENGINE_API BOOL g_bRendering;
+extern ENGINE_API BOOL ps_all_loading_frames;
 extern float psHUD_FOV;
 extern Fvector4 ps_vignette_control;
 extern float r_ssaDISCARD;
@@ -2707,6 +2708,15 @@ void R5RenderInterface::unload_rain_splash_resource() noexcept
 }
 
 static bool sun_shines(const xray::render::r5::FrameEnvironment& environment);
+
+bool R5RenderInterface::ready_to_show() const
+{
+    constexpr std::uint32_t whole_map = (1u << (xray::render::r5::R5WetMap::Cells *
+        xray::render::r5::R5WetMap::Cells)) - 1u;
+    return !m_impl->device.sampled_images_loading() &&
+        (!m_impl->details || !psDeviceFlags.is(rsDetails) || m_impl->details->r5_Complete()) &&
+        (!m_impl->rain.wet || m_impl->wet_map.valid_places() == whole_map);
+}
 
 bool R5RenderInterface::collect_grass(std::size_t maximum_shadows) noexcept
 {
@@ -7536,7 +7546,7 @@ void R5RenderInterface::Render()
             .low_luminance = ps_r2_tonemap_low_lum,
             .amount = ps_r2_ls_flags.test(R2FLAG_TONEMAP) ? ps_r2_tonemap_amount : 0.f,
             .adaptation = ps_r2_tonemap_adaptation,
-        }, Device.fTimeDelta);
+        }, Device.fTimeDelta, Device.dwPrecacheFrame != 0 && !ps_all_loading_frames);
         gameplay_scene.frame.fog_parameters = {
             m_impl->frame_environment.fog_near, m_impl->frame_environment.fog_far,
             m_impl->frame_environment.fog_density, m_impl->frame_environment.far_plane};

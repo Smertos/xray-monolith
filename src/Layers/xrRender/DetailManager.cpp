@@ -514,7 +514,8 @@ bool CDetailManager::r5_UpdateVisible()
 	Fvector eye = RDEVICE.vCameraPosition_saved;
 	const int slot_x = iFloor(eye.x / dm_slot_size + .5f);
 	const int slot_z = iFloor(eye.z / dm_slot_size + .5f);
-	cache_Update(slot_x, slot_z, eye, dm_max_decompress);
+	// Nobody sees the frames of a loading screen, so they may take longer.
+	cache_Update(slot_x, slot_z, eye, RDEVICE.dwPrecacheFrame ? int(dm_cache_size) : dm_max_decompress);
 	UpdateVisibleM();
 	m_frame_calc = RDEVICE.dwFrame;
 	m_frame_rendered = RDEVICE.dwFrame;

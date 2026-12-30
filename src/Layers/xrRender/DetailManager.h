@@ -263,6 +263,8 @@ public:
 	// legacy graphics backend. The visible buckets remain valid until the next
 	// call and are consumed by R5's graph-owned scene builder.
 	bool r5_UpdateVisible();
+	// Whether all grass around the camera is there.
+	bool r5_Complete() const { return cache_task.size() == 0; }
 	void r5_ClearVisible();
 #endif
 

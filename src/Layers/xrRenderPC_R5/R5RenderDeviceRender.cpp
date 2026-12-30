@@ -1086,6 +1086,11 @@ void R5RenderDeviceRender::OnAssetsChanged() {}
 bool R5RenderDeviceRender::ReloadShaders() { return m_impl->reload_shaders(); }
 bool R5RenderDeviceRender::ReloadRenderGraph() { return m_impl->reload_render_graph(); }
 void R5RenderDeviceRender::FinishWriting() { m_impl->capture.finish(); }
+bool R5RenderDeviceRender::ReadyToShow()
+{
+    return m_impl->renderer && m_impl->renderer->ready_to_show();
+}
+
 bool R5RenderDeviceRender::CaptureFrame()
 {
     if (!m_impl->core || m_impl->capture_frame || m_impl->capture.busy())
@@ -1199,6 +1204,11 @@ bool R5RenderDeviceRender::sampled_image_info(xray::render::r5::TextureHandle te
     xray::render::r5::SampledImageInfo& info) const noexcept
 {
     return m_impl->core && m_impl->core->sampled_image_info(texture, info);
+}
+
+bool R5RenderDeviceRender::sampled_images_loading() const noexcept
+{
+    return m_impl->core && m_impl->core->sampled_images_loading();
 }
 
 bool R5RenderDeviceRender::sampled_image_loading(

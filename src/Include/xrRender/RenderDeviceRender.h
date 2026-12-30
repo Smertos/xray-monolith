@@ -64,6 +64,9 @@ public:
 	virtual bool ReloadRenderGraph() { return false; }
 	// Writes a frame to files. Returns false if that is not possible now.
 	virtual bool CaptureFrame() { return false; }
+	// Whether nothing is loading any more that the next frames show. Without an
+	// answer, all hidden frames of a level are drawn.
+	virtual bool ReadyToShow() { return false; }
 	// The program ends next, without the destruction of this object. Waits for files
 	// that are still being written.
 	virtual void FinishWriting() {}

@@ -296,6 +296,7 @@ public:
     // Until the texture arrives, or fails for good. A draw shows a dark grey
     // placeholder until then, and after a failure.
     bool sampled_image_loading(TextureHandle texture) const noexcept;
+    bool sampled_images_loading() const noexcept;
     // r__tf_aniso and r__tf_mipbias. Returns whether something changed; the render
     // graph must then be staged again, between two frames.
     bool set_texture_filter(float anisotropy, float mip_bias) noexcept;

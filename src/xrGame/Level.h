@@ -219,6 +219,7 @@ public:
 	virtual bool net_Start_client(const char* name);
 	virtual void net_Update() override;
     virtual bool Load(u32 dwNum) override;
+	virtual bool ReadyToShow() override;
 	virtual bool Load_GameSpecific_Before() override;
 	virtual bool Load_GameSpecific_After() override;
 	virtual void Load_GameSpecific_CFORM(CDB::TRI* T, u32 count) override;

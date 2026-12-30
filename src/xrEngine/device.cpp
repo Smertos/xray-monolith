@@ -5,6 +5,7 @@
 #include "../xrCDB/Frustum.h"
 #include "XR_IOConsole.h"
 #include "xr_input.h"
+#include "LoadingFrames.h"
 #include "MonitorList.h"
 #include "../xrCore/profiler.h"
 
@@ -141,6 +142,7 @@ ENGINE_API CLoadScreenRenderer load_screen_renderer;
 ENGINE_API BOOL g_bRendering = FALSE;
 
 BOOL g_bLoaded = FALSE;
+ENGINE_API BOOL ps_all_loading_frames = FALSE;
 ref_light precache_light = 0;
 
 BOOL psLua_ParallelGC = TRUE;
@@ -222,7 +224,12 @@ void CRenderDevice::End(void)
 	if (dwPrecacheFrame)
 	{
 		::Sound->set_master_volume(0.f);
-		dwPrecacheFrame--;
+		const bool ready = !ps_all_loading_frames && g_pGameLevel && g_pGameLevel->ReadyToShow() &&
+			m_pRender->ReadyToShow();
+		const u32 left = xray::loading_frames::after_frame(dwPrecacheFrame, dwPrecacheTotal, ready);
+		if (left + 1 != dwPrecacheFrame)
+			Msg("* The level is ready after %u hidden frames", dwPrecacheTotal - dwPrecacheFrame + 1);
+		dwPrecacheFrame = left;
 
 		if (!dwPrecacheFrame)
 		{
@@ -596,10 +603,12 @@ void CRenderDevice::on_idle()
 	FrameMove();
 
 	// Precache
-	if (dwPrecacheFrame)
+	if (dwPrecacheFrame &&
+		(ps_all_loading_frames || xray::loading_frames::turns(dwPrecacheFrame, dwPrecacheTotal)))
 	{
 		PROF_EVENT("Precache frame");
-		float factor = float(dwPrecacheFrame) / float(dwPrecacheTotal);
+		const u32 turn = ps_all_loading_frames ? dwPrecacheTotal : xray::loading_frames::Turn;
+		float factor = float(dwPrecacheTotal - dwPrecacheFrame) / float(turn);
 		float angle = PI_MUL_2 * factor;
 		vCameraDirection.set(_sin(angle), 0, _cos(angle));
 		vCameraDirection.normalize();
@@ -607,6 +616,11 @@ void CRenderDevice::on_idle()
 		vCameraRight.crossproduct(vCameraTop, vCameraDirection);
 
 		mView.build_camera_dir(vCameraPosition, vCameraDirection, vCameraTop);
+	}
+	else if (precache_light)
+	{
+		// The automatic brightness would adapt to it, and the first picture would be dark.
+		precache_light->set_active(false);
 	}
 
 	// Matrices

@@ -82,6 +82,7 @@ public:
     bool ReloadShaders() override;
     bool ReloadRenderGraph() override;
     bool CaptureFrame() override;
+    bool ReadyToShow() override;
     void FinishWriting() override;
     void request_gameplay_graph(bool gameplay) noexcept;
 
@@ -112,6 +113,7 @@ public:
         xray::render::r5::SampledImageInfo& info) const noexcept;
     bool sampled_image_ready(xray::render::r5::TextureHandle texture) const noexcept;
     bool sampled_image_loading(xray::render::r5::TextureHandle texture) const noexcept;
+    bool sampled_images_loading() const noexcept;
     xray::render::r5::SampledOpaqueMaterialHandle create_sampled_opaque_material(
         xray::render::r5::TextureHandle texture,
         xray::render::r5::TextureHandle lightmap,

@@ -1012,6 +1012,13 @@ bool eases_exposure_like_r4()
     {
         return false;
     }
+    // Behind the loading screen, the brightness jumps to the picture. Afterwards it
+    // adapts as before.
+    feedback.advance(anomaly, frame_time, true);
+    const float jump = feedback.advance(anomaly, frame_time)[3];
+    const float after = feedback.advance(anomaly, frame_time)[3];
+    if (!expect(jump == 1.f && after < .1f, "the brightness must jump only while the level loads"))
+        return false;
     R5ExposureSettings settings;
     feedback.advance(settings, frame_time);
     parameters = feedback.advance(settings, frame_time);

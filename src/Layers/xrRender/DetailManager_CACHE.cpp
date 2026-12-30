@@ -161,12 +161,9 @@ void CDetailManager::cache_Update(int v_x, int v_z, Fvector& view, int limit)
 	}
 
 	// Task performer
-	BOOL bFullUnpack = FALSE;
 	if (cache_task.size() == dm_cache_size)
-	{
 		limit = dm_cache_size;
-		bFullUnpack = TRUE;
-	}
+	const BOOL bFullUnpack = int(cache_task.size()) <= limit; // in any order
 
 	for (int iteration = 0; cache_task.size() && (iteration < limit); iteration++)
 	{

@@ -22,6 +22,7 @@ xray_add_test_group(xray_engine_tests
         xray.trade_window ../trade_window/TradeWindowTests.cpp
         xray.ownership_events ../ownership_events/OwnershipEventTests.cpp
         xray.stalker_items ../stalker_items/StalkerItemTests.cpp
+        xray.loading_frames ../loading_frames/LoadingFrameTests.cpp
         xray.space_restrictions ../space_restrictions/SpaceRestrictionTests.cpp
         xray.r5_model_lifetime ../r5_model_lifetime/R5ModelLifetimeTests.cpp
         xray.r5_level_loading ../r5_level_loading/R5LevelLoadingTests.cpp

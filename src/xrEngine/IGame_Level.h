@@ -103,6 +103,8 @@ public:
 	virtual void net_Load(const char* name) = 0;
 	virtual void net_Save(const char* name) = 0;
 	virtual void net_Stop();
+	// Whether the game has no object left to create.
+	virtual bool ReadyToShow() { return true; }
 	virtual void net_Update() = 0;
 
 	virtual bool Load(u32 dwNum);
