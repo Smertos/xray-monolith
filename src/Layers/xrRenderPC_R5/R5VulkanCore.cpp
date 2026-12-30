@@ -4942,7 +4942,8 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         VkDeviceSize offset = 0;
         VkDeviceSize size = 0;
         std::size_t data_size = 0;
-        bool static_data = false;
+        // The first bytes, which stay until the static cache changes.
+        std::size_t static_size = 0;
     };
     std::vector<Segment> frame_segments;
     const VkDeviceSize alignment =
@@ -4952,25 +4953,33 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
                             VkDeviceSize& required_capacity,
                             std::string source, const void* data,
                             std::size_t data_size,
-                            bool static_data) {
+                            std::size_t static_size = 0) {
         const VkDeviceSize offset = align_up_saturated(required_capacity, alignment);
         const VkDeviceSize stored_size = std::max<VkDeviceSize>(data_size, 16);
         required_capacity = offset + stored_size;
-        segments.push_back({std::move(source), data, offset, stored_size, data_size, static_data});
+        segments.push_back({std::move(source), data, offset, stored_size, data_size, static_size});
     };
     append(frame_segments, frame_capacity, "builtin.frame.data",
-           &gameplay_scene_.frame, sizeof(gameplay_scene_.frame), false);
+           &gameplay_scene_.frame, sizeof(gameplay_scene_.frame));
     append(frame_segments, frame_capacity, "builtin.frame.sunShadowData",
-           &gameplay_scene_.sun_shadow, sizeof(gameplay_scene_.sun_shadow), false);
+           &gameplay_scene_.sun_shadow, sizeof(gameplay_scene_.sun_shadow));
+    // Before all that changes its size, so that they stay at their place.
+    append(frame_segments, frame_capacity, "builtin.scene.materials",
+           materials.data(), materials.size() * sizeof(R5GpuMaterialRecord),
+           materials.size() * sizeof(R5GpuMaterialRecord));
+    // The records of the animated models follow after those of the meshes.
+    append(frame_segments, frame_capacity, "builtin.scene.geometries",
+           geometries.data(), geometries.size() * sizeof(R5GpuGeometryRecord),
+           meshes_.size() * sizeof(R5GpuGeometryRecord));
     append(frame_segments, frame_capacity, "builtin.scene.instances", gameplay_scene_.instances.data(),
-           gameplay_scene_.instances.size() * sizeof(R5GpuInstanceRecord), false);
+           gameplay_scene_.instances.size() * sizeof(R5GpuInstanceRecord));
     // Filled below, when the place of all vertices is known.
     gpu_draws_.resize(gameplay_scene_.draws.size());
     append(frame_segments, frame_capacity, "builtin.scene.draws", gpu_draws_.data(),
-           gpu_draws_.size() * sizeof(R5GpuDrawRecord), false);
+           gpu_draws_.size() * sizeof(R5GpuDrawRecord));
     append(frame_segments, frame_capacity, "builtin.scene.grassBlades",
            gameplay_scene_.grass_blades.data(),
-           gameplay_scene_.grass_blades.size() * sizeof(R5GpuGrassBlade), false);
+           gameplay_scene_.grass_blades.size() * sizeof(R5GpuGrassBlade));
     gpu_grass_batches_.clear();
     for (const R5SceneGrassBatch& batch : gameplay_scene_.grass_batches)
     {
@@ -4986,18 +4995,14 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         }
     }
     append(frame_segments, frame_capacity, "builtin.scene.grassBatches", gpu_grass_batches_.data(),
-           gpu_grass_batches_.size() * sizeof(R5GpuGrassBatch), false);
+           gpu_grass_batches_.size() * sizeof(R5GpuGrassBatch));
     // record_pending() copies them to the index buffer.
     append(frame_segments, frame_capacity, "indices of the frame", dynamic_indices.data(),
-           dynamic_indices.size() * sizeof(std::uint16_t), false);
+           dynamic_indices.size() * sizeof(std::uint16_t));
     gameplay_uploads_[frame_index_].indices_offset = frame_segments.back().offset;
     append(frame_segments, frame_capacity, "vertices of the frame", dynamic_vertices.data(),
-           dynamic_vertices.size() * sizeof(R5CanonicalVertex), false);
+           dynamic_vertices.size() * sizeof(R5CanonicalVertex));
     const VkDeviceSize dynamic_vertices_offset = frame_segments.back().offset;
-    append(frame_segments, frame_capacity, "builtin.scene.geometries",
-           geometries.data(), geometries.size() * sizeof(R5GpuGeometryRecord), false);
-    append(frame_segments, frame_capacity, "builtin.scene.materials",
-           materials.data(), materials.size() * sizeof(R5GpuMaterialRecord), false);
     const void* light_data = gameplay_scene_.lights.empty() ?
         static_cast<const void*>(neutral_light.data()) :
         static_cast<const void*>(gameplay_scene_.lights.data());
@@ -5005,18 +5010,18 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         neutral_light.size() :
         gameplay_scene_.lights.size() * sizeof(R5GpuLightRecord);
     append(frame_segments, frame_capacity, "builtin.scene.lights",
-           light_data, light_bytes, false);
+           light_data, light_bytes);
     static constexpr R5GpuLocalShadowRecord neutral_shadow;
     const bool no_projection = gameplay_scene_.local_shadows.empty();
     append(frame_segments, frame_capacity, "builtin.scene.localShadows",
            no_projection ? &neutral_shadow : gameplay_scene_.local_shadows.data(),
            (no_projection ? 1 : gameplay_scene_.local_shadows.size()) *
-               sizeof(R5GpuLocalShadowRecord), false);
+               sizeof(R5GpuLocalShadowRecord));
     const std::vector<R5GpuSkinMatrix>& skins = gameplay_scene_.skins;
     append(frame_segments, frame_capacity, "builtin.scene.skins", skins.data(),
-           skins.size() * sizeof(R5GpuSkinMatrix), false);
+           skins.size() * sizeof(R5GpuSkinMatrix));
     append(frame_segments, frame_capacity, "builtin.scene.skinBatches", skin_batches_.data(),
-           skin_batches_.size() * sizeof(R5GpuSkinBatch), false);
+           skin_batches_.size() * sizeof(R5GpuSkinBatch));
 
     profile_begin = std::chrono::steady_clock::now();
     GameplayUploadFrame& upload = gameplay_uploads_[frame_index_];
@@ -5053,14 +5058,18 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     {
         std::byte* destination = static_cast<std::byte*>(upload.mapped) +
             segment.offset;
-        if (segment.data_size != 0)
-            std::memcpy(destination, segment.data, segment.data_size);
+        const std::size_t kept = upload.static_revision == gameplay_static_cache_.revision ?
+            segment.static_size : 0;
+        if (segment.data_size > kept)
+            std::memcpy(destination + kept, static_cast<const std::byte*>(segment.data) + kept,
+                segment.data_size - kept);
         if (segment.size > segment.data_size)
             std::memset(destination + segment.data_size, 0,
                 static_cast<std::size_t>(segment.size) - segment.data_size);
         if (!flush_segment(upload, segment))
             return false;
     }
+    upload.static_revision = gameplay_static_cache_.revision;
     set_frame_profile_cpu(FrameProfileStage::SceneBufferCopy,
         std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - profile_begin).count());

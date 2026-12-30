@@ -581,6 +581,7 @@ bool R5RenderGraphVulkanLayoutOwner::release_material_slot(
         return false;
     }
     table->states[slot.array_element] = 2;
+    ++table->retiring;
     table->retire_after[slot.array_element] = last_submission_serial_;
     collect_completed();
     return true;
@@ -2087,7 +2088,7 @@ void R5RenderGraphVulkanLayoutOwner::collect_material_slots(
 {
     for (auto& table : generation.bindless_tables)
     {
-        for (std::size_t index = 0; index < table.states.size(); ++index)
+        for (std::size_t index = 0; table.retiring != 0 && index < table.states.size(); ++index)
         {
             if (table.states[index] != 2 ||
                 table.retire_after[index] > completed_submission_serial_)
@@ -2095,6 +2096,7 @@ void R5RenderGraphVulkanLayoutOwner::collect_material_slots(
                 continue;
             }
             table.states[index] = 0;
+            --table.retiring;
             table.retire_after[index] = 0;
             const auto keep = std::remove_if(generation.written_descriptors.begin(),
                 generation.written_descriptors.end(), [&](const auto& written) {

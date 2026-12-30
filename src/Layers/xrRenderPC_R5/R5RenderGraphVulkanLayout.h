@@ -115,6 +115,8 @@ struct R5RenderGraphVulkanBindlessTable
     R5SpirvDescriptorKind kind = R5SpirvDescriptorKind::Sampler;
     std::vector<std::uint8_t> states;
     std::vector<std::uint64_t> retire_after;
+    // Slots in state 2, which wait for the GPU.
+    std::uint32_t retiring = 0;
 };
 
 struct R5RenderGraphVulkanImageResource
