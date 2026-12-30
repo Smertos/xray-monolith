@@ -63,6 +63,15 @@ R5ViewRays r5_view_rays(R5FrameData frame)
     return rays;
 }
 
+// The lengths of four rays.
+float4 r5_ray_lengths(R5ViewRays rays, float4 across, float4 upward)
+{
+    float4 x = rays.forward.x + across * rays.right.x + upward * rays.up.x;
+    float4 y = rays.forward.y + across * rays.right.y + upward * rays.up.y;
+    float4 z = rays.forward.z + across * rays.right.z + upward * rays.up.z;
+    return sqrt(x * x + y * y + z * z);
+}
+
 // The view depth for a depth of the world. The hands need r5_view_depth.
 float r5_world_view_depth(R5FrameData frame, float depth)
 {

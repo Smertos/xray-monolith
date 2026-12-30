@@ -8,7 +8,7 @@
 XRAY_R5_BINDING_sunViews RWStructuredBuffer<R5SunViewState> sunViews;
 static const int R5_NO_EDGE = 0x7fffffff;
 
-#ifndef XRAY_R5_BINDING_sceneDepth
+#ifndef XRAY_R5_BINDING_cellDepths
 [numthreads(64, 1, 1)]
 void cs_sun_views_begin(uint3 dispatchThread : SV_DispatchThreadID)
 {
@@ -23,7 +23,7 @@ void cs_sun_views_begin(uint3 dispatchThread : SV_DispatchThreadID)
 #else
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_sunShadowData StructuredBuffer<R5SunShadowData> sunShadowData;
-XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
+XRAY_R5_BINDING_cellDepths StructuredBuffer<R5CellDepths> cellDepths;
 XRAY_R5_BINDING_gbufferMaterial Texture2D<float4> gbufferMaterial;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 #include "compute/screen_cells.hlsl"
@@ -78,7 +78,7 @@ void r5_find_wanted_sun(uint thread)
     if (sunShadowData[0].settings.x == 0u || sunViews[0].wanted != 0u ||
         any(cell.first >= cell.last))
         return;
-    if (r5_cell_depths(cell).z > 0.0 || r5_cell_sees_sky(cell))
+    if (cellDepths[r5_cell_index(r5_cell_place(thread))].sky > 0.0 || r5_cell_sees_sky(cell))
         sunViews[0].wanted = 1u;
 }
 
@@ -115,15 +115,6 @@ void cs_sun_views(uint3 dispatchThread : SV_DispatchThreadID, uint member : SV_G
         InterlockedMin(sunViews[member].farthest, limits[4]);
 }
 
-// The squared lengths of four rays.
-float4 r5_ray_square(R5ViewRays rays, float4 across, float4 upward)
-{
-    float4 x = rays.forward.x + across * rays.right.x + upward * rays.up.x;
-    float4 y = rays.forward.y + across * rays.right.y + upward * rays.up.y;
-    float4 z = rays.forward.z + across * rays.right.z + upward * rays.up.z;
-    return x * x + y * y + z * z;
-}
-
 void r5_find_sun_views(uint thread)
 {
     uint maps = sunShadowData[0].settings.x;
@@ -131,9 +122,9 @@ void r5_find_sun_views(uint thread)
     // The last cells can lie beyond the picture.
     if (maps == 0u || any(cell.first >= cell.last))
         return;
-    float3 depths = r5_cell_depths(cell);
+    R5CellDepths depths = cellDepths[r5_cell_index(r5_cell_place(thread))];
     // Others may have found it already, and then this read may be late. That only costs time.
-    if (sunViews[0].seesSky == 0u && (frameData[0].sunDirection.w > 0.0 || depths.z > 0.0 ||
+    if (sunViews[0].seesSky == 0u && (frameData[0].sunDirection.w > 0.0 || depths.sky > 0.0 ||
             r5_cell_sees_sky(cell)))
         sunViews[0].seesSky = 1u;
 
@@ -144,11 +135,11 @@ void r5_find_sun_views(uint thread)
     float4 corners = float4(cell.first, cell.last) * texel.xyxy * 2.0 - 1.0;
     float4 across = corners.xzxz;
     float4 upward = corners.yyww;
-    float4 lengths = sqrt(r5_ray_square(rays, across, upward));
-    float nearest = r5_smallest(lengths) * r5_world_view_depth(frameData[0], depths.x);
-    float farthest = -r5_smallest(-lengths) * r5_world_view_depth(frameData[0], depths.y);
+    float4 lengths = r5_ray_lengths(rays, across, upward);
+    float nearest = r5_smallest(lengths) * r5_world_view_depth(frameData[0], depths.nearest);
+    float farthest = -r5_smallest(-lengths) * r5_world_view_depth(frameData[0], depths.farthest);
     nearest = nearest * 0.998 - 0.02;
-    farthest = depths.y > 0.0 ? farthest * 1.002 + 0.02 : -1.0;
+    farthest = depths.nearest < 1.0 ? farthest * 1.002 + 0.02 : -1.0;
     float4 perMetre = 1.0 / lengths;
 
     R5SunShadowData shadow = sunShadowData[0];

@@ -7,7 +7,7 @@
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
     "lights": {"source": "builtin.scene.lights", "type": "storage_buffer<R5LightRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
     "localShadows": {"source": "builtin.scene.localShadows", "type": "storage_buffer<R5LocalShadowRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
-    "sceneDepth": {"source": "gameplay_near_solid_depth.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["compute"]}}
+    "cellDepths": {"source": "gameplay_cell_depths.cellDepths", "type": "storage_buffer<R5CellDepths>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
   },
   "outputs": {
     "lightTiles": {"type": "storage_buffer<R5LightTile>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
