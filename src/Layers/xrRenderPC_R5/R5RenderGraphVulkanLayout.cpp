@@ -1344,6 +1344,16 @@ std::vector<VkImage> R5RenderGraphVulkanLayoutOwner::take_uncleared_images()
     return std::exchange(uncleared_images_, {});
 }
 
+void R5RenderGraphVulkanLayoutOwner::clear_persistent()
+{
+    uncleared_buffers_.clear();
+    for (const R5RenderGraphVulkanBufferResource& buffer : persistent_buffers_)
+        uncleared_buffers_.push_back(buffer.buffers[0]);
+    uncleared_images_.clear();
+    for (const R5RenderGraphVulkanImageResource& image : persistent_images_)
+        uncleared_images_.push_back(image.images[0]);
+}
+
 bool R5RenderGraphVulkanLayoutOwner::create_buffers(
     R5RenderGraphVulkanBufferResource& resource, std::uint32_t count,
     const std::string& debug_prefix, std::string& diagnostics)

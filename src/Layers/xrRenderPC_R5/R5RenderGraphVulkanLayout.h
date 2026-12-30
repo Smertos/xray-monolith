@@ -276,6 +276,8 @@ public:
     // Persistent depth images in an undefined layout. The caller must clear them
     // and leave them in the sampled layout before the next graph execution.
     std::vector<VkImage> take_uncleared_images();
+    // Makes both return all of them. The GPU must not use them any more.
+    void clear_persistent();
 
     const R5RenderGraphVulkanLayoutGeneration* active() const noexcept;
     const R5RenderGraphVulkanLayoutGeneration* pending() const noexcept;

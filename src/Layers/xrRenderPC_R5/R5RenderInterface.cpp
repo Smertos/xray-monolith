@@ -2287,8 +2287,6 @@ struct R5RenderInterface::Impl
     std::vector<const R5Light*> collected_lights_scratch;
     xray::render::r5::R5WetMap wet_map;
     xray::render::r5::R5DropMap drop_map;
-    // The graph that has the maps of these three.
-    std::uint64_t map_graph = 0;
     // The rain of the frame. See plan_rain_maps.
     struct RainFrame
     {
@@ -5949,13 +5947,6 @@ void R5RenderInterface::Calculate()
         return;
     }
     m_impl->calculate_active = true;
-    if (const std::uint64_t graph = m_impl->device.render_graphs_created();
-        std::exchange(m_impl->map_graph, graph) != graph)
-    {
-        m_impl->shadow_map_cache.clear();
-        m_impl->wet_map.clear();
-        m_impl->drop_map.clear();
-    }
     m_impl->skinned_models = 0;
     m_impl->draw_owners.clear();
     m_impl->own_draws("level");
@@ -7698,6 +7689,14 @@ void R5RenderInterface::Render()
     }
     m_impl->snapshot_failure_reported = false;
     R_ASSERT2(consume_world_queue(), "R5 graph-owned gameplay queue consume failed");
+}
+
+void R5RenderInterface::forget_previous_frames() noexcept
+{
+    m_impl->exposure_feedback = {};
+    m_impl->shadow_map_cache.clear();
+    m_impl->wet_map.clear();
+    m_impl->drop_map.clear();
 }
 
 void R5RenderInterface::capture_draws()

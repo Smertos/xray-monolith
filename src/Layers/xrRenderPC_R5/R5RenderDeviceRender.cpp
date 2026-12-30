@@ -1186,9 +1186,9 @@ void R5RenderDeviceRender::End()
         m_impl->switch_render_graph(m_impl->gameplay_graph_requested ?
             GameplayRenderGraph : BootstrapRenderGraph);
     }
-    if (m_impl->benchmark)
+    if (m_impl->benchmark && m_impl->renderer)
     {
-        m_impl->benchmark->frame_ended(*m_impl->core, m_impl->shader_runtime.cache(),
+        m_impl->benchmark->frame_ended(*m_impl->core, *m_impl->renderer, m_impl->shader_runtime.cache(),
             status == Status::Success && m_impl->gameplay_graph_active);
     }
     m_impl->complete_screenshot();
@@ -1440,11 +1440,6 @@ bool R5RenderDeviceRender::recording_active() const noexcept
 std::uint64_t R5RenderDeviceRender::gameplay_frames_drawn() const noexcept
 {
     return m_impl->core ? m_impl->core->gameplay_frames_drawn() : 0;
-}
-
-std::uint64_t R5RenderDeviceRender::render_graphs_created() const noexcept
-{
-    return m_impl->core ? m_impl->core->render_graphs_created() : 0;
 }
 
 const xray::render::r5::FrameStatisticsSnapshot*

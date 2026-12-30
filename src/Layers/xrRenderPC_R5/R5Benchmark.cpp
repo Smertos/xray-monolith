@@ -4,6 +4,7 @@
 #include "R5FrameCapture.h"
 #include "R5RenderGraphShaderCompiler.h"
 #include "R5RenderGraphVfs.h"
+#include "R5RenderInterface.h"
 #include "R5VulkanCore.h"
 
 #include "../../xrEngine/IGame_Level.h"
@@ -29,8 +30,8 @@ namespace xray::render::r5
 {
 namespace
 {
-// Of the rain, the exposure and all else that a new graph starts again. The same for
-// all variants, and no time passes in the measured frames.
+// For the rain and the exposure, which start again in each turn. No time passes in the
+// measured frames.
 constexpr float WarmFrameSeconds = 1.f / 30.f;
 // The GPU times of a frame arrive when the frames in flight have ended.
 constexpr std::uint32_t LateFrames = VulkanCore::FramesInFlight;
@@ -140,7 +141,8 @@ void R5Benchmark::IR_OnKeyboardPress(int key)
         stop_ = true;
 }
 
-void R5Benchmark::frame_ended(VulkanCore& core, R5ShaderCache& cache, bool in_game)
+void R5Benchmark::frame_ended(
+    VulkanCore& core, R5RenderInterface& renderer, R5ShaderCache& cache, bool in_game)
 {
     if (state_ == State::Ended)
         return;
@@ -157,9 +159,9 @@ void R5Benchmark::frame_ended(VulkanCore& core, R5ShaderCache& cache, bool in_ga
         if (state_ == State::Waiting)
             start(core, cache);
         else if (state_ == State::Settling)
-            settle(core);
+            settle(core, renderer);
         else
-            measure(core);
+            measure(core, renderer);
     }
     catch (const std::exception& error)
     {
@@ -231,7 +233,7 @@ void R5Benchmark::begin_view(VulkanCore& core)
     command_ = 0;
 }
 
-void R5Benchmark::settle(VulkanCore& core)
+void R5Benchmark::settle(VulkanCore& core, R5RenderInterface& renderer)
 {
     const double seconds = seconds_since(view_begin_);
     const std::vector<R5BenchmarkCommand>& commands = view().commands;
@@ -247,10 +249,10 @@ void R5Benchmark::settle(VulkanCore& core)
     view_begin_ = Clock::now();
     round_ = 0;
     step_ = 0;
-    next_turn(core);
+    next_turn(core, renderer);
 }
 
-void R5Benchmark::next_turn(VulkanCore& core)
+void R5Benchmark::next_turn(VulkanCore& core, R5RenderInterface& renderer)
 {
     for (;;)
     {
@@ -268,14 +270,14 @@ void R5Benchmark::next_turn(VulkanCore& core)
         // Every other round runs backwards, so a clock that falls slowly costs all the same.
         const std::size_t variant = round_ % 2 == 0 ? step_ : variants_.size() - 1 - step_;
         ++step_;
-        if (begin_turn(core, variant))
+        if (begin_turn(core, renderer, variant))
             return;
         if (variant == 0)
             return end(core, "failed");
     }
 }
 
-bool R5Benchmark::begin_turn(VulkanCore& core, std::size_t variant)
+bool R5Benchmark::begin_turn(VulkanCore& core, R5RenderInterface& renderer, std::size_t variant)
 {
     if (!variants_[variant].error.empty())
         return false;
@@ -290,6 +292,9 @@ bool R5Benchmark::begin_turn(VulkanCore& core, std::size_t variant)
         fail_variant(variant, std::move(diagnostics));
         return false;
     }
+    // Nothing that another variant has drawn may count for this one.
+    core.clear_persistent_resources();
+    renderer.forget_previous_frames();
     views_.back().turns.push_back({.variant = variant, .round = round_});
     const std::string& name = plan_.variants[variant].name;
     notice_ = "Benchmark: " + view().name + " (" + std::to_string(views_.size()) + " of " +
@@ -305,12 +310,12 @@ bool R5Benchmark::begin_turn(VulkanCore& core, std::size_t variant)
     return true;
 }
 
-void R5Benchmark::measure(VulkanCore& core)
+void R5Benchmark::measure(VulkanCore& core, R5RenderInterface& renderer)
 {
     if (picture_requested_)
     {
         take_picture(core);
-        return next_turn(core);
+        return next_turn(core, renderer);
     }
     if (frame_ > plan_.warm_frames + LateFrames)
         add_sample(core, seconds_since(frame_end_) * 1000.);
@@ -318,7 +323,7 @@ void R5Benchmark::measure(VulkanCore& core)
         return;
     picture_requested_ = round_ == 0 && core.request_screenshot();
     if (!picture_requested_)
-        next_turn(core);
+        next_turn(core, renderer);
 }
 
 void R5Benchmark::add_sample(const VulkanCore& core, double frame_ms)
