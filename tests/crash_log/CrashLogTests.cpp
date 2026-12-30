@@ -173,6 +173,39 @@ void write_more_than_the_memory_keeps()
     Msg("line only in memory");
     *nowhere = 1;
 }
+
+void write_in_parts()
+{
+    Msg("first");
+    Msg("again");
+    FlushLog();
+    // Only what is new may be written.
+    string_path path;
+    FS.update_path(path, "$logs$", log_name());
+    std::fstream file(static_cast<const char*>(native_path(path)), std::ios::in | std::ios::out | std::ios::binary);
+    const std::string text(std::istreambuf_iterator<char>(file), {});
+    file.clear();
+    file.seekp(static_cast<std::streamoff>(text.find("first\r\n")));
+    file << "FIRST";
+    file.close();
+    Msg("again");
+    FlushLog();
+    FlushLog();
+    Msg("again");
+    Msg("after");
+    FlushLog();
+    *nowhere = 1;
+}
+
+void clear_the_log()
+{
+    FlushLog();
+    ClearLog();
+    Msg("line only in memory"); // The same line as before.
+    Msg("line in the file");
+    FlushLog();
+    *nowhere = 1;
+}
 const std::string signal_text = "! fatal POSIX signal ";
 
 const std::map<std::string, void (*)()> scenarios = {
@@ -187,6 +220,8 @@ const std::map<std::string, void (*)()> scenarios = {
     {"assertion-on-a-thread", fail_an_assertion_on_another_thread},
     {"damaged-memory", find_damaged_memory},
     {"ended-by-the-system", [] { raise(SIGTERM); }},
+    {"parts", write_in_parts},
+    {"cleared", clear_the_log},
     {"many-lines", write_more_than_the_memory_keeps},
 };
 } // namespace crash_log_tests
@@ -230,6 +265,11 @@ int CrashLogTests(int argument_count, char** arguments)
     check(!result.has("the crash save runs"), "damaged-memory: a game was saved");
 
     crash("ended-by-the-system", (signal_text + std::to_string(SIGTERM)).c_str());
+    result = crash("parts", fault.c_str());
+    check(result.has("line only in memory\r\nFIRST\r\nagain [3]\r\nafter\r\n"), "parts: the file differs from the log");
+    check(result.at("line in the file") == result.log.rfind("line in the file"), "parts: lines are written twice");
+    result = crash("cleared", fault.c_str());
+    check(result.log.starts_with("line only in memory\r\nline in the file\r\n"), "cleared: older lines are left");
     result = crash("many-lines", fault.c_str());
     check(result.has("some lines are missing here") && result.has("fill the memory: 4999\r\n"),
         "many-lines: the end or the note about the gap is missing");

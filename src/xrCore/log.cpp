@@ -4,6 +4,7 @@
 #include <time.h>
 #include "resource.h"
 #include "log.h"
+#include "FS_internal.h"
 
 #include <atomic>
 #include <chrono>
@@ -30,6 +31,10 @@ static xrCriticalSection logCS;
 static xrCriticalSection flushCS;
 #endif // PROFILE_CRITICAL_SECTIONS
 static xr_vector<xr_string> LogFile;
+// The lines of LogFile that are in the file, and where the last of them starts there.
+// That one can still get a number, see AddOne().
+static size_t lines_in_file = 0;
+static long last_line_in_file = 0;
 static LogCallback LogCB = 0;
 
 #if defined(XR_PLATFORM_POSIX)
@@ -82,6 +87,19 @@ int CompleteLogAfterCrash()
 }
 #endif
 
+// The file, if it still has the lines that were written before.
+static FILE* open_written_log()
+{
+	FILE* file = fopen(native_path(logFName), "r+b");
+	if (file && (fseek(file, 0, SEEK_END) != 0 || ftell(file) < last_line_in_file))
+	{
+		fclose(file);
+		file = nullptr;
+	}
+	return file;
+}
+
+// Adds what is new, because a long game has a long log.
 void FlushLog()
 {
 	PROF_EVENT();
@@ -96,21 +114,36 @@ void FlushLog()
 		writing_file = true;
 		u64 end = 0;
 #endif
-		IWriter* f = FS.w_open(logFName);
-		if (f)
+		FILE* file = lines_in_file ? open_written_log() : nullptr;
+		if (!file)
+		{
+			IWriter* empty = FS.w_open(logFName);
+			FS.w_close(empty);
+			lines_in_file = 0;
+			last_line_in_file = 0;
+			file = open_written_log();
+		}
+		if (file)
 		{
 			// Not held while the file locator is used, because that writes to the log.
 			logCS.Enter();
-			for (const auto& i : LogFile)
+			long position = last_line_in_file;
+			bool written = fseek(file, position, SEEK_SET) == 0;
+			for (size_t line = lines_in_file ? lines_in_file - 1 : 0; line < LogFile.size(); ++line)
 			{
-				LPCSTR s = i.c_str();
-				f->w_string(s ? s : "");
+				const xr_string& text = LogFile[line];
+				last_line_in_file = position;
+				written &= fwrite(text.data(), 1, text.size(), file) == text.size() && fwrite("\r\n", 1, 2, file) == 2;
+				position += static_cast<long>(text.size()) + 2;
 			}
+			lines_in_file = LogFile.size();
 #if defined(XR_PLATFORM_POSIX)
 			end = recent_end;
 #endif
 			logCS.Leave();
-			FS.w_close(f);
+			written &= fclose(file) == 0;
+			if (!written)
+				lines_in_file = 0; // Start again next time.
 		}
 #if defined(XR_PLATFORM_POSIX)
 		recent_in_file = end;
@@ -183,7 +216,7 @@ void AddOne(const char* split)
 		static std::string last_str;
 		static int items_count;
 
-		if (last_str == t)
+		if (last_str == t && !LogFile.empty())
 		{
 			xr_string tmp = t.c_str();
 
@@ -412,8 +445,10 @@ bool LogLine(u32 index, xr_string& line)
 
 void ClearLog()
 {
+	xrCriticalSectionGuard file_guard(flushCS);
 	xrCriticalSectionGuard guard(logCS);
 	LogFile.clear();
+	lines_in_file = 0;
 }
 
 xr_string FormatString(LPCSTR fmt, ...)
