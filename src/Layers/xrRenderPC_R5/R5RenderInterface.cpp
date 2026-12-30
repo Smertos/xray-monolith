@@ -67,6 +67,7 @@
 #include <deque>
 #include <functional>
 #include <limits>
+#include <ranges>
 #include <tuple>
 #include <map>
 #include <memory>
@@ -2094,6 +2095,8 @@ struct R5RenderInterface::Impl
     std::unique_ptr<CDetailManager> details;
     std::vector<DetailResource> detail_resources;
     std::vector<xray::render::r5::R5GpuGrassBlade> grass_blades;
+    // The visible slots of one kind of grass, by their distance in metres.
+    std::array<std::vector<const CDetailManager::SlotItemVec*>, 128> grass_rings;
     std::vector<xray::render::r5::R5GpuGrassBatch> grass_batches;
     std::vector<GrassShadow> grass_shadows;
     std::vector<ParticleSubmission> particle_submissions;
@@ -2822,7 +2825,19 @@ bool R5RenderInterface::collect_grass(std::size_t maximum_shadows) noexcept
                     winds[variant].x, winds[variant].y, winds[variant].z, 0.f};
                 const std::array<float, 4> wave = {waves[variant].x, waves[variant].y,
                     waves[variant].z, waves[variant].w};
-                for (CDetailManager::SlotItemVec* bucket : visible[object_index])
+                // Near to far. Pixels that nearer blades hide then skip the surface shader.
+                // The slots come in the order of their grid.
+                for (auto& ring : m_impl->grass_rings)
+                    ring.clear();
+                for (const CDetailManager::SlotItemVec* bucket : visible[object_index])
+                {
+                    const float distance =
+                        Device.vCameraPosition.distance_to(bucket->front()->mRotY.c);
+                    m_impl->grass_rings[std::min(static_cast<std::size_t>(distance),
+                        m_impl->grass_rings.size() - 1)].push_back(bucket);
+                }
+                for (const CDetailManager::SlotItemVec* bucket :
+                    m_impl->grass_rings | std::views::join)
                 {
                     for (const CDetailManager::SlotItem* item : *bucket)
                     {
