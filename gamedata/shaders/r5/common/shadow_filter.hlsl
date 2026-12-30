@@ -1,57 +1,29 @@
 #ifndef XRAY_R5_SHADOW_FILTER_HLSL
 #define XRAY_R5_SHADOW_FILTER_HLSL
 
-// The lit share of a square of 2x2 texels around a receiver, from 3x3 texels. The outer
-// ones count by the part that lies inside, so the edge of a shadow has no steps. The taps
-// stay between the first and the last texel of the map.
-float r5_shadow_nine_texels(Texture2D<float> shadowMap, float2 position, int2 first,
-    int2 last, float receiverDepth)
+// The lit share between the four nearest texels: sample_hw_pcf of R4. "position" counts in
+// texels, and the texels outside "first" and "last" do not count.
+float r5_shadow_four_texels(Texture2D<float> shadowMap, SamplerComparisonState compare,
+    float2 size, float2 position, float2 first, float2 last, float receiverDepth)
 {
-    int2 center = int2(position);
-    float2 share = position - float2(center);
+    return shadowMap.SampleCmpLevelZero(compare,
+        clamp(position, first + 0.5, last + 0.5) / size, receiverDepth);
+}
+
+// The lit share of a square of 2x2 texels around a receiver, from 3x3 texels. The outer
+// ones count by the part that lies inside, so the edge of a shadow has no steps. That is
+// the mean of four reads that are half a texel away.
+float r5_shadow_nine_texels(Texture2D<float> shadowMap, SamplerComparisonState compare,
+    float2 size, float2 position, float2 first, float2 last, float receiverDepth)
+{
     float visibility = 0.0;
-    // Row by row, because nine reads at once need many registers.
-    [loop]
-    for (int y = -1; y <= 1; ++y)
+    [unroll]
+    for (int index = 0; index < 4; ++index)
     {
-        float3 blockers;
-        [unroll]
-        for (int x = -1; x <= 1; ++x)
-        {
-            int2 tap = clamp(center + int2(x, y), first, last);
-            blockers[x + 1] = shadowMap.Load(int3(tap, 0));
-        }
-        float row = y == 0 ? 1.0 : (y < 0 ? 1.0 - share.y : share.y);
-        visibility += row * dot(float3(1.0 - share.x, 1.0, share.x),
-            step(receiverDepth, blockers));
+        visibility += r5_shadow_four_texels(shadowMap, compare, size,
+            position + float2(index & 1, index >> 1) - 0.5, first, last, receiverDepth);
     }
     return visibility / 4.0;
-}
-
-// The same between the four nearest texels: sample_hw_pcf of R4.
-float r5_shadow_four_texels(Texture2D<float> shadowMap, float2 position, int2 first,
-    int2 last, float receiverDepth)
-{
-    position -= 0.5;
-    int2 low = int2(floor(position));
-    float2 share = position - float2(low);
-    float4 blockers = float4(
-        shadowMap.Load(int3(clamp(low, first, last), 0)),
-        shadowMap.Load(int3(clamp(low + int2(1, 0), first, last), 0)),
-        shadowMap.Load(int3(clamp(low + int2(0, 1), first, last), 0)),
-        shadowMap.Load(int3(clamp(low + int2(1, 1), first, last), 0)));
-    float4 lit = step(receiverDepth, blockers);
-    return lerp(lerp(lit.x, lit.y, share.x), lerp(lit.z, lit.w, share.x), share.y);
-}
-
-// The four texels at once, for a whole map. It needs a sampler that does not
-// filter, because a device need not be able to filter this format.
-float r5_shadow_gather(Texture2D<float> shadowMap, SamplerState pointClamp,
-    float2 size, float2 uv, float receiverDepth)
-{
-    float4 lit = step(receiverDepth, shadowMap.GatherRed(pointClamp, uv));
-    float2 share = frac(uv * size - 0.5);
-    return lerp(lerp(lit.w, lit.z, share.x), lerp(lit.x, lit.y, share.x), share.y);
 }
 
 static const float2 R5_POISSON_DISK[32] = {

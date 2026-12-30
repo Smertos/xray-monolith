@@ -538,6 +538,13 @@ bool reflect_r5_spirv(std::span<const std::uint32_t> words, R5SpirvMetadata& met
     }
     std::ranges::sort(metadata.descriptors, {}, [](const auto& descriptor)
                       { return std::pair{descriptor.descriptor_set, descriptor.binding}; });
+    // HLSL has two types for samplers, so a shader that also compares declares them twice.
+    const auto repeated = std::ranges::unique(metadata.descriptors, [](const auto& left, const auto& right) {
+        return left.kind == R5SpirvDescriptorKind::Sampler && right.kind == left.kind &&
+            left.descriptor_set == right.descriptor_set && left.binding == right.binding &&
+            left.array_count == right.array_count && left.name == right.name;
+    });
+    metadata.descriptors.erase(repeated.begin(), repeated.end());
 
     for (std::uint32_t id = 0; id < bound; ++id)
     {
