@@ -1175,6 +1175,8 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
             VkExtent2D{planned.extent.width, planned.extent.height} : extent;
         resource.format = planned.format == R5RenderGraphImageFormat::Rgba8Unorm ?
             VK_FORMAT_R8G8B8A8_UNORM :
+            planned.format == R5RenderGraphImageFormat::Rg8Unorm ?
+            VK_FORMAT_R8G8_UNORM :
             planned.format == R5RenderGraphImageFormat::Rg16Float ?
             VK_FORMAT_R16G16_SFLOAT :
             planned.format == R5RenderGraphImageFormat::Rgba16Float ?
