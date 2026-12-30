@@ -45,7 +45,8 @@ enough memory for its copy. The main menu has only `final.png`.
   render-graph node. They belong to the frame one or two before the picture, because
   copying the images would falsify those of the captured frame. The GPU time of a node
   starts when the node before it has ended, so the nodes add up to the GPU time of the
-  frame. Captures of builds before December 30, 2026 count the end of each node twice.
+  frame. Nodes that need nothing from each other can run at the same time, for example
+  the shadow maps of the sun. Compare the sum of such neighbors, not each one. Captures of builds before December 30, 2026 count the end of each node twice.
 - `history`: the times of the last 4096 frames, which is about a minute at 60 frames
   per second, and the parts of the 20 slowest ones. It pauses while another window is
   active. `slowest_loading_frames` has the ones that the loading screen hid, also the

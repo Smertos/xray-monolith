@@ -1,12 +1,15 @@
 #include "R5RenderGraph.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
+#include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -833,11 +836,24 @@ bool parse_root_document(const R5RenderGraphSourceDocument& source,
     const JsonValue::Object* root = object(root_value);
     if (!root)
         return schema_error(diagnostics, source.path, "root", "must be an object");
-    if (!reject_unknown(*root, {"name", "nodeFiles", "outputs"}, source.path, "root",
+    if (!reject_unknown(*root, {"name", "barriers", "nodeFiles", "outputs"}, source.path, "root",
                         diagnostics) ||
         !required_string(*root, "name", description.name, source.path, "root", diagnostics))
     {
         return false;
+    }
+
+    if (member(*root, "barriers"))
+    {
+        std::string barriers;
+        if (!required_string(*root, "barriers", barriers, source.path, "root", diagnostics))
+            return false;
+        constexpr std::array<std::string_view, 3> names = {"flush", "separate", "batched"};
+        const auto found = std::ranges::find(names, barriers);
+        if (found == names.end())
+            return schema_error(diagnostics, source.path, "root.barriers",
+                                "must be flush, separate or batched");
+        description.barriers = static_cast<R5RenderGraphBarriers>(found - names.begin());
     }
 
     const JsonValue* node_files = member(*root, "nodeFiles");
@@ -1055,12 +1071,199 @@ bool parse_r5_render_graph(const R5RenderGraphSourceDocument& root,
     return true;
 }
 
+namespace
+{
+struct Attachments
+{
+    // By location.
+    std::map<std::uint32_t, std::string> colors;
+    std::string depth;
+    bool writes_depth = false;
+    bool samples_depth = false;
+    // Whether it draws on what the images hold.
+    bool loads = true;
+
+    bool operator==(const Attachments&) const = default;
+};
+
+Attachments attachments_of(const R5RenderGraphNode& node)
+{
+    Attachments result;
+    const auto add = [&result](const R5RenderGraphBinding& binding, const std::string& source,
+                         bool writes) {
+        if (binding.resource_class == "color_attachment")
+            result.colors.emplace(binding.location.value_or(0), source);
+        else if (binding.resource_class == "depth_attachment")
+        {
+            result.depth = source;
+            result.writes_depth = writes;
+        }
+    };
+    for (const R5RenderGraphInput& input : node.inputs)
+    {
+        if (input.binding)
+            add(*input.binding, input.source, input.access != "read");
+    }
+    for (const R5RenderGraphOutput& output : node.outputs)
+    {
+        if (!output.binding)
+            continue;
+        add(*output.binding, node.id + "." + output.name, true);
+        result.loads = false;
+    }
+    result.samples_depth = std::ranges::any_of(node.inputs, [&](const R5RenderGraphInput& input) {
+        return input.binding && input.binding->resource_class == "sampled_image" &&
+            input.source == result.depth;
+    });
+    return result;
+}
+
+// Whether a node can draw in the render pass that the others have begun.
+bool continues_pass(const R5RenderGraphDescription& description,
+                    std::span<const std::size_t> pass, std::size_t index)
+{
+    const R5RenderGraphNode& node = description.nodes[index];
+    const Attachments own = attachments_of(node);
+    if (node.kind != R5RenderGraphNodeKind::Graphics || !own.loads ||
+        (own.colors.empty() && own.depth.empty()))
+    {
+        return false;
+    }
+    return std::ranges::all_of(pass, [&](std::size_t member) {
+        const Attachments other = attachments_of(description.nodes[member]);
+        return description.nodes[member].kind == R5RenderGraphNodeKind::Graphics &&
+            other.colors == own.colors && other.depth == own.depth &&
+            !((other.samples_depth || own.samples_depth) &&
+                (other.writes_depth || own.writes_depth));
+    });
+}
+
+// Between compute and graphics work, and after each node that another one waits for, the
+// GPU has to run empty. So this moves nodes together that need neither. The given order is
+// a valid one, and decides where there is a choice.
+std::vector<std::size_t> group_nodes(const R5RenderGraphDescription& description,
+                                     const std::vector<std::vector<std::size_t>>& dependencies,
+                                     std::span<const std::size_t> order)
+{
+    std::vector<std::vector<std::size_t>> passes;
+    std::vector<std::size_t> pass_of(description.nodes.size(), NoProducer);
+    // Whether a pass has to wait for another one, also through further passes.
+    const auto waits = [&](std::size_t pass, std::size_t other) {
+        std::vector<std::size_t> found = {pass};
+        for (std::size_t position = 0; position != found.size(); ++position)
+        {
+            for (const std::size_t index : passes[found[position]])
+            {
+                for (const std::size_t dependency : dependencies[index])
+                {
+                    if (!std::ranges::contains(found, pass_of[dependency]))
+                        found.push_back(pass_of[dependency]);
+                }
+            }
+        }
+        return std::ranges::contains(found, other);
+    };
+    for (const std::size_t index : order)
+    {
+        std::size_t pass = passes.size();
+        for (const std::size_t dependency : dependencies[index])
+        {
+            const std::size_t candidate = pass_of[dependency];
+            if (dependency == passes[candidate].back() &&
+                continues_pass(description, passes[candidate], index) &&
+                std::ranges::none_of(dependencies[index], [&](std::size_t other) {
+                    return pass_of[other] != candidate && waits(pass_of[other], candidate);
+                }))
+            {
+                pass = candidate;
+            }
+        }
+        if (pass == passes.size())
+            passes.emplace_back();
+        passes[pass].push_back(index);
+        pass_of[index] = pass;
+    }
+
+    std::vector<std::size_t> result;
+    std::vector<std::uint8_t> done(passes.size(), 0U);
+    bool compute = true;
+    while (result.size() != order.size())
+    {
+        std::vector<std::size_t> batch;
+        const auto collect = [&] {
+            for (std::size_t pass = 0; pass != passes.size(); ++pass)
+            {
+                const bool ready = !done[pass] &&
+                    std::ranges::all_of(passes[pass], [&](std::size_t index) {
+                        return std::ranges::all_of(dependencies[index], [&](std::size_t dependency) {
+                            return pass_of[dependency] == pass || done[pass_of[dependency]];
+                        });
+                    });
+                if (ready && compute == (description.nodes[passes[pass].front()].kind ==
+                        R5RenderGraphNodeKind::Compute))
+                    batch.push_back(pass);
+            }
+        };
+        collect();
+        if (batch.empty())
+        {
+            compute = !compute;
+            collect();
+        }
+        for (const std::size_t pass : batch)
+        {
+            done[pass] = 1U;
+            result.insert(result.end(), passes[pass].begin(), passes[pass].end());
+        }
+    }
+    return result;
+}
+} // namespace
+
+std::vector<R5RenderGraphNodeGroup> r5_render_graph_groups(
+    const R5RenderGraphDescription& description, const R5CompiledRenderGraph& compiled)
+{
+    std::vector<R5RenderGraphNodeGroup> groups(compiled.nodes.size());
+    if (compiled.barriers != R5RenderGraphBarriers::Batched)
+    {
+        for (std::uint32_t index = 0; index != groups.size(); ++index)
+            groups[index] = {index, index};
+        return groups;
+    }
+    std::vector<std::size_t> pass;
+    for (std::size_t index = 0; index != groups.size(); ++index)
+    {
+        const R5CompiledRenderGraphNode& node = compiled.nodes[index];
+        if (index != 0)
+        {
+            const R5RenderGraphNodeGroup last = groups[index - 1];
+            const auto in_batch = [&](std::size_t dependency) {
+                return groups[dependency].batch == last.batch; };
+            const auto in_pass = [&](std::size_t dependency) {
+                return groups[dependency].pass == last.pass; };
+            const bool continues = std::ranges::contains(node.dependencies, index - 1) &&
+                continues_pass(description, pass, node.description_index) &&
+                std::ranges::all_of(node.dependencies, [&](std::size_t dependency) {
+                    return in_pass(dependency) || !in_batch(dependency); });
+            const bool waits = !continues && (std::ranges::any_of(node.dependencies, in_batch) ||
+                (description.nodes[node.description_index].kind == R5RenderGraphNodeKind::Compute) !=
+                    (description.nodes[pass.back()].kind == R5RenderGraphNodeKind::Compute));
+            groups[index] = {last.batch + (waits ? 1U : 0U), last.pass + (continues ? 0U : 1U)};
+            if (!continues)
+                pass.clear();
+        }
+        pass.push_back(node.description_index);
+    }
+    return groups;
+}
+
 bool compile_r5_render_graph(const R5RenderGraphDescription& description,
                              const std::vector<R5RenderGraphBuiltin>& builtins,
                              R5CompiledRenderGraph& compiled, std::string& diagnostics)
 {
     R5CompiledRenderGraph candidate;
     candidate.name = description.name;
+    candidate.barriers = description.barriers;
     diagnostics.clear();
     if (description.name.empty())
     {
@@ -1283,16 +1486,25 @@ bool compile_r5_render_graph(const R5RenderGraphDescription& description,
     for (const std::size_t root : roots)
         mark_live(mark_live, root);
     std::vector<std::size_t> compiled_indices(description.nodes.size(), NoProducer);
+    std::vector<std::size_t> live_nodes;
     const auto append_live = [&](auto&& self, std::size_t index) -> void {
         if (compiled_indices[index] != NoProducer)
             return;
-        for (const std::size_t dependency : dependencies[index])
-            self(self, dependency);
         for (const std::size_t reader : replaced_readers[index])
         {
             if (live[reader])
-                self(self, reader);
+                dependencies[index].push_back(reader);
         }
+        for (const std::size_t dependency : dependencies[index])
+            self(self, dependency);
+        compiled_indices[index] = live_nodes.size();
+        live_nodes.push_back(index);
+    };
+    for (const std::size_t root : roots)
+        append_live(append_live, root);
+    for (const std::size_t index : description.barriers == R5RenderGraphBarriers::Batched ?
+             group_nodes(description, dependencies, live_nodes) : live_nodes)
+    {
         R5CompiledRenderGraphNode compiled_node;
         compiled_node.id = description.nodes[index].id;
         compiled_node.source_path = description.nodes[index].source_path;
@@ -1301,9 +1513,7 @@ bool compile_r5_render_graph(const R5RenderGraphDescription& description,
             compiled_node.dependencies.push_back(compiled_indices[dependency]);
         compiled_indices[index] = candidate.nodes.size();
         candidate.nodes.push_back(std::move(compiled_node));
-    };
-    for (const std::size_t root : roots)
-        append_live(append_live, root);
+    }
 
     candidate.frame_source = frame->source;
     candidate.frame_type = frame->type;

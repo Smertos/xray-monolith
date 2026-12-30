@@ -101,6 +101,7 @@ int ps_r5_swaying_lamp_shadows = 0;
 int ps_r5_grass_near_first = 1;
 int ps_r5_late_input = 1;
 int ps_r5_pass_times = 1;
+int ps_r5_barriers = 2;
 int ps_r5_render_scale = 100;
 float ps_ssfx_gloss_factor = 0.5f;
 Fvector3 ps_ssfx_gloss_minmax = {0.0f, 0.92f, 0.0f};

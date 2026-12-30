@@ -481,6 +481,9 @@ bool build_r5_render_graph_resource_plan(
         }
     }
 
+    // The nodes of a batch run at the same time, so they cannot share memory.
+    const std::vector<R5RenderGraphNodeGroup> groups =
+        r5_render_graph_groups(description, compiled);
     const auto set_lifetime = [&](auto& resource) {
         const auto uses = [&](const R5CompiledRenderGraphNode& compiled_node) {
             const R5RenderGraphNode& node =
@@ -497,10 +500,13 @@ bool build_r5_render_graph_resource_plan(
             compiled.nodes | std::views::reverse, uses);
         if (first == compiled.nodes.end())
             return;
-        resource.first_node =
-            static_cast<std::uint32_t>(first - compiled.nodes.begin());
-        resource.last_node =
-            static_cast<std::uint32_t>(last.base() - compiled.nodes.begin() - 1);
+        const auto batch = [](const R5RenderGraphNodeGroup& group) { return group.batch; };
+        const std::uint32_t first_batch = groups[first - compiled.nodes.begin()].batch;
+        const std::uint32_t last_batch = groups[last.base() - compiled.nodes.begin() - 1].batch;
+        resource.first_node = static_cast<std::uint32_t>(
+            std::ranges::lower_bound(groups, first_batch, {}, batch) - groups.begin());
+        resource.last_node = static_cast<std::uint32_t>(
+            std::ranges::upper_bound(groups, last_batch, {}, batch) - groups.begin() - 1);
     };
     std::ranges::for_each(candidate.images, set_lifetime);
     std::ranges::for_each(candidate.buffers, set_lifetime);
