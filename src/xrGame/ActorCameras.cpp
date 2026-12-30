@@ -533,16 +533,13 @@ void CActor::cam_Update(float dt, float fFOV)
 		current_ik_cam_shift = 0;
 
 	// Alex ADD: smooth crouch fix
-	float HeightInterpolationSpeed = 4.f;
-
 	if (CurrentHeight < 0.0f)
 		CurrentHeight = CameraHeight();
 
-	if (CurrentHeight != CameraHeight())
-	{
-		CurrentHeight = (CurrentHeight * (1.0f - HeightInterpolationSpeed * dt)) + (CameraHeight() *
-			HeightInterpolationSpeed * dt);
-	}
+	// In a frame of more than a quarter of a second, a larger step would go past the
+	// target, and put the camera under the floor.
+	const float height_step = _min(4.f * dt, 1.f);
+	CurrentHeight += (CameraHeight() - CurrentHeight) * height_step;
 
 	Fvector point = {0, CurrentHeight + current_ik_cam_shift, 0};
 	Fvector dangle = {0, 0, 0};
