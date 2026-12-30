@@ -17,7 +17,7 @@ class CScriptGameObject;
 class CScriptObjectAction : public CScriptAbstractAction
 {
 public:
-	CObject* m_tpObject;
+	CObject* m_tpObject = nullptr;
 	MonsterSpace::EObjectAction m_tGoalType;
 	u32 m_dwQueueSize;
 	shared_str m_caBoneName;

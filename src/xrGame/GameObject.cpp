@@ -1167,6 +1167,8 @@ u32 CGameObject::ef_detector_type() const
 void CGameObject::net_Relcase(CObject* O)
 {
 	inherited::net_Relcase(O);
+	if (CScriptEntity* script_entity = cast_script_entity())
+		script_entity->remove_links(O);
 	// demonized: Causes more allocations for lua gc. Pretty much all scripts never use this and should never.
 	/*
 	if (!g_dedicated_server)

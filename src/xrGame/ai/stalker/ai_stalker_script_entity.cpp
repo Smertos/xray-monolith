@@ -91,6 +91,13 @@ bool CAI_Stalker::bfAssignWatch(CScriptEntityAction* tpEntityAction)
 	{
 	case CScriptWatchAction::eGoalTypeObject:
 		{
+			// The target was destroyed.
+			if (!l_tWatchAction.m_tpObjectToWatch)
+			{
+				l_tWatchAction.m_bCompleted = true;
+				return (false);
+			}
+
 			if (!xr_strlen(l_tWatchAction.m_bone_to_watch))
 				l_tWatchAction.m_tpObjectToWatch->Center(l_tWatchAction.m_tWatchVector);
 			else

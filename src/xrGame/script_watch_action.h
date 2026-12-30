@@ -27,7 +27,7 @@ public:
 	};
 
 public:
-	CObject* m_tpObjectToWatch;
+	CObject* m_tpObjectToWatch = nullptr;
 	SightManager::ESightType m_tWatchType;
 	EGoalType m_tGoalType;
 	Fvector m_tWatchVector;
