@@ -88,11 +88,13 @@ bool map_dxgi(std::uint32_t dxgi, TextureFormat& format) noexcept
     }
 }
 
-void expand_dds_pixels(std::vector<std::byte>& file)
+// Returns the file with 32-bit pixels, which is "file" itself if it needs no change.
+std::span<const std::byte> expand_dds_pixels(
+    std::span<const std::byte> file, std::vector<std::byte>& expanded)
 {
     constexpr std::size_t header_size = 128;
     if (file.size() < header_size || read_u32(file.data()) != DdsMagic)
-        return;
+        return file;
     const std::uint32_t flags = read_u32(file.data() + 80);
     const std::uint32_t bits = read_u32(file.data() + 88);
     const bool gray = (flags & DdpfLuminance) != 0;
@@ -101,7 +103,7 @@ void expand_dds_pixels(std::vector<std::byte>& file)
         (bits != 8 && bits != 16 && bits != 24 &&
             (bits != 32 || (flags & DdpfAlphaPixels) != 0)))
     {
-        return;
+        return file;
     }
     // Blue, green, red, alpha.
     std::array<std::uint32_t, 4> masks;
@@ -109,7 +111,7 @@ void expand_dds_pixels(std::vector<std::byte>& file)
         masks[channel] = read_u32(file.data() + (gray ? 92 : 100 - channel * 4));
     masks[3] = (flags & DdpfAlphaPixels) != 0 ? read_u32(file.data() + 104) : 0;
 
-    std::vector<std::byte> expanded(file.begin(), file.begin() + header_size);
+    expanded.assign(file.begin(), file.begin() + header_size);
     constexpr std::array<std::uint32_t, 7> format = {DdpfRgb | DdpfAlphaPixels, 0, 32,
         0x00ff0000, 0x0000ff00, 0x000000ff, 0xff000000};
     std::memcpy(expanded.data() + 80, format.data(), sizeof(format));
@@ -133,7 +135,7 @@ void expand_dds_pixels(std::vector<std::byte>& file)
             expanded.push_back(static_cast<std::byte>((value * 255 + largest / 2) / largest));
         }
     }
-    file = std::move(expanded);
+    return expanded;
 }
 } // namespace
 
@@ -376,11 +378,12 @@ DdsParseResult parse_dds(const void* input, std::size_t size) noexcept
     }
 }
 
-DdsParseResult parse_dds_file(std::vector<std::byte>& file) noexcept
+DdsParseResult parse_dds_file(
+    std::span<const std::byte> file, std::vector<std::byte>& expanded) noexcept
 {
     try
     {
-        expand_dds_pixels(file);
+        file = expand_dds_pixels(file, expanded);
     }
     catch (const std::bad_alloc&)
     {

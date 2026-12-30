@@ -915,7 +915,8 @@ void OldDdsPixelsBecome32Bit()
         return bytes;
     };
     const auto expands_to = [](std::vector<std::byte> bytes, std::array<int, 8> expected) {
-        const DdsParseResult parsed = parse_dds_file(bytes);
+        std::vector<std::byte> expanded;
+        const DdsParseResult parsed = parse_dds_file(bytes, expanded);
         return parsed && parsed.info.format == TextureFormat::Bgra8Unorm &&
             parsed.info.width == 2 && parsed.payload_size == expected.size() &&
             std::ranges::equal(std::span(parsed.payload, parsed.payload_size), expected, {},
@@ -941,9 +942,10 @@ void OldDdsPixelsBecome32Bit()
         "data behind the pixels was not ignored");
     std::vector<std::byte> other =
         file(0x41u, {32, 0xff0000, 0xff00, 0xff}, {1, 2, 3, 4, 5, 6, 7, 8}, 0xff000000);
-    const std::vector<std::byte> before = other;
-    Require(static_cast<bool>(parse_dds_file(other)), "a 32-bit file was refused");
-    Require(other == before, "a 32-bit file changed");
+    std::vector<std::byte> expanded;
+    const DdsParseResult parsed = parse_dds_file(other, expanded);
+    Require(static_cast<bool>(parsed), "a 32-bit file was refused");
+    Require(expanded.empty() && parsed.payload == other.data() + 128, "a 32-bit file was copied");
 }
 } // namespace r5_vulkan_core_tests
 

@@ -155,6 +155,17 @@ void dropping_mips_keeps_the_smaller_ones()
                     static_cast<std::byte>(mip + 2),
             "a mip lost its pixels");
 
+    // The loader leaves the largest mips of a file out of its copy.
+    const R5PreparedSampledImage whole = image_with_mips(16, 5);
+    const R5PreparedSampledImage copy = r5_prepare_image(whole.description(), 2);
+    require(copy.data == image.data && copy.width == 4 && copy.height == 4 && copy.mip_levels == 3 &&
+            valid(validate_texture_image(copy.description())),
+        "a copy without the largest mips is not the image without them");
+    require(copy.data.capacity() == copy.data.size(), "the copy grew in steps");
+    require(r5_prepare_image(whole.description(), 0).data == whole.data &&
+            r5_prepare_image(whole.description(), 99).mip_levels == 1,
+        "the copy has too few or too many mips");
+
     // UI textures and lightmaps have a single mip.
     R5PreparedSampledImage single = image_with_mips(16, 1);
     r5_drop_mips(single, 2);

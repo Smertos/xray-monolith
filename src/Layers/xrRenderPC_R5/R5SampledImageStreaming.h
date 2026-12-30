@@ -78,6 +78,10 @@ std::uint64_t r5_available_system_memory() noexcept;
 // never too low. Formats that no cut-out surface has count as opaque.
 std::uint8_t r5_largest_alpha(TextureFormat format, std::span<const std::byte> data) noexcept;
 
+// A copy without the largest mips, which it does not read. Always keeps the last one.
+R5PreparedSampledImage r5_prepare_image(
+    const TextureImageDescription& source, std::uint32_t skipped_mips);
+
 // Removes the largest mips, but always keeps the last one.
 void r5_drop_mips(R5PreparedSampledImage& image, std::uint32_t count);
 
