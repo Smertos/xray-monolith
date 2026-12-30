@@ -20,6 +20,8 @@
 #include "../../Include/xrRender/DebugRender.h"
 #include "../../xrEngine/Platform/SdlVulkanBridge.h"
 #include "../../xrEngine/XR_IOConsole.h"
+#include "../../xrEngine/IGame_Level.h"
+#include "../../xrEngine/IGame_Persistent.h"
 #include "../../xrEngine/x_ray.h"
 #include "../../xrEngine/GameFont.h"
 #include "../../xrImageCodec/ImageCodec.h"
@@ -796,6 +798,17 @@ struct R5RenderDeviceRender::Impl
             core->forget_kept_render_graph();
     }
 
+    // The graph of the menu cannot show the world, only the background color. While a
+    // level loads, the first frame that needs the graph of the game asks for it.
+    void choose_graph_for_frame()
+    {
+        if (!g_pGameLevel || !g_pGamePersistent || Device.dwPrecacheFrame || !g_loading_events.empty())
+            return;
+        gameplay_graph_requested = !g_pGamePersistent->OnRenderPPUI_query();
+        if (gameplay_graph_requested != gameplay_graph_active)
+            switch_render_graph(gameplay_graph_requested ? GameplayRenderGraph : BootstrapRenderGraph);
+    }
+
     // The menu and the game have a graph each. To make one of them takes longer than
     // many frames, so the other one is kept.
     bool switch_render_graph(std::string_view root_path)
@@ -1136,6 +1149,7 @@ void R5RenderDeviceRender::Begin()
     if (!drained)
         return;
     m_impl->apply_graph_settings();
+    m_impl->choose_graph_for_frame();
     Status status = m_impl->core->begin_frame(m_impl->window_state());
     // Also covers a swapchain recreated by the previous end_frame(): the core does
     // not start a frame until the graph matches the swapchain again.
