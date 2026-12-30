@@ -89,6 +89,8 @@ public:
     bool ReadyToShow() override;
     void FinishWriting() override;
     void request_gameplay_graph(bool gameplay) noexcept;
+    // Frees the memory of the graph that is not in use.
+    void forget_kept_graph() noexcept;
 
     xray::render::r5::MeshHandle create_static_mesh(const xray::render::r5::StaticMeshData& mesh) noexcept;
     xray::render::r5::MeshHandle create_skinned_mesh(

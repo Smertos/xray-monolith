@@ -362,7 +362,11 @@ public:
         const R5RenderGraphRenderingPlan& rendering,
         std::string& diagnostics) noexcept;
     bool publish_render_graph_layout_at_frame_boundary(
-        std::string& diagnostics) noexcept;
+        std::string& diagnostics, bool keep_active = false) noexcept;
+    // Brings back the graph that a publication with keep_active replaced. False if
+    // there is none for the present swapchain; then it must be staged again.
+    bool switch_to_kept_render_graph() noexcept;
+    void forget_kept_render_graph() noexcept;
     bool stage_render_graph_pipeline_reload(
         const R5RenderGraphRenderingPlan& rendering,
         std::string& diagnostics) noexcept;

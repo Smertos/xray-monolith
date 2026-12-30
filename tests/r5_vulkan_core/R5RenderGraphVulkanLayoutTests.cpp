@@ -1508,6 +1508,61 @@ void SlotReleaseAfterAGraphSwitchLeavesTheNewGenerationAlone()
         "a double release within the current generation went unnoticed");
 }
 
+void AKeptGraphComesBackWithItsSlots()
+{
+    Fake = {};
+    auto owner = Owner();
+    std::string diagnostics;
+    const auto frame = [&] {
+        Require(owner.notify_frame_submitted(0, diagnostics) &&
+                owner.notify_frame_fence_completed(0, diagnostics), diagnostics);
+    };
+    const auto slot = [&] {
+        R5RenderGraphBindlessSlot result;
+        Require(owner.allocate_material_slot(
+            3, R5SpirvDescriptorKind::SampledImage, result, diagnostics), diagnostics);
+        return result;
+    };
+    Require(owner.stage(Plan(), diagnostics) && owner.publish_at_frame_boundary(), diagnostics);
+    const VkDescriptorPool game = owner.active()->descriptor_pool;
+    const R5RenderGraphBindlessSlot replaced = slot();
+    const R5RenderGraphBindlessSlot unchanged = slot();
+    frame();
+    Require(!owner.switch_to_kept({}, VK_FORMAT_UNDEFINED), "a graph came back that was never kept");
+
+    Require(owner.stage(Plan(), diagnostics) && owner.publish_at_frame_boundary(true), diagnostics);
+    frame();
+    Require(owner.active()->generation == 2 && Fake.destroyed_pools.empty(),
+        "the kept graph was destroyed");
+    Require(owner.release_material_slot_if_current(replaced, diagnostics), diagnostics);
+    Require(!owner.release_material_slot_if_current(replaced, diagnostics),
+        "a texture that is replaced while its graph is kept does not free its slot");
+    frame();
+
+    Require(!owner.switch_to_kept({16, 9}, VK_FORMAT_UNDEFINED) &&
+            !owner.switch_to_kept({}, VK_FORMAT_R8G8B8A8_UNORM),
+        "a graph came back for another swapchain");
+    Require(owner.switch_to_kept({}, VK_FORMAT_UNDEFINED) && owner.active()->generation == 1 &&
+            owner.active()->descriptor_pool == game,
+        "the kept graph did not come back");
+    Require(slot().array_element == replaced.array_element &&
+            slot().array_element != unchanged.array_element,
+        "the slots of the kept graph changed");
+
+    owner.forget_kept();
+    frame();
+    Require(Fake.destroyed_pools.size() == 1 && Fake.destroyed_pools[0] != game &&
+            !owner.switch_to_kept({}, VK_FORMAT_UNDEFINED),
+        "the graph that nobody needs was not destroyed");
+
+    // A new graph can have another size, so the kept one is out of date as well.
+    Require(owner.stage(Plan(), diagnostics) && owner.publish_at_frame_boundary(true) &&
+            owner.stage(Plan(), diagnostics) && owner.publish_at_frame_boundary(), diagnostics);
+    frame();
+    Require(Fake.destroyed_pools.size() == 3 && !owner.switch_to_kept({}, VK_FORMAT_UNDEFINED),
+        "a graph stayed after the active one was made again");
+}
+
 void FailedAllocationRollsBackCandidatePool()
 {
     Fake = {};
@@ -1564,6 +1619,7 @@ int R5RenderGraphVulkanLayoutTests(int, char**)
     PublicationAndRetirementRespectGpuSafety();
     BindlessSlotsWaitForBothFrameFences();
     SlotReleaseAfterAGraphSwitchLeavesTheNewGenerationAlone();
+    AKeptGraphComesBackWithItsSlots();
     FailedAllocationRollsBackCandidatePool();
     FailedStagePreservesPendingGeneration();
     return EXIT_SUCCESS;

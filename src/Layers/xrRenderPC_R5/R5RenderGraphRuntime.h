@@ -23,6 +23,7 @@ using R5RenderGraphLayoutStageCallback = bool (*)(void* context,
     std::string& diagnostics);
 using R5RenderGraphBackendPublishCallback = bool (*)(
     void* context, std::string& diagnostics);
+using R5RenderGraphBackendSwitchCallback = bool (*)(void* context);
 using R5RenderGraphPipelineStageCallback = bool (*)(void* context,
     const R5RenderGraphRenderingPlan& rendering, std::string& diagnostics);
 
@@ -59,6 +60,16 @@ public:
     bool publish_pending_at_frame_boundary(std::string& diagnostics,
         R5RenderGraphBackendPublishCallback publish_backend,
         void* publish_context);
+    // Like the above, but keeps the replaced graph for switch_to_kept. The backend
+    // must keep its part as well.
+    bool publish_pending_and_keep_active(std::string& diagnostics,
+        R5RenderGraphBackendPublishCallback publish_backend,
+        void* publish_context);
+    // Exchanges the active graph and the kept one without reading any file. Fails
+    // if the kept one has another root or the backend cannot use it any more.
+    bool switch_to_kept(std::string_view root_path,
+        R5RenderGraphBackendSwitchCallback switch_backend, void* switch_context);
+    void forget_kept() noexcept { kept_.reset(); }
 
     const R5LoadedRenderGraph* active() const noexcept;
     const R5LoadedRenderGraph* pending() const noexcept;
@@ -73,6 +84,7 @@ private:
     R5RenderGraphShaderCompiler* shader_compiler_ = nullptr;
     std::unique_ptr<R5LoadedRenderGraph> active_;
     std::unique_ptr<R5LoadedRenderGraph> pending_;
+    std::unique_ptr<R5LoadedRenderGraph> kept_;
     std::uint64_t next_generation_ = 1;
 };
 } // namespace xray::render::r5

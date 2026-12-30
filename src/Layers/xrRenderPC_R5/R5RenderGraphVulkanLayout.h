@@ -243,7 +243,14 @@ public:
         VkFormat external_present_format, std::string& diagnostics);
     bool stage_pipeline_reload(const R5RenderGraphRenderingPlan& rendering,
         std::string& diagnostics);
-    bool publish_at_frame_boundary();
+    // With keep_active, switch_to_kept can bring the replaced graph back later. Every
+    // other change of the active graph gives the kept one up, because the same change
+    // would be missing there.
+    bool publish_at_frame_boundary(bool keep_active = false);
+    // Exchanges the active graph and the kept one. Fails if there is none for this
+    // swapchain.
+    bool switch_to_kept(VkExtent2D extent, VkFormat external_present_format);
+    void forget_kept();
     bool publish_pipeline_reload_at_frame_boundary();
     bool notify_frame_submitted(std::uint32_t frame_index, std::string& diagnostics);
     bool notify_frame_fence_completed(std::uint32_t frame_index, std::string& diagnostics);
@@ -252,7 +259,7 @@ public:
     bool release_material_slot(const R5RenderGraphBindlessSlot& slot,
         std::string& diagnostics);
     // For owners whose slot may outlive a graph switch. The descriptor pool of a
-    // replaced generation already owns the slot, so there is nothing to release.
+    // retired generation already owns the slot, so there is nothing to release.
     bool release_material_slot_if_current(const R5RenderGraphBindlessSlot& slot,
         std::string& diagnostics);
     bool write_pending(std::span<const R5RenderGraphVulkanDescriptorWrite> writes,
@@ -305,6 +312,7 @@ private:
         bool require_unused, std::string& diagnostics);
     void destroy(R5RenderGraphVulkanLayoutGeneration& generation) noexcept;
     void collect_completed() noexcept;
+    void collect_material_slots(R5RenderGraphVulkanLayoutGeneration& generation) noexcept;
 
     struct RetiredGeneration
     {
@@ -338,6 +346,7 @@ private:
     std::vector<std::uint64_t> frame_submission_serials_;
     R5RenderGraphVulkanLayoutGeneration active_;
     R5RenderGraphVulkanLayoutGeneration pending_;
+    R5RenderGraphVulkanLayoutGeneration kept_;
     std::vector<RetiredGeneration> retired_;
     // Shared by all generations, so that their contents survive graph switches,
     // resizes, and reloads.

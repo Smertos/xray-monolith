@@ -8082,7 +8082,7 @@ bool VulkanCore::stage_render_graph_layout(
 }
 
 bool VulkanCore::publish_render_graph_layout_at_frame_boundary(
-    std::string& diagnostics) noexcept
+    std::string& diagnostics, bool keep_active) noexcept
 {
     diagnostics.clear();
     if (!initialized_ || !render_graph_layouts_ || frame_acquired_ || fatal_ ||
@@ -8094,7 +8094,7 @@ bool VulkanCore::publish_render_graph_layout_at_frame_boundary(
     }
     try
     {
-        if (render_graph_layouts_->publish_at_frame_boundary())
+        if (render_graph_layouts_->publish_at_frame_boundary(keep_active))
         {
             // A crash later in the session must not lose the compiled pipelines.
             start_pipeline_cache_save();
@@ -8112,6 +8112,19 @@ bool VulkanCore::publish_render_graph_layout_at_frame_boundary(
         diagnostics = "Unexpected exception while publishing a render-graph layout";
     }
     return false;
+}
+
+bool VulkanCore::switch_to_kept_render_graph() noexcept
+{
+    return initialized_ && render_graph_layouts_ && !frame_acquired_ && !fatal_ &&
+        !validation_failed_.load(std::memory_order_relaxed) &&
+        render_graph_layouts_->switch_to_kept(swapchain_extent_, swapchain_format_);
+}
+
+void VulkanCore::forget_kept_render_graph() noexcept
+{
+    if (render_graph_layouts_)
+        render_graph_layouts_->forget_kept();
 }
 
 bool VulkanCore::stage_render_graph_pipeline_reload(
