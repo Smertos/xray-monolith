@@ -137,6 +137,8 @@ struct R5FrameData
     // x: distance of the focus. y and z: 1 over the way from there to full blur, far
     // and near; 0 and 0 are off. w: distance of the sky.
     float4 depthOfField;
+    // The pixels that something distorts: the first ones, and the ones after the last.
+    float4 distortionArea;
 };
 
 // Scale of all light before the tone curve. It survives between frames.

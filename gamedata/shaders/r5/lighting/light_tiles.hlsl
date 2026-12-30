@@ -28,10 +28,8 @@ uint r5_light_tile_index(uint2 tile)
 }
 
 // R4 attenuates over 95% of the range, linear in the square.
-float r5_light_reach(R5LightRecord light)
-{
-    return light.positionAndRange.w * 0.95;
-}
+float r5_light_reach(float range) { return range * 0.95; }
+float r5_light_reach(R5LightRecord light) { return r5_light_reach(light.positionAndRange.w); }
 
 // The planes through the edges of a tile. They face away from it.
 struct R5TilePlanes

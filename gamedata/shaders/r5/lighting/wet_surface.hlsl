@@ -45,40 +45,68 @@ float r5_wet_blocker(R5FrameData frame, Texture2D<float> wetDepth, int2 texel, i
     return wetDepth.Load(int3(place * cellTexels + texel - cell * cellTexels, 0));
 }
 
-// The share of the open sky at a point, linear between texels.
-float r5_wet_tap(R5FrameData frame, Texture2D<float> wetDepth, float2 position, float depth)
+// The share of the open sky at a texel of the endless map, linear between texels.
+float r5_wet_tap(R5FrameData frame, Texture2D<float> wetDepth, SamplerState pointClamp,
+    float2 texel, int cellTexels, float depth, bool whole)
+{
+    int2 first = int2(floor(texel));
+    float2 blend = texel - floor(texel);
+    float4 blockers;
+    [branch]
+    if (whole)
+    {
+        // The middle of four texels, so that rounding cannot choose others.
+        int size = cellTexels * 4;
+        blockers = wetDepth.GatherRed(pointClamp,
+            (float2(first & (size - 1)) + 1.0) / float(size)).wzxy;
+    }
+    else
+    {
+        blockers = 1.0;
+        [loop]
+        for (int corner = 0; corner < 4; ++corner)
+            blockers[corner] = r5_wet_blocker(
+                frame, wetDepth, first + int2(corner & 1, corner >> 1), cellTexels);
+    }
+    float4 open = depth <= blockers ? 1.0 : 0.0;
+    return lerp(lerp(open.x, open.y, blend.x), lerp(open.z, open.w, blend.x), blend.y);
+}
+
+// R4 shadow_rain.
+float r5_wet_shelter(R5FrameData frame, Texture2D<float> wetDepth, SamplerState pointClamp,
+    float3 worldPosition, float3 normal)
 {
     uint width;
     uint height;
     wetDepth.GetDimensions(width, height);
     int cellTexels = int(width) / 4;
     // The matrix maps a cell to -1 ... 1.
-    float2 texel = position * (0.5 * frame.wetViewProjection[0][0] * float(cellTexels)) - 0.5;
-    int2 first = int2(floor(texel));
-    float2 blend = texel - floor(texel);
-    float4 blockers = float4(
-        r5_wet_blocker(frame, wetDepth, first, cellTexels),
-        r5_wet_blocker(frame, wetDepth, first + int2(1, 0), cellTexels),
-        r5_wet_blocker(frame, wetDepth, first + int2(0, 1), cellTexels),
-        r5_wet_blocker(frame, wetDepth, first + int2(1, 1), cellTexels));
-    float4 open = depth <= blockers ? 1.0 : 0.0;
-    return lerp(lerp(open.x, open.y, blend.x), lerp(open.z, open.w, blend.x), blend.y);
-}
-
-// R4 shadow_rain.
-float r5_wet_shelter(R5FrameData frame, Texture2D<float> wetDepth,
-    float3 worldPosition, float3 normal)
-{
+    float scale = 0.5 * frame.wetViewProjection[0][0] * float(cellTexels);
+    float2 middle = worldPosition.xz * scale - 0.5;
+    float blur = frame.wetSurfaces.z * scale;
+    // The place of a texel is its number modulo the size of the map. Four neighbors come
+    // from one read if all that the taps can reach is drawn, and does not cross the edge.
+    int2 low = int2(floor(middle - blur));
+    int2 high = int2(floor(middle + blur)) + 1;
+    int2 cells = int2(frame.wetCells.xy) * cellTexels;
+    bool whole = uint(frame.wetCells.z) == 0xffffu &&
+        all(low >= cells) && all(high < cells + int(width)) &&
+        all((low & ~(int(width) - 1)) == (high & ~(int(width) - 1)));
     float depth = dot(frame.wetViewProjection[2], float4(worldPosition, 1.0)) -
         frame.wetSurfaces.w;
     float2 jitter = worldPosition.xz + normal.xz * 0.02;
-    float4 offsets0 = r5_wet_offsets(jitter, 0u) * frame.wetSurfaces.z;
-    float4 offsets1 = r5_wet_offsets(jitter, 1u) * frame.wetSurfaces.z;
-    return 0.25 * (
-        r5_wet_tap(frame, wetDepth, worldPosition.xz + offsets0.xy, depth) +
-        r5_wet_tap(frame, wetDepth, worldPosition.xz + offsets0.zw, depth) +
-        r5_wet_tap(frame, wetDepth, worldPosition.xz + offsets1.xy, depth) +
-        r5_wet_tap(frame, wetDepth, worldPosition.xz + offsets1.zw, depth));
+    // Loops need fewer registers at once; see r5_local_light.
+    float open = 0.0;
+    [loop]
+    for (uint set = 0u; set < 2u; ++set)
+    {
+        float4 offsets = r5_wet_offsets(jitter, set) * blur;
+        [loop]
+        for (uint tap = 0u; tap < 2u; ++tap)
+            open += r5_wet_tap(frame, wetDepth, pointClamp,
+                middle + (tap == 0u ? offsets.xy : offsets.zw), cellTexels, depth, whole);
+    }
+    return 0.25 * open;
 }
 
 // R4 GetNVNMap. The sixteen layers are the slices of a volume that plays once a
@@ -104,11 +132,15 @@ float3 r5_wet_flow(Texture2D<float4> flow, SamplerState wrapSampler,
     return float3((water.x - 0.5) * 0.8, 0.1, (water.y - 0.5) * 0.8);
 }
 
+// Changes the normal, and returns a factor for the albedo and what to add to the gloss.
 void r5_apply_wetness(R5FrameData frame, Texture2D<float> wetDepth,
     Texture2DArray<float4> splashes, Texture2D<float4> flow, SamplerState wrapSampler,
-    float3 worldPosition, float3 worldDx, float3 worldDy,
-    inout float3 albedo, inout float3 normal, inout float gloss)
+    SamplerState pointClamp, float3 worldPosition, float3 worldDx, float3 worldDy,
+    Texture2D<float4> gbufferAlbedo, int2 pixel, inout float3 normal,
+    out float darkening, out float addedGloss)
 {
+    darkening = 1.0;
+    addedGloss = 0.0;
     float density = frame.wetSurfaces.x;
     float viewDepth = mul(frame.viewProjection, float4(worldPosition, 1.0)).w;
     float attenuation = 1.0 - smoothstep(5.0, 25.0, viewDepth);
@@ -116,34 +148,37 @@ void r5_apply_wetness(R5FrameData frame, Texture2D<float> wetDepth,
         saturate(normal.y * 10.0 + 5.5);
     [branch]
     if (wetness > 0.0)
-        wetness *= r5_wet_shelter(frame, wetDepth, worldPosition, normal);
+        wetness *= r5_wet_shelter(frame, wetDepth, pointClamp, worldPosition, normal);
     [branch]
     if (wetness <= 0.0)
         return;
 
-    float time = frame.timeAndFrame.x;
-    float up = max(0.0, normal.y);
-    // Drops slide faster on steep surfaces, in ten steps.
-    float slide = time * 0.03 * ceil(10.0 * (1.0 - up));
-    float3 position = worldPosition * 0.5;
-    float3 positionDx = worldDx * 0.5;
-    float3 positionDy = worldDy * 0.5;
-    float3 water = up * r5_wet_splashes(splashes, wrapSampler, worldPosition.xz,
-        worldDx.xz * 0.125, worldDy.xz * 0.125, time);
-    water += abs(normal.x) * r5_wet_flow(flow, wrapSampler,
-        float2(position.z, position.y + slide), positionDx.zy, positionDy.zy).yxz;
-    water += abs(normal.z) * r5_wet_flow(flow, wrapSampler,
-        float2(position.x, position.y + slide), positionDx.xy, positionDy.xy).zxy;
     // Not on the weapon in the hands.
-    water *= wetness * smoothstep(0.8, 0.9,
+    float strength = wetness * smoothstep(0.8, 0.9,
         distance(worldPosition, frame.cameraPosition.xyz));
-    normal = normalize(normal + water);
+    [branch]
+    if (strength > 0.0)
+    {
+        float time = frame.timeAndFrame.x;
+        float up = max(0.0, normal.y);
+        // Drops slide faster on steep surfaces, in ten steps.
+        float slide = time * 0.03 * ceil(10.0 * (1.0 - up));
+        float3 position = worldPosition * 0.5;
+        float3 positionDx = worldDx * 0.5;
+        float3 positionDy = worldDy * 0.5;
+        float3 water = up * r5_wet_splashes(splashes, wrapSampler, worldPosition.xz,
+            worldDx.xz * 0.125, worldDy.xz * 0.125, time);
+        water += abs(normal.x) * r5_wet_flow(flow, wrapSampler,
+            float2(position.z, position.y + slide), positionDx.zy, positionDy.zy).yxz;
+        water += abs(normal.z) * r5_wet_flow(flow, wrapSampler,
+            float2(position.x, position.y + slide), positionDx.xy, positionDy.xy).zxy;
+        normal = normalize(normal + water * strength);
+    }
 
     // R4 multiplies its G-buffer by the darkening, and adds the gloss. The
     // 8-bit target clamps both to 1, so nothing gets brighter.
-    wetness *= dot(albedo, 0.33);
-    albedo *= saturate(1.0 - sqrt(wetness) + density * 0.5);
-    gloss = saturate(gloss + wetness);
+    addedGloss = wetness * dot(gbufferAlbedo.Load(int3(pixel, 0)).rgb, 0.33);
+    darkening = saturate(1.0 - sqrt(addedGloss) + density * 0.5);
 }
 
 #endif

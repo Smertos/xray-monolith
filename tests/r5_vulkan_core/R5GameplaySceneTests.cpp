@@ -736,6 +736,63 @@ bool preserves_canonical_lod_geometry_transactionally()
             "LOD draws must retain their merged surface family selector");
 }
 
+// Three passes and a part of the last one run only in this area.
+bool finds_the_distorted_part_of_the_screen()
+{
+    constexpr std::array<std::uint32_t, 3> indices = {0, 1, 2};
+    R5GameplaySceneSnapshot scene;
+    R5GpuFrameData frame;
+    frame.resolution_and_inverse = {1000, 500, .001f, .002f};
+    frame.camera_position = {10, 0, 0, 1};
+    // The world: a camera at x = 10 that looks along z, with a view of 90 degrees.
+    frame.view_projection = {1, 0, 0, -10, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0};
+    // The hands: from the camera, and half as wide.
+    frame.hud_view_projection = {2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0};
+    const auto area = [&](std::uint32_t domain, float moved, float z, bool distorts = true) {
+        std::array<R5CanonicalVertex, 3> vertices;
+        vertices[0].position = {0, 0, z};
+        vertices[1].position = {1, 0, z};
+        vertices[2].position = {0, 1, 4};
+        R5GameplayDrawInput draw;
+        draw.material_index = 0;
+        draw.world = transform(moved, 0, 0);
+        draw.previous_world = draw.world;
+        draw.index_count = 3;
+        draw.dynamic_canonical_vertices = vertices;
+        draw.dynamic_indices = indices;
+        draw.flags = domain | (distorts ? r5_distortion_flags({}, R5TransparentKind::Particle) : 0U);
+        std::string diagnostics;
+        if (!rebuild_r5_gameplay_scene_snapshot(std::span(&draw, 1), scene, diagnostics))
+            return std::array<float, 4>{-1, -1, -1, -1};
+        scene.frame = frame;
+        return r5_distortion_area(scene);
+    };
+    using Area = std::array<float, 4>;
+    constexpr Area Screen = {0, 0, 1000, 500};
+    // The vertices are at x / z = 0 and 1/4, and y / z = 0 and 1/4.
+    const bool found = expect(area(0, 10, 4) == Area{499, 249, 626, 314},
+            "a distorting draw must cover the pixels of its vertices and one more") &&
+        expect(area(1, 10, 4) == Area{499, 249, 751, 376},
+            "distortion in the hands must use their projection") &&
+        expect(area(0, 9, 1) == Area{0, 249, 501, 314}, "the area must end at the screen") &&
+        expect(area(0, 90, 4) == Area{}, "a draw beside the screen must distort nothing") &&
+        expect(area(0, 10, -1) == Screen, "a draw around the camera can cover the screen") &&
+        expect(area(0, 10, 4, false) == Area{}, "only the distortion stream distorts");
+    scene.instances[0].bounding_sphere = {10, 0, 8, -1};
+    scene.draws[0].flags = r5_distortion_flags({}, R5TransparentKind::Particle);
+    const bool unknown = expect(r5_distortion_area(scene) == Screen,
+        "a draw without bounds can cover the screen");
+    scene.instances[0].bounding_sphere = {10, 0, 8, 2};
+    const bool mesh = expect(r5_distortion_area(scene) == Area{332, 165, 668, 335},
+        "a mesh must cover the pixels of its bounds");
+    scene.frame.distortion_area = {10, 200, 990, 300};
+    const bool source = expect(r5_distortion_source(scene.frame) == Area{0, 186, 1000, 314},
+        "the copy of the scene must hold what the area can show");
+    scene.frame.visor[0] = 1;
+    return found && unknown && mesh && source &&
+        expect(r5_distortion_area(scene) == Screen, "the glass of a mask covers the screen");
+}
+
 bool keeps_ordered_draws_at_the_tail_of_the_scene()
 {
     const auto draw = [](std::uint32_t geometry, std::uint32_t flags) {
@@ -970,6 +1027,7 @@ int R5GameplaySceneTests(int, char**)
             eases_exposure_like_r4() &&
             preserves_canonical_lod_geometry_transactionally() &&
             keeps_ordered_draws_at_the_tail_of_the_scene() &&
+            finds_the_distorted_part_of_the_screen() &&
             orders_and_blends_particles_like_r4() ?
         EXIT_SUCCESS : EXIT_FAILURE;
 }

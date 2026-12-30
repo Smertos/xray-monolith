@@ -92,13 +92,19 @@ float3 r5_corrected_scene(int2 pixel)
     R5FrameData frame = frameData[0];
     float3 image = r5_antialiased_scene(pixel);
     float2 uv = (float2(pixel) + 0.5) * frame.resolutionAndInvResolution.zw;
+    float2 position = float2(pixel) + 0.5;
+    float3 distortion = float3(R5_NEUTRAL_DISTORTION, 0.0);
+    [branch]
+    if (r5_in_distortion_area(frame, position))
+        distortion = distortionMask.Load(int3(pixel, 0)).rgb;
     float4 glow = 0.0;
     [branch]
-    if (frame.rendererSettings1.y != 0u)
+    if (frame.rendererSettings1.y == 2u ||
+        (frame.rendererSettings1.y == 1u && distortion.b > 0.0))
     {
-        float2 position = float2(pixel) + 0.5;
-        if (frame.rendererSettings1.z != 0u)
-            position = r5_distorted_position(frame, distortionMask, depthTexture, position);
+        [branch]
+        if (r5_moves(distortion.xy))
+            position = r5_distorted_position(frame, distortion.xy, depthTexture, position);
         glow = r5_bloom(position * frame.resolutionAndInvResolution.zw);
         image = 1.0 - (1.0 - image) * (1.0 - glow.rgb * glow.a);
     }
@@ -133,27 +139,9 @@ float3 r5_corrected_scene(int2 pixel)
     }
     // The blue channel of the distortion mask shows only the bloom, which is
     // almost black at stock settings. Teleports are darker for that reason.
-    [branch]
-    if (frame.rendererSettings1.z != 0u)
-        image = lerp(image, glow.rgb * 9.0, distortionMask.Load(int3(pixel, 0)).b);
+    image = lerp(image, glow.rgb * 9.0, distortion.b);
     // R4 keeps the result in 8 bits.
     return saturate(image);
-}
-
-// The scene between four pixels.
-float3 r5_scene_between(float2 uv)
-{
-    int2 size = int2(frameData[0].resolutionAndInvResolution.xy);
-    float2 position = uv * float2(size) - 0.5;
-    float2 share = frac(position);
-    int2 first = int2(floor(position));
-    int2 low = clamp(first, int2(0, 0), size - 1);
-    int2 high = clamp(first + 1, int2(0, 0), size - 1);
-    return lerp(
-        lerp(r5_corrected_scene(low),
-            r5_corrected_scene(int2(high.x, low.y)), share.x),
-        lerp(r5_corrected_scene(int2(low.x, high.y)),
-            r5_corrected_scene(high), share.x), share.y);
 }
 
 // R4 phase_pp with postprocess.ps and postprocess_cm.ps.
@@ -162,18 +150,30 @@ float3 r5_screen_effects(int2 pixel)
     R5FrameData frame = frameData[0];
     SamplerState clampSampler = materialSamplers[XRAY_R5_SAMPLER_CLAMP];
     float2 screen = float2(pixel) * frame.resolutionAndInvResolution.zw;
-    float3 image;
-    [branch]
-    if (any(frame.effectShift.xyz != 0.0))
+    // Double vision shows two pictures, each stretched so that both still fill the screen,
+    // and each between four pixels. A loop holds the shader to one copy of the corrections.
+    bool twice = any(frame.effectShift.xyz != 0.0);
+    int2 last = int2(frame.resolutionAndInvResolution.xy) - 1;
+    float3 image = 0.0;
+    [loop]
+    for (uint tap = 0u; tap < (twice ? 8u : 1u); ++tap)
     {
-        // Two pictures, each stretched so that both still fill the screen.
-        float2 uv = screen * (1.0 - frame.effectShift.xy) +
-            (0.5 + frame.effectShift.z) * frame.resolutionAndInvResolution.zw;
-        image = 0.5 * (r5_scene_between(uv) +
-            r5_scene_between(uv + frame.effectShift.xy));
+        int2 place = pixel;
+        float share = 1.0;
+        if (twice)
+        {
+            float2 uv = screen * (1.0 - frame.effectShift.xy) +
+                (0.5 + frame.effectShift.z) * frame.resolutionAndInvResolution.zw +
+                (tap < 4u ? 0.0 : frame.effectShift.xy);
+            float2 position = uv * frame.resolutionAndInvResolution.xy - 0.5;
+            float2 between = frac(position);
+            int2 corner = int2(tap & 1u, (tap >> 1u) & 1u);
+            place = clamp(int2(floor(position)) + corner, int2(0, 0), last);
+            float2 shares = lerp(1.0 - between, between, float2(corner));
+            share = 0.5 * shares.x * shares.y;
+        }
+        image += share * r5_corrected_scene(place);
     }
-    else
-        image = r5_corrected_scene(pixel);
 
     if (frame.effectAdd.a > 0.0)
     {
@@ -184,9 +184,15 @@ float3 r5_screen_effects(int2 pixel)
             frame.effectShift.w), frame.effectAdd.a);
     }
     image = lerp(dot(image, frame.effectGray.rgb).xxx, image, frame.effectGray.a);
-    float3 grain = noise.Sample(materialSamplers[0],
-        frame.effectNoise.xy + screen * frame.effectNoise.zw).rgb;
-    image = lerp(2.0 * image * grain, image, frame.effectColor.a);
+    [branch]
+    if (frame.effectColor.a != 1.0)
+    {
+        float2 texel = frame.resolutionAndInvResolution.zw * frame.effectNoise.zw;
+        float3 grain = noise.SampleGrad(materialSamplers[0],
+            frame.effectNoise.xy + screen * frame.effectNoise.zw,
+            float2(texel.x, 0.0), float2(0.0, texel.y)).rgb;
+        image = lerp(2.0 * image * grain, image, frame.effectColor.a);
+    }
     return image * frame.effectColor.rgb + frame.effectAdd.rgb;
 }
 

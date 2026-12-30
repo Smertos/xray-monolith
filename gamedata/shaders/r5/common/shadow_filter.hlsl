@@ -7,7 +7,8 @@ float r5_shadow_nine_texels(Texture2D<float> shadowMap, int2 center, int2 first,
     int2 last, float receiverDepth)
 {
     float visibility = 0.0;
-    [unroll]
+    // Row by row, because nine reads at once need many registers.
+    [loop]
     for (int y = -1; y <= 1; ++y)
     {
         [unroll]
