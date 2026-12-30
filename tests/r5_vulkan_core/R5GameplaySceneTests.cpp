@@ -933,6 +933,10 @@ bool orders_and_blends_particles_like_r4()
                     R5OrderedStream::Distortion &&
                 !r5_needs_baked_light(r5_distortion_flags({}, R5TransparentKind::Faded)),
             "shaders with an l_special element must reach the distortion mask") ||
+        // selflight has the priority of a wall in shaders.xr, but its script draws nothing.
+        !expect(r5_forward_only_shader("selflight", 1) &&
+                !r5_forward_only_shader("models\\selflight", 1),
+            "the bulb in the level must not hide the lamp that shines in the same place") ||
         !expect(r5_forward_only_shader("glass", 2) &&
                 !r5_forward_only_shader("models\\window", 2) &&
                 !r5_forward_only_shader("models\\xdistort", 3) &&
@@ -942,6 +946,7 @@ bool orders_and_blends_particles_like_r4()
                 !r5_forward_only_shader("hud\\p3d", 2),
             "a forward shader must not become opaque unless R5 draws it elsewhere") ||
         !expect(r4_shows_nothing("glass") && r4_shows_nothing("def_shaders\\def_add") &&
+                r4_shows_nothing("selflight") && !r4_shows_nothing("models\\selflight") &&
                 !r4_shows_nothing("models\\window") && !r4_shows_nothing("effects\\watercolba"),
             "only shaders that R4 does not show either may stay out without a message") ||
         // The settings of models\\model_aref, models\\model, and hud\\p3d in shaders.xr.

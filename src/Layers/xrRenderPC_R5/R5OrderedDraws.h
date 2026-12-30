@@ -307,21 +307,25 @@ constexpr bool r5_is_water(std::uint32_t draw_flags) noexcept
     return r5_draw_stream(draw_flags) == R5OrderedStream::Water;
 }
 
+// R4 does not show these in the world, and R5 leaves them out.
+// glass and def_add: their blender is made for sprites on the screen, and takes the
+// positions of a model for pixels.
+// selflight, the bulb of a lamp in the level: selflight.s replaces its blender. It keeps the
+// picture (blend zero, one), does not touch the depth, and has no element for shadow maps.
+// The bulb that shines is an object in the same place, with models\selflight.
+constexpr bool r4_shows_nothing(std::string_view shader) noexcept
+{
+    return shader == "glass" || shader == "def_shaders\\def_add" || shader == "selflight";
+}
+
 // R4 draws blenders of priority 2 and 3 after the G-buffer. As opaque geometry
 // they would hide what is behind them. hud\p3d, the display of the dosimeter,
 // stays opaque.
 constexpr bool r5_forward_only_shader(
     std::string_view shader, std::int32_t priority) noexcept
 {
-    return priority >= 2 && r5_ordered_shader_flags(shader) == 0 &&
-        shader != "hud\\p3d";
-}
-
-// The R4 blender of these is made for sprites on the screen: it takes the positions of
-// a model for pixels. So R4 does not show them in the world, and R5 leaves them out.
-constexpr bool r4_shows_nothing(std::string_view shader) noexcept
-{
-    return shader == "glass" || shader == "def_shaders\\def_add";
+    return r4_shows_nothing(shader) ||
+        (priority >= 2 && r5_ordered_shader_flags(shader) == 0 && shader != "hud\\p3d");
 }
 
 // Whether CBlender_deffer_model of R4 cuts the texture of a model at def_aref.
