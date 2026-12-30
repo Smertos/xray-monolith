@@ -394,7 +394,8 @@ struct R5GpuLocalShadowRecord
     float far_distance = 0.f;
     // Where the GPU remembers whether the map is up to date.
     std::uint32_t state_index = 0;
-    std::uint32_t padding = 0;
+    // R5SpotProjection::read_share.
+    float read_share = 1.f;
 };
 
 struct R5CanonicalVertex

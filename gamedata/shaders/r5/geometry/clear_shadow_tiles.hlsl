@@ -25,7 +25,8 @@ float4 vs_clear_tiles(uint vertex : SV_VertexID) : SV_Position
         return float4(2.0, 2.0, 2.0, 1.0);
     uint corner = vertex % 6u;
     corner = corner < 3u ? corner : 6u - corner;
-    float2 position = float2(corner & 1u, corner >> 1u) * 2.0 - 1.0;
+    float2 position = (float2(corner & 1u, corner >> 1u) * 2.0 - 1.0) *
+        localShadows[shadow].readShare;
     float4 transform = localShadows[shadow].atlasTransform;
     return float4(position * transform.xy + transform.zw, 1.0, 1.0);
 }

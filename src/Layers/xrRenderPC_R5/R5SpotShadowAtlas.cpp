@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <utility>
 
 namespace xray::render::r5
@@ -390,8 +391,23 @@ R5SpotProjection r4_spot_projection(const FrameLight& light) noexcept
         result.view_projection[index] = rows[index / 4][index % 4];
     result.axis = axis;
     result.width_per_metre = 2.f * tangent;
+    result.pixel_width_per_metre = light.type == FrameLightType::OmniPart ?
+        2.f * std::tan(light.cone * .5f) : result.width_per_metre;
     result.far_distance = far_plane;
     return result;
+}
+
+float r5_read_share(const R5SpotProjection& projection, std::uint32_t size) noexcept
+{
+    // r5_local_shadow moves a pixel along its normal by up to 1.5 * sqrt(2) texels, beside
+    // the axis and along it. The filter then reads up to two texels farther, and one more is
+    // for rounding.
+    const float texel = projection.width_per_metre / static_cast<float>(size);
+    const float offset = 1.5f * std::numbers::sqrt2_v<float> * texel;
+    if (offset >= .5f)
+        return 1.f;
+    return std::min(projection.pixel_width_per_metre / projection.width_per_metre *
+        (1.f + offset) / (1.f - offset) + 6.f / static_cast<float>(size), 1.f);
 }
 
 bool r5_sphere_visible(const R5SpotProjection& projection,
@@ -414,7 +430,8 @@ bool r5_sphere_visible(const R5SpotProjection& projection,
         return false;
     for (std::size_t axis = 0; axis != 3; ++axis)
     {
-        if (std::abs(center[axis]) > center[3] + extent[axis] + extent[3])
+        const float share = axis == 2 ? 1.f : projection.read_share;
+        if (std::abs(center[axis]) > share * (center[3] + extent[3]) + extent[axis])
             return false;
     }
     return true;
@@ -657,6 +674,7 @@ R5GpuLocalShadowRecord r5_local_shadow_record(
         record.tile_texels[axis + 2] = first[axis] + size - 1.f;
     }
     record.axis_and_texel[3] = projection.width_per_metre / size;
+    record.read_share = projection.read_share;
     return record;
 }
 } // namespace xray::render::r5

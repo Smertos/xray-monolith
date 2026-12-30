@@ -483,7 +483,8 @@ struct R5LocalShadowRecord
     float farDistance;
     // Element of the shadow view states. It stays while the map stays.
     uint stateIndex;
-    uint pad0;
+    // The lights read only this part of the width and the height, around the middle.
+    float readShare;
 };
 
 // What the GPU remembers of a shadow map. A map that is out of date waits until

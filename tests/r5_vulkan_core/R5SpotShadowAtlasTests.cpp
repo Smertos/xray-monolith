@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
+#include <random>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -314,9 +316,61 @@ int R5SpotShadowAtlasTests(int, char**)
         assert(std::abs(view.width_per_metre - 2.f * std::tan(.9353981f)) < 1e-4f);
     }
 
+    // No texel that the lights read lies outside the share: r5_local_shadow and its filter,
+    // for pixels at the border of a face, where the offset leads farthest out.
+    std::mt19937 random(5);
+    const auto between = [&random](float low, float high) {
+        return std::uniform_real_distribution<float>(low, high)(random);
+    };
+    for (const std::uint32_t size : {128U, 200U, 256U, 512U, 1536U})
+    {
+        FrameLight face = faces[4];
+        std::ranges::fill(face.position, 0.f);
+        R5SpotProjection wide = r4_spot_projection(face);
+        const float share = r5_read_share(wide, size);
+        assert(share > .737f && share < .86f);
+        float farthest = 0.f;
+        for (int pixel = 0; pixel != 200'000; ++pixel)
+        {
+            const float distance = between(.05f, 8.f);
+            const std::array<float, 3> place = {distance * (pixel % 2 == 0 ? 1.f : between(-1.f, 1.f)),
+                distance * (pixel % 3 == 0 ? 1.f : between(-1.f, 1.f)), distance};
+            std::array<float, 3> normal = {between(-1.f, 1.f), between(-1.f, 1.f), between(-1.f, 1.f)};
+            const float length = std::hypot(normal[0], normal[1], normal[2]);
+            const float away = std::hypot(place[0], place[1], place[2]);
+            for (float& axis : normal)
+                axis /= length;
+            if (normal[0] * place[0] + normal[1] * place[1] + normal[2] * place[2] >= 0.f)
+                continue;
+            const float texel = wide.width_per_metre / static_cast<float>(size) * distance;
+            const float offset = 1.5f * std::numbers::sqrt2_v<float> * texel *
+                std::sqrt(std::max(1.f - normal[2] * normal[2], 0.f));
+            std::array<float, 3> moved;
+            for (std::size_t axis = 0; axis != 3; ++axis)
+                moved[axis] = place[axis] + normal[axis] * offset - place[axis] / away * .5f * texel;
+            for (std::size_t axis = 0; axis != 2; ++axis)
+            {
+                const float position = (moved[axis] / moved[2] / wide.width_per_metre + .5f) *
+                    static_cast<float>(size);
+                // The filter reads half a texel to each side, and mixes two texels there.
+                for (const float read : {std::floor(position - 1.f), std::floor(position) + 1.f})
+                    farthest = std::max(farthest, std::abs((read + .5f) / static_cast<float>(size) * 2.f - 1.f));
+            }
+        }
+        assert(farthest <= share);
+        // The bound is not much too wide either.
+        assert(farthest > share - 10.f / static_cast<float>(size));
+        wide.read_share = share;
+        assert(r5_sphere_visible(wide, {1.f, 0.f, 1.f, .01f}));
+        assert(!r5_sphere_visible(wide, {1.3f, 0.f, 1.f, .01f}));
+        wide.read_share = 1.f;
+        assert(r5_sphere_visible(wide, {1.3f, 0.f, 1.f, .01f}));
+    }
+
     // The view of the light above sees +x only.
     light.type = FrameLightType::Spot;
     const R5SpotProjection view = r4_spot_projection(light);
+    assert(r5_read_share(view, 512) == 1.f);
     assert(r5_sphere_visible(view, {5.f, 0.f, 0.f, .5f}));
     assert(!r5_sphere_visible(view, {-5.f, 0.f, 0.f, .5f}));
     assert(!r5_sphere_visible(view, {5.f, 9.f, 0.f, .5f}));
