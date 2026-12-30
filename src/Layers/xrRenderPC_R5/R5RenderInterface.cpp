@@ -4502,12 +4502,17 @@ IRender_Glow* R5RenderInterface::glow_create()
 
 IRenderVisual* R5RenderInterface::model_CreateParticles(LPCSTR name)
 {
-    if (!name || !*name)
-        return nullptr;
+    if (!name)
+        name = "";
     std::unique_ptr<xray::render::r5::ParticleSystem> particles =
         xray::render::r5::ParticleSystem::create(m_impl->particle_library, name);
     if (!particles)
-        return nullptr;
+    {
+        // R4 ends the game here. A mod with a wrong name should not do that.
+        if (m_impl->reported_materials.insert(std::string("particles ") + name).second)
+            Msg("! R5 particles: '%s' is not shown, because it or an effect of its group does not exist", name);
+        particles = xray::render::r5::ParticleSystem::create_empty(name);
+    }
     R5RenderVisual* visual = create_hierarchy_visual(
         MT_PARTICLE_EFFECT, {{0.f, 0.f, 0.f}, 0.5f, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}});
     if (visual)

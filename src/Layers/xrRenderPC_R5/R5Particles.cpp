@@ -331,6 +331,17 @@ std::unique_ptr<ParticleSystem> ParticleSystem::create(
     return system;
 }
 
+std::unique_ptr<ParticleSystem> ParticleSystem::create_empty(LPCSTR name)
+{
+    // The game removes an effect only if it has a limit.
+    static const ParticleGroupDefinition nothing = {.time_limit = .1f};
+    auto system = std::make_unique<ParticleSystem>();
+    system->name_ = name;
+    system->group_ = &nothing;
+    system->bounds_.invalidate();
+    return system;
+}
+
 void ParticleSystem::play()
 {
     if (effect_)
