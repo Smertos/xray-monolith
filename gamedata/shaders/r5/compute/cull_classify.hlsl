@@ -86,6 +86,12 @@ bool r5_sphere_visible(float4x4 viewProjection, float4 sphere)
 }
 
 #ifdef XRAY_R5_BINDING_opaqueDraws
+// Both copies of a leaf give the same shadow, so a shadow map draws only the first.
+uint r5_caster_index_count(R5DrawRecord draw)
+{
+    return (draw.flags & XRAY_R5_DRAW_COPIES) != 0u ? draw.indexCount / 2u : draw.indexCount;
+}
+
 // "depth" is that of the nearest point to the sun.
 void r5_emit_caster(R5DrawRecord draw, uint materialIndex, float depth)
 {
@@ -241,6 +247,7 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 #endif
 
 #ifdef XRAY_R5_BINDING_opaqueDraws
+    draw.indexCount = r5_caster_index_count(draw);
     r5_emit_caster(draw, draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex, sphere.w < 0.0 ? 0.0 :
         mul(viewProjection, float4(sphere.xyz, 1.0)).z -
@@ -324,6 +331,7 @@ void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
     R5DrawRecord draw = sourceDraws[drawIndex];
     if (!r5_casts_light_shadow(draw))
         return;
+    draw.indexCount = r5_caster_index_count(draw);
     R5InstanceRecord instance = instances[draw.instanceIndex];
     uint materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex;

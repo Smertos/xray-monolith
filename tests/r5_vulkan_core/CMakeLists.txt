@@ -21,6 +21,7 @@ xray_add_test_group(xray_r5_core_tests TESTS
     xray.r5_surface_contract R5SurfaceContractTests.cpp
     xray.r5_texture_retention R5TextureRetentionTests.cpp
     xray.r5_frame_task R5FrameTaskTests.cpp
+    xray.r5_triangle_copies R5TriangleCopiesTests.cpp
     xray.r5_vulkan_core R5VulkanCoreTests.cpp
     xray.r5_vulkan_device R5VulkanDeviceTests.cpp
     xray.r5_vulkan_memory R5VulkanMemoryTests.cpp

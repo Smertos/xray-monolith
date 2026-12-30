@@ -205,6 +205,8 @@ struct GeometrySlice
     std::uint32_t vertex_count = 0;
     std::uint32_t first_index = 0;
     std::uint32_t index_count = 0;
+    // The second half of the triangles is the first one turned around.
+    bool has_copies = false;
 };
 
 struct GeometryBounds

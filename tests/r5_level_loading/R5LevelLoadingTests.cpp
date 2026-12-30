@@ -205,8 +205,9 @@ void save_geometry(const std::string& path)
         vertices(3, 5);
     });
     chunk(geometry, fsL_IB, [&] {
-        // The trees have only three vertices and use only the first triangle.
-        const u16 indices[] = {0, 1, 2, 4, 5, 6};
+        // The trees have only three vertices and use only the first triangle. Behind these
+        // two, there are three leaves: with both sides, with one side twice, with both sides.
+        const u16 indices[] = {0, 1, 2, 4, 5, 6, 0, 1, 2, 2, 1, 0, 0, 1, 2, 0, 1, 2, 0, 1, 2, 2, 1, 0};
         geometry.w_u32(1);
         geometry.w_u32(static_cast<u32>(std::size(indices)));
         geometry.w(indices, sizeof(indices));
@@ -249,6 +250,7 @@ struct Visual
     const char* defect = "";
     float radius = 1.f;
     u8 version = xrOGF_FormatVersion;
+    u32 index_count = 3;
 };
 
 const std::vector<Visual>& visuals()
@@ -273,6 +275,12 @@ const std::vector<Visual>& visuals()
         {MT_TREE_ST, Glass, Trees, 3, 0, {}, LeftOut},
         {MT_TREE_ST, Leaves, Trees, 3, 0},
         {MT_TREE_ST, EmptyLeaves, Trees, 3, 0},
+        // Leaves with both sides, with one side twice, and with both sides, of which the
+        // last visual uses one.
+        {MT_NORMAL, Leaves, Walls, 3, 6, {}, "", 1.f, xrOGF_FormatVersion, 6},
+        {MT_NORMAL, Leaves, Walls, 3, 12, {}, "", 1.f, xrOGF_FormatVersion, 6},
+        {MT_NORMAL, Leaves, Walls, 3, 18, {}, "", 1.f, xrOGF_FormatVersion, 6},
+        {MT_NORMAL, Wall, Walls, 3, 18},
     };
     return list;
 }
@@ -298,7 +306,7 @@ void write_visual(CMemoryWriter& level, const Visual& visual)
     {
         chunk(level, OGF_GCONTAINER, [&] {
             for (u32 value : {visual.vertex_buffer, 0u, visual.vertex_count, 0u,
-                     visual.first_index, 3u})
+                     visual.first_index, visual.index_count})
                 level.w_u32(value);
         });
     }
@@ -993,6 +1001,21 @@ void equal_visuals_share_their_geometry(Renderer& renderer)
     }
 }
 
+void leaves_with_two_sides_are_found(Renderer& renderer)
+{
+    renderer.load("damaged");
+    const auto has_copies = [&](int index) {
+        const auto& geometry = static_cast<R5RenderVisual&>(*renderer.render.getVisual(index)).geometry();
+        require(geometry != nullptr, "visual " + std::to_string(index) + " has no geometry");
+        return geometry->slice().has_copies;
+    };
+    require(has_copies(17), "a leaf with two sides was not found");
+    require(!has_copies(18), "a leaf without a back side would lose its shadow");
+    require(!has_copies(19) && !has_copies(20), "a visual shares a part of these triangles");
+    require(!has_copies(1), "a wall has two sides");
+    renderer.render.level_Unload();
+}
+
 std::string read_text(const std::filesystem::path& path)
 {
     std::ifstream file(path, std::ios::binary);
@@ -1309,6 +1332,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
         the_shaders_of_the_game_are_ready_before_its_graph(renderer);
         damaged_parts_do_not_cost_the_level(renderer);
         equal_visuals_share_their_geometry(renderer);
+        leaves_with_two_sides_are_found(renderer);
         a_level_releases_the_textures_of_the_last_one(renderer);
         a_level_is_ready_when_all_is_there(renderer);
         animated_models_get_their_mesh_when_they_are_seen(renderer);

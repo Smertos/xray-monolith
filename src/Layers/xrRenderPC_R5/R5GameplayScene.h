@@ -32,6 +32,9 @@ inline constexpr std::uint32_t R5GameplayDrawTreeStatic = 8U;
 // The camera, or the shadow maps, skip the draw.
 inline constexpr std::uint32_t R5GameplayDrawShadowOnly = 1U << 4U;
 inline constexpr std::uint32_t R5GameplayDrawCameraOnly = 1U << 5U;
+// Of a draw in the G-buffer: the second half of its triangles is the first one turned
+// around; see R5TriangleCopies.h. The ordered streams use bits 6 to 15 for the following.
+inline constexpr std::uint32_t R5GameplayDrawCopies = 1U << 6U;
 inline constexpr std::uint32_t R5GameplayDrawBlendShift = 6U;
 // Four bits: R5WaterKind or R5TransparentKind, by stream.
 inline constexpr std::uint32_t R5GameplayDrawKindShift = 9U;
