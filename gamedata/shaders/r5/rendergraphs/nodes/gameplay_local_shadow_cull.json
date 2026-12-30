@@ -19,6 +19,12 @@
     "opaqueDrawCount": {"type": "storage_buffer<uint>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
     "alphaDraws": {"type": "storage_buffer<R5DrawRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
     "alphaIndirectDraws": {"type": "draw_stream<local_alpha>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
-    "alphaDrawCount": {"type": "storage_buffer<uint>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
+    "alphaDrawCount": {"type": "storage_buffer<uint>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "levelOpaqueDraws": {"type": "storage_buffer<R5DrawRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "levelOpaqueIndirectDraws": {"type": "draw_stream<local_level_opaque>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "levelOpaqueDrawCount": {"type": "storage_buffer<uint>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "levelAlphaDraws": {"type": "storage_buffer<R5DrawRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "levelAlphaIndirectDraws": {"type": "draw_stream<local_level_alpha>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "levelAlphaDrawCount": {"type": "storage_buffer<uint>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
   }
 }

@@ -160,8 +160,9 @@ float r5_sway_turn(R5SwayingShadows rate, float amplitude, float seconds) noexce
 class R5ShadowMapCache
 {
 public:
-    // Frames until a map is drawn again without a reason. It limits the life of
-    // errors that the cache cannot see, such as a texture that arrived late.
+    // Frames until a map is drawn again without a reason, with the shadows of the level. It
+    // limits the life of errors that the cache cannot see, such as a texture that arrived
+    // late.
     static constexpr std::uint32_t MaximumAge = 64;
     // What moves in the view of a map.
     enum class Motion
@@ -182,8 +183,10 @@ public:
     // Returns why the map must be drawn again, or null if it can stay.
     const char* redraw(const SpotShadowTile& tile, const R5SpotProjection& projection,
         Motion motion);
-    // Of a light that redraw() has seen in this frame. It stays while the map stays.
+    // Both of a light that redraw() has seen in this frame. The index stays while the map
+    // stays. Of a map whose level is not outdated, only what can move is drawn again.
     std::uint32_t state_index(std::uint64_t light_identity) const;
+    bool level_outdated(std::uint64_t light_identity) const;
     void clear() noexcept;
 
 private:
@@ -192,6 +195,8 @@ private:
         SpotShadowTile tile;
         std::array<float, 16> view_projection = {};
         bool moving = false;
+        bool level_outdated = false;
+        // Frames since the level was drawn.
         std::uint32_t age = 0;
         std::uint32_t state_index = 0;
     };
@@ -208,8 +213,9 @@ private:
     std::bitset<R5ShadowViewStates> used_states_;
 };
 
-// The GPU view of a spot light. A light without a shadow map has no tile.
+// The GPU view of a spot light. A light without a shadow map has no tile. "redraw" is 0,
+// R5ShadowRedraw, or R5ShadowRedrawAll.
 R5GpuLocalShadowRecord r5_local_shadow_record(
     const R5SpotProjection& projection, const SpotShadowTile* tile,
-    bool redraw, std::uint32_t state_index) noexcept;
+    std::uint32_t redraw, std::uint32_t state_index) noexcept;
 } // namespace xray::render::r5

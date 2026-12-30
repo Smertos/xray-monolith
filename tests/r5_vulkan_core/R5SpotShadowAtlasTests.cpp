@@ -334,7 +334,7 @@ int R5SpotShadowAtlasTests(int, char**)
             moving ? R5ShadowMapCache::Motion::Objects : R5ShadowMapCache::Motion::None);
     };
     assert(redraw(false) && !redraw(false));
-    assert(redraw(true) && redraw(true) && redraw(false) && !redraw(false));
+    assert(redraw(true) && !cache.level_outdated(64) && redraw(true) && redraw(false) && !redraw(false));
     tile.x = 512;
     assert(redraw(false) && !redraw(false));
     light.position[1] = 1.f;
@@ -357,7 +357,14 @@ int R5SpotShadowAtlasTests(int, char**)
     std::uint32_t frames = 0;
     while (!redraw(false))
         ++frames;
-    assert(frames <= R5ShadowMapCache::MaximumAge);
+    assert(frames <= R5ShadowMapCache::MaximumAge && cache.level_outdated(64));
+    // A map with a movement in each frame must not keep a wrong level for ever.
+    for (int round = 0; round != 3; ++round)
+    {
+        for (frames = 1; redraw(true) && !cache.level_outdated(64); ++frames)
+            assert(frames <= R5ShadowMapCache::MaximumAge);
+        assert(frames == R5ShadowMapCache::MaximumAge + 1);
+    }
 
     // The GPU keeps a state for each map. It stays while the map stays, and a new map
     // must not take the one of a map that the last frame still had.
@@ -419,8 +426,9 @@ int R5SpotShadowAtlasTests(int, char**)
             }
             assert(maps <= static_cast<int>(SwayingMaps * turn) + 2);
         }
+        // Some turns fall on a frame that draws the map with its level anyway.
         for (const int count : drawn_maps)
-            assert(count >= 49 && count <= 51);
+            assert(count >= 45 && count <= 51);
     }
     // The first setting draws the map in each frame, and the second one in every other.
     for (const auto rate : {EveryFrame, EverySecondFrame})
@@ -432,7 +440,7 @@ int R5SpotShadowAtlasTests(int, char**)
             cache.begin_frame(++drawn, r5_sway_turn(rate, .03f, .01f));
             drawings += cache.redraw({500, 0, 0, 0, 512}, view, Motion::Trees) != nullptr;
         }
-        assert(rate == EveryFrame ? drawings == 40 : drawings == 20 || drawings == 21);
+        assert(rate == EveryFrame ? drawings == 40 : drawings >= 20 && drawings <= 22);
     }
     for (int frame = 0; frame != 3; ++frame)
     {

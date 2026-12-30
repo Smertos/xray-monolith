@@ -440,7 +440,7 @@ struct R5LocalShadowRecord
     // Axis of the light, and the texel size at a distance of one metre, which
     // is 0 without a shadow map.
     float4 axisAndTexel;
-    // Whether the map is out of date. See R5ShadowViewState.
+    // What of the map is out of date. See R5ShadowViewState.
     uint redraw;
     // Along the axis. Nothing behind it casts a shadow.
     float farDistance;
@@ -451,15 +451,26 @@ struct R5LocalShadowRecord
 
 // What the GPU remembers of a shadow map. A map that is out of date waits until
 // it can darken something that the camera sees.
+//
+// Each map has two images. The first one keeps the shadows of what never moves in the
+// level. The lamps use the second one, a copy of the first one with all else on top.
 struct R5ShadowViewState
 {
+    // Nothing, only the second image, or both.
     uint outdated;
     uint needed;
 };
+static const uint XRAY_R5_SHADOW_REDRAW = 1u;
+static const uint XRAY_R5_SHADOW_REDRAW_LEVEL = 2u;
 
 bool r5_draws_shadow_view(R5ShadowViewState state)
 {
     return state.outdated != 0u && state.needed != 0u;
+}
+
+bool r5_draws_level_shadow(R5ShadowViewState state)
+{
+    return r5_draws_shadow_view(state) && (state.outdated & XRAY_R5_SHADOW_REDRAW_LEVEL) != 0u;
 }
 
 // What the frame reads of a shadow map of the sun; see sun_views.hlsl. Integers, because

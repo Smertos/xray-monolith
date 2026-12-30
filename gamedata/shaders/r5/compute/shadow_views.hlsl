@@ -18,7 +18,7 @@ void cs_shadow_views_begin(uint3 dispatchThread : SV_DispatchThreadID)
     R5ShadowViewState state = shadowViews[view.stateIndex];
     // The last frame has drawn what it needed.
     bool waits = state.outdated != 0u && state.needed == 0u;
-    state.outdated = waits || view.redraw != 0u ? 1u : 0u;
+    state.outdated = (waits ? state.outdated : 0u) | view.redraw;
     state.needed = 0u;
     shadowViews[view.stateIndex] = state;
 }

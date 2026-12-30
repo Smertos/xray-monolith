@@ -4507,7 +4507,7 @@ void AddShadowedLight(ColorDevice& device, const FrameLight& light,
         const SpotShadowTile tile = {
             first_tile + 1, first_tile / 4, first_tile % 4 * Size, 0, Size};
         device.local_shadows.push_back(
-            r5_local_shadow_record(r4_spot_projection(view), &tile, true,
+            r5_local_shadow_record(r4_spot_projection(view), &tile, R5ShadowRedrawAll,
                 static_cast<std::uint32_t>(device.local_shadows.size())));
         ++first_tile;
     }
@@ -4834,6 +4834,128 @@ std::array<bool, R5ShadowViewStates> DrawnShadowViews(const std::vector<Captured
 int DrawnShadowMaps(ColorDevice& device)
 {
     return static_cast<int>(std::ranges::count(DrawnShadowViews(CaptureFrame(device)), true));
+}
+
+// The shadows of what never moves in the level stay in an image of their own while the rest
+// of a map is drawn again. The result must be that of a new map, in each texel.
+void LevelShadowsStayWhileOthersMove()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    scene.sun_color = {};
+    scene.hemi = 1.f;
+    device.set_environment(scene);
+    const auto opaque = device.core.create_sampled_opaque_material(
+        device.create_solid(scene.albedo));
+    // Cut out by its alpha, so that it goes the way of leaves.
+    std::vector<std::array<float, 4>> rows;
+    for (int row = 0; row != 16; ++row)
+        rows.push_back({.5f, .5f, .5f, row % 2 == 0 ? 1.f : 0.f});
+    const auto leaves = device.core.create_sampled_opaque_material(
+        device.create_texture(rows), {}, R4MaterialRecipe::AlphaTest);
+    FrameLight lamp;
+    lamp.position[0] = .6f;
+    lamp.position[2] = -1.f;
+    lamp.direction[1] = 0.f;
+    lamp.direction[2] = 1.f;
+    lamp.range = 4.f;
+    lamp.cone = 1.4f;
+    AddSpot(device, lamp, 0, device.core.create_sampled_opaque_material(
+        device.create_solid({1.f, 1.f, 1.f})).slot);
+
+    using Corners = std::array<std::array<float, 2>, 3>;
+    const auto add = [&](SampledOpaqueMaterialHandle material, float depth, const Corners& corners,
+                         std::uint32_t flags) {
+        device.add_draw(material, depth, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque,
+            flags, corners);
+        for (std::size_t corner = 0; corner != 3; ++corner)
+            device.triangles.back()[corner].uv0 = {corners[corner][0] * 3.f, corners[corner][1] * 3.f};
+    };
+    // What belongs to the level has a mesh of its own, which the scene does not build anew.
+    const auto level_mesh = [&](float depth, const Corners& corners) {
+        std::array<VertexPositionTexcoord, 3> vertices;
+        for (std::size_t corner = 0; corner != 3; ++corner)
+            vertices[corner] = {{corners[corner][0], corners[corner][1], depth},
+                {corners[corner][0] * 3.f, corners[corner][1] * 3.f}};
+        constexpr std::array<std::uint32_t, 6> both = {0, 1, 2, 0, 2, 1};
+        return device.core.create_static_mesh(make_static_mesh_data(
+            vertices.data(), vertices.size(), both.data(), both.size()));
+    };
+    const MeshHandle wall = level_mesh(.2f, {{{.06f, -9.f}, {.4f, -9.f}, {.23f, 60.f}}});
+    const MeshHandle fence = level_mesh(.25f, {{{-.3f, -.6f}, {.05f, -.6f}, {-.1f, .5f}}});
+    const MeshHandle tree = level_mesh(.3f, {{{.5f, -.5f}, {.7f, -.5f}, {.6f, .5f}}});
+    const auto add_level = [&](MeshHandle mesh, SampledOpaqueMaterialHandle material,
+                               R5GameplayShaderFamily family = R5GameplayShaderFamily::RigidOpaque) {
+        R5GameplayDrawInput draw = Device::draw(mesh.slot, material.slot);
+        draw.index_count = 6;
+        draw.family = family;
+        draw.flags = R5GameplayDrawLevel;
+        device.draws.push_back(draw);
+    };
+    enum Without { Nothing, Wall, Tree };
+    // The ground, a wall and a fence of the level, a tree in the wind, and two things that move.
+    const auto fill = [&](float step, Without without = Nothing) {
+        device.draws.clear();
+        device.triangles.clear();
+        add(opaque, scene.depth, {{{-1, -1}, {3, -1}, {-1, 3}}}, 0);
+        if (without != Wall)
+            add_level(wall, opaque);
+        add_level(fence, leaves);
+        if (without != Tree)
+            add_level(tree, opaque, R5GameplayShaderFamily::Tree);
+        add(opaque, .1f, {{{step, .1f}, {step + .2f, .1f}, {step + .1f, .6f}}}, 0);
+        add(leaves, .15f, {{{step - .2f, -.7f}, {step, -.7f}, {step - .1f, -.2f}}}, 0);
+    };
+    const auto atlas = [&](std::uint32_t redraw) {
+        device.local_shadows[0].redraw = redraw;
+        return ImageOf(CaptureFrame(device), "gameplay_local_shadow_clear.depth").bytes;
+    };
+    fill(0.f);
+    for (int frame = 0; frame != 500 && (frame < 4 || device.core.sampled_images_loading()); ++frame)
+        device.render_image();
+    std::vector<std::byte> last;
+    for (int index = 0; index != 6; ++index)
+    {
+        fill(-.4f + .17f * static_cast<float>(index));
+        atlas(R5ShadowRedrawAll);
+        fill(-.35f + .17f * static_cast<float>(index));
+        const auto kept = atlas(R5ShadowRedraw);
+        Require(kept == atlas(R5ShadowRedrawAll), "a kept level gives another map than a new one");
+        Require(kept != last, "nothing moves in the map");
+        Require(kept == atlas(0), "a map changes without a reason");
+        last = kept;
+    }
+
+    // The wall stays until the level is drawn again, but the tree does not.
+    fill(.5f);
+    const auto complete = atlas(R5ShadowRedrawAll);
+    const r4::Color dark = r4::surface(scene, pixel.position(scene.depth));
+    Require(device.matches(device.render_pixel(pixel), dark), "the wall casts no shadow");
+    fill(.5f, Wall);
+    const auto without_wall = atlas(R5ShadowRedraw);
+    Require(without_wall == complete, "the wall was not kept");
+    Require(atlas(R5ShadowRedrawAll) != complete, "the wall stays for ever");
+    fill(.5f);
+    atlas(R5ShadowRedrawAll);
+    fill(.5f, Tree);
+    const auto without_tree = atlas(R5ShadowRedraw);
+    Require(without_tree != complete && without_tree == atlas(R5ShadowRedrawAll),
+        "a tree that sways was kept");
+
+    // A lamp waits while the camera sees nothing that it lights. The level must not be
+    // forgotten when the reason has passed.
+    fill(.5f, Wall);
+    atlas(R5ShadowRedrawAll);
+    fill(.5f);
+    for (R5GameplayDrawInput& draw : device.draws)
+        draw.flags |= R5GameplayDrawShadowOnly;
+    const auto waiting = atlas(R5ShadowRedrawAll);
+    atlas(R5ShadowRedraw);
+    Require(atlas(0) == waiting && waiting != complete, "a hidden lamp draws its map");
+    fill(.5f);
+    Require(atlas(0) == complete, "a map that waited lost the level");
 }
 
 // The search for the shadow maps that a frame needs leaves out most of the pixels. Here the
@@ -5654,7 +5776,7 @@ void ShadowMapsOfLostFramesAreDrawnLater()
     const auto decide = [&] {
         cache.begin_frame(device.core.gameplay_frames_drawn());
         const bool redraw = cache.redraw({1, 0, 0, 0, 512}, {}, R5ShadowMapCache::Motion::None);
-        device.local_shadows[0].redraw = redraw;
+        device.local_shadows[0].redraw = redraw ? R5ShadowRedrawAll : 0;
         return redraw;
     };
     const auto check_next_frames = [&](const std::string& name, const r4::Color& color) {
@@ -10244,6 +10366,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("LightsReachTheHandsLikeR4", LightsReachTheHandsLikeR4);
     Run("LightTilesKeepTheImage", LightTilesKeepTheImage);
     Run("ShadowMapsKeepTheirContents", ShadowMapsKeepTheirContents);
+    Run("LevelShadowsStayWhileOthersMove", LevelShadowsStayWhileOthersMove);
     Run("HiddenLampsDrawNoMaps", HiddenLampsDrawNoMaps);
     Run("ShadowViewsMatchTheirPixels", ShadowViewsMatchTheirPixels);
     Run("SurfacesLookTheSameInEveryOrder", SurfacesLookTheSameInEveryOrder);

@@ -304,6 +304,8 @@ void write_shadow_maps(CaptureJson& json, const std::vector<R5CapturedShadowMap>
                 json.text("moving", map.moving);
             if (map.moved >= 0.f)
                 json.number("moved_mm", map.moved * 1000.f);
+            if (!map.with_level)
+                json.text("level", "kept");
             json.integer("draws", map.draws);
             json.integer("triangles", static_cast<std::int64_t>(map.triangles));
         }

@@ -79,8 +79,9 @@ enough memory for its copy. The main menu has only `final.png`.
   that stayed from an earlier frame. `waits` instead of `drawn` says why a map is out of
   date that the frame did not draw, because its lamp lights nothing in the picture.
   `moving` names the first thing in the view that moves, and `moved_mm` says how far at
-  least. An object that moves by less than a tenth of a texel does not count. `draws` and `triangles` are what
-  the view draws, or would draw.
+  least. An object that moves by less than a tenth of a texel does not count. `level` is
+  `kept` if the shadows of what never moves in the level stayed from an earlier frame.
+  `draws` and `triangles` are what the view draws, or would draw.
 - `sun_shadow_maps_read`: the share of each of the three shadow maps of the sun that the
   frame reads. All are 0 without a sun, and in a view that shows no sky and nothing that
   sees the sky, such as a cellar. The maps are not drawn then.
