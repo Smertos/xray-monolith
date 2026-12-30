@@ -344,6 +344,8 @@ def test():
     tests = OUT / "tests"
     checker = tests / "allocation_check.o"
     expect(clang(HERE / "tests/support/allocation_check.c", "-O1", "-Wall", "-c", "-o", checker).returncode == 0, "allocation_check.c does not compile")
+    expect(clang(HERE / "tests/support/module_exports.cppm", "-std=c++26", "--precompile", "-o", tests / "module_exports.pcm").returncode == 0,
+           "a C++ module cannot export the functions of our C headers")
     programs = {}
     for source in sorted((HERE / "tests").glob("*.c*")):
         program = programs[source.stem] = tests / f"{source.stem}.exe"
