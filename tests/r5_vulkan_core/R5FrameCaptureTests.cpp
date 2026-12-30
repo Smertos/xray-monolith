@@ -50,7 +50,7 @@ void DepthBecomesDistance(float near_plane)
             picture.pixels[8] == 255 && picture.pixels[12] == 0,
         "the depth picture does not show the distance");
     const CapturePicture shadow = convert_capture_image(
-        Image<float>("gameplay_sun_shadow0.depth", VK_FORMAT_D32_SFLOAT, 2, 1, {.5f, 1.f}), camera);
+        Image<float>("gameplay_sun_shadow_opaque0.depth", VK_FORMAT_D32_SFLOAT, 2, 1, {.5f, 1.f}), camera);
     Require(shadow.pixels[0] == 128 && shadow.pixels[4] == 255, "a shadow map shows other values than its own");
 }
 

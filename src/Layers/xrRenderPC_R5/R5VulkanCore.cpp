@@ -7962,7 +7962,7 @@ bool VulkanCore::stage_render_graph_layout(
         {
             if (sun_shadow_sizes_[index] != 0U)
                 resize_r5_render_graph_depth_image(
-                    "gameplay_sun_shadow" + std::to_string(index) + ".depth",
+                    "gameplay_sun_shadow_opaque" + std::to_string(index) + ".depth",
                     {sun_shadow_sizes_[index], sun_shadow_sizes_[index]}, sized_resources,
                     sized_rendering);
         }

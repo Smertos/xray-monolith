@@ -1190,8 +1190,8 @@ void CaptureHasTheImagesOfTheFrame()
         Require(device.core.take_capture(images), name + ": no capture");
         const VkExtent2D frame = {expected.extent.width, expected.extent.height};
         for (const char* source : {"gameplay_rigid.albedo", "gameplay_rigid.normalGloss",
-                 "gameplay_rigid.material", "gameplay_rigid.depth", "gameplay_sun_shadow0.depth",
-                 "gameplay_sun_shadow1.depth", "gameplay_sun_shadow2.depth",
+                 "gameplay_rigid.material", "gameplay_rigid.depth", "gameplay_sun_shadow_opaque0.depth",
+                 "gameplay_sun_shadow_opaque1.depth", "gameplay_sun_shadow_opaque2.depth",
                  "gameplay_local_shadow_clear.depth", "gameplay_lighting.sceneColor",
                  "gameplay_clouds.sceneColor", "final"})
         {
@@ -5319,7 +5319,7 @@ void SunMapsHoldWhatTheFrameReads()
             if (needed)
                 smallest_share = std::min(smallest_share, width * height / 4. / R5SunViewScale / R5SunViewScale);
             // Without draws the map keeps its clear value.
-            const CapturedImage& image = ImageOf(images, "gameplay_sun_shadow" + std::to_string(map) + ".depth");
+            const CapturedImage& image = ImageOf(images, "gameplay_sun_shadow_opaque" + std::to_string(map) + ".depth");
             std::vector<float> texels(image.bytes.size() / sizeof(float));
             std::memcpy(texels.data(), image.bytes.data(), image.bytes.size());
             Require(needed || std::ranges::all_of(texels, [](float texel) { return texel == 1.f; }),

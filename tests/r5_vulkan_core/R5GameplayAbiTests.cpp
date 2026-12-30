@@ -1076,7 +1076,12 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       opaque_sun_node->stages.size() == 1U &&
                       opaque_sun_node->depth_attachment &&
                       opaque_sun_node->depth_attachment->load_operation ==
-                          VK_ATTACHMENT_LOAD_OP_LOAD &&
+                          VK_ATTACHMENT_LOAD_OP_CLEAR &&
+                      // What is solid hides many leaves, which cost more.
+                      node_order("gameplay_sun_shadow_opaque0") <
+                          node_order("gameplay_sun_shadow0") &&
+                      node_order("gameplay_local_shadow_opaque") <
+                          node_order("gameplay_local_shadow") &&
                       opaque_sun_node->depth_attachment->layout ==
                           VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                   "the gameplay plan must retain its compute dispatch and indirect stream") &&
