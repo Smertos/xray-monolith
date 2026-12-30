@@ -5739,6 +5739,19 @@ void SunMapsHoldWhatTheFrameReads()
             Require(ImageOf(images, source).bytes == ImageOf(all_maps, source).bytes,
                 std::string("a room without shadow maps of the sun looks different in ") + source);
         }
+        // Without the casters the sun lights nothing, but the engine hears that it is wanted.
+        device.frame.sun_direction[3] = -1.f;
+        device.publish_graph();
+        const std::vector<CapturedImage> no_casters = CaptureFrame(device);
+        std::memcpy(&views, ImageOf(no_casters, R5CapturedSunViews).bytes.data(), sizeof(views));
+        Require(views[0].sees_sky == 0 && (views[0].wanted != 0) == (hemi > .01f),
+            "a frame without casters of the sun does not say whether it wants them");
+        Require(ImageOf(no_casters, "gameplay_lighting.sceneColor").bytes ==
+                ImageOf(images, "gameplay_lighting.sceneColor").bytes,
+            "the sun shines in a room without its casters");
+        for (int frame = 0; frame != 3; ++frame)
+            CaptureFrame(device);
+        Require(device.core.sun_wanted() == (hemi > .01f), "the engine does not hear whether the sun is wanted");
         device.draws.pop_back();
     }
     Require(closed_rooms > 1 && std::ranges::min(drawn) > 4 && std::ranges::min(skipped) > 4 && smallest_share < .1 &&

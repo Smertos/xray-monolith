@@ -116,9 +116,15 @@ void r5_find_sun_views(uint thread)
         return;
     float3 depths = r5_cell_depths(cell);
     // Others may have found it already, and then this read may be late. That only costs time.
-    if (sunViews[0].seesSky == 0u && (frameData[0].sunDirection.w > 0.0 || depths.z > 0.0 ||
-            r5_cell_sees_sky(cell)))
-        sunViews[0].seesSky = 1u;
+    bool noCasters = frameData[0].sunDirection.w < 0.0;
+    if ((noCasters ? sunViews[0].wanted : sunViews[0].seesSky) == 0u &&
+        (frameData[0].sunDirection.w > 0.0 || depths.z > 0.0 || r5_cell_sees_sky(cell)))
+    {
+        if (noCasters)
+            sunViews[0].wanted = 1u;
+        else
+            sunViews[0].seesSky = 1u;
+    }
 
     // Along the four corners of the cell. A pixel lies at camera + ray * its view depth,
     // and the distances of its pixels lie between these.

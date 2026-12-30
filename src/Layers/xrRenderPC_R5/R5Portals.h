@@ -29,6 +29,8 @@ struct R5LevelSector final : IRender_Sector
     // The place of the root in the nodes of the level.
     std::size_t first_node = 0;
     std::vector<u16> portals;
+    // Large enough to be the part of the level under the open sky.
+    bool open_air = false;
 };
 
 // A part of the picture that shows a sector. A sector can have several.

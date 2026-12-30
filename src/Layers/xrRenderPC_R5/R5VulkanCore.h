@@ -284,6 +284,9 @@ public:
         const R5GameplayEnvironmentImages& environment) noexcept;
     // Counts the submitted frames whose graph drew a published gameplay scene.
     std::uint64_t gameplay_frames_drawn() const noexcept { return gameplay_frames_drawn_; }
+    // Whether a pixel of the last finished frame could be in the sun. Also true if that is
+    // not known.
+    bool sun_wanted() const noexcept { return sun_wanted_; }
     bool record_indexed_draw(const IndexedDraw& draw) noexcept;
     TextureHandle create_sampled_image(const TextureImageDescription& image) noexcept;
     TextureHandle reserve_sampled_image(const SampledImageInfo& anticipated) noexcept;
@@ -871,6 +874,8 @@ private:
     bool frame_aborted_ = false;
     bool gameplay_published_ = false;
     std::uint64_t gameplay_frames_drawn_ = 0;
+    std::array<R5CaptureReadback, FramesInFlight> sun_views_;
+    bool sun_wanted_ = true;
     bool recreate_after_present_ = false;
     VkPipelineCache pipeline_cache_ = VK_NULL_HANDLE;
     std::size_t saved_pipeline_cache_size_ = 0;

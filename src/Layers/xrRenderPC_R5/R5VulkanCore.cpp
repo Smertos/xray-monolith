@@ -3764,6 +3764,13 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
     profiler::add_zone(frame_profile_stage_name(FrameProfileStage::FrameFenceWait),
         profile_begin, frame_fence_end);
     save_picture_.frame_finished(frame_index_);
+    sun_wanted_ = true;
+    for (const CapturedImage& views : sun_views_[frame_index_].take(memory_allocator_))
+    {
+        R5GpuSunViewState state;
+        std::memcpy(&state, views.bytes.data(), sizeof(state));
+        sun_wanted_ = state.sees_sky != 0 || state.wanted != 0;
+    }
     collect_frame_profile(frame_index_);
     set_frame_profile_cpu(FrameProfileStage::FrameFenceWait, frame_fence_ms);
     canonical_geometry_arena_.begin_frame(frame_index_);
@@ -7747,6 +7754,19 @@ Status VulkanCore::end_frame_impl()
                     .format = VK_FORMAT_R32G32_UINT, .extent = {size / 8, 1}});
         }
     }
+    // If the engine has found the sun itself, it does not ask.
+    if (const auto* const layout = active_render_graph_layout();
+        layout && !frame_aborted_ && gameplay_scene_.frame.sun_direction[3] <= 0.f)
+    {
+        const auto views = std::ranges::find(layout->buffers, std::string_view(R5CapturedSunViews),
+            &R5RenderGraphVulkanBufferResource::source);
+        if (views != layout->buffers.end())
+        {
+            sun_views_[frame_index_].record(command, memory_allocator_, views->for_frame(frame_index_),
+                {.source = views->source, .node = "gameplay_sun_views", .format = VK_FORMAT_R32G32_UINT,
+                    .extent = {sizeof(R5GpuSunViewState) / 8, 1}});
+        }
+    }
     if (std::exchange(save_picture_update_, false) && !frame_aborted_ && swapchain_transfer_source_)
     {
         save_picture_.record_copy(physical_device_, memory_allocator_, command, images_[image_index_],
@@ -8672,6 +8692,8 @@ void VulkanCore::shutdown() noexcept
         canonical_geometry_arena_.shutdown();
         save_picture_.destroy(memory_allocator_);
         capture_readback_.destroy(memory_allocator_);
+        for (R5CaptureReadback& views : sun_views_)
+            views.destroy(memory_allocator_);
         memory_allocator_.shutdown();
         vkDestroyDevice(device_, nullptr);
         device_ = VK_NULL_HANDLE;
