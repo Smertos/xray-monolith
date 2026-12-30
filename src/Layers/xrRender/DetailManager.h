@@ -266,6 +266,9 @@ public:
 	// Whether all grass around the camera is there.
 	bool r5_Complete() const { return cache_task.size() == 0; }
 	void r5_ClearVisible();
+
+	// The global generator belongs to the game, and this runs beside it.
+	CRandom Random;
 #endif
 
 	/// MT stuff

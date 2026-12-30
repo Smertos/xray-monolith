@@ -93,7 +93,8 @@ enough memory for its copy. The main menu has only `final.png`.
 The parts of a slow frame overlap: `update` contains `objects`, `scheduler`, `physics`
 and most of `lua`, `dynamic_submission` contains `skinning` (bones and draws, not the
 vertices, which the graph node `gameplay_skinning` moves), and `render_scene`
-contains `scene_upload`. `new_materials` and `model_upload` are what something costs
+contains `scene_upload`. `details` is what the main thread still
+waits for the grass, which another thread finds. `new_materials` and `model_upload` are what something costs
 that is drawn for the first time. Most of it is inside `skinning`.
 
 ## Read it from the command line

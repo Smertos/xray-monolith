@@ -92,6 +92,9 @@ frames.
   `acquire_image` is long if both wait for the display.
 - `seqLuaGC` runs on the second thread, and so do tasks in `Process seqParallel`.
 - `R5 load texture` and `R5 upload textures` run on threads of their own.
+- `R5 grass` finds the visible grass on its own thread, beside the static and dynamic
+  submission. `R5 details` is only the end of it. If the thread has not begun by then,
+  `R5 grass` runs inside `R5 details` on the main thread.
 
 Limits:
 

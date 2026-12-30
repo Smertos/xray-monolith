@@ -20,6 +20,9 @@
 #include "R5UIShader.h"
 #include "../../src/Layers/xrRender/xrRender_console.h"
 #include "xrCDB/ISpatial.h"
+#include "Layers/xrRender/DetailFormat.h"
+#include "GameMtlLib.h"
+#include "IGame_Level.h"
 #include "Properties.h"
 #include "xrLevel.h"
 #include "../r5_model_lifetime/R5TestModel.h"
@@ -50,10 +53,14 @@ std::vector<std::string> texture_reports;
 std::vector<std::string> graph_reports;
 bool print_warnings = false;
 
+int grass_blades = 0; // From the profile of each 60th frame.
+
 void on_log(LPCSTR line)
 {
     if (line && std::string_view(line).starts_with("* R5 texture"))
         texture_reports.push_back(line);
+    if (const char* blades = line ? std::strstr(line, "detail_draws=") : nullptr)
+        grass_blades = std::atoi(blades + std::strlen("detail_draws="));
     if (line && std::string_view(line).starts_with("* R5 graph shader stages"))
         graph_reports.push_back(line);
     if (!line || line[0] != '!')
@@ -388,11 +395,13 @@ void save_model_level(const std::string& path)
 }
 
 // One model of grass has a texture, and the other one has not.
-void save_details(const std::string& path)
+// A meadow has it around the camera.
+void save_details(const std::string& path, bool meadow = false)
 {
+    const u32 size = meadow ? 16 : 1;
     CMemoryWriter details;
     chunk(details, 0, [&] {
-        for (u32 value : {3u, 2u, 0u, 0u, 1u, 1u}) // version, models, offset, size
+        for (u32 value : {meadow ? 4u : 3u, 2u, size / 2, size / 2, size, size}) // version, models, offset, size
             details.w_u32(value);
     });
     chunk(details, 1, [&] {
@@ -421,7 +430,14 @@ void save_details(const std::string& path)
     });
     chunk(details, 2, [&] {
         const u32 slot[4] = {0xffffffff, 0xffffffff};
-        details.w(slot, sizeof(slot));
+        if (!meadow)
+            details.w(slot, sizeof(slot));
+        DetailSlot full;
+        std::memset(&full, 0xff, sizeof(full)); // Four empty models and full density.
+        full.w_id(0, 1);
+        full.w_y(-1.5f, 1.f);
+        for (u32 index = 0; meadow && index != size * size; ++index)
+            details.w(&full, sizeof(full));
     });
     save(path, details);
 }
@@ -510,6 +526,18 @@ void save_game(const std::string& root)
     save_old_texture(data + "textures/ui/page.dds");
     std::filesystem::copy(data + "levels/small_0", data + "levels/hidden");
     save_occluder(data + "levels/hidden/level.hom");
+    std::filesystem::copy(data + "levels/small_0", data + "levels/meadow");
+    save_details(data + "levels/meadow/level.details", true);
+    CMemoryWriter materials;
+    chunk(materials, GAMEMTLS_CHUNK_VERSION, [&] { materials.w_u16(GAMEMTL_CURRENT_VERSION); });
+    chunk(materials, GAMEMTLS_CHUNK_AUTOINC, [&] { materials.w_u32(1); materials.w_u32(0); });
+    chunk(materials, GAMEMTLS_CHUNK_MTLS, [&] { chunk(materials, 0, [&] {
+        chunk(materials, GAMEMTL_CHUNK_MAIN, [&] { materials.w_u32(0); materials.w_stringZ("earth"); });
+        chunk(materials, GAMEMTL_CHUNK_FLAGS, [&] { materials.w_u32(0); });
+        for (const auto& [id, values] : {std::pair{GAMEMTL_CHUNK_PHYSICS, 5}, {GAMEMTL_CHUNK_FACTORS, 4}})
+            chunk(materials, id, [&] { for (int value = 0; value != values; ++value) materials.w_float(1.f); });
+    }); });
+    save(data + GAMEMTL_FILENAME, materials);
     const std::string level = data + "levels/damaged/";
     save_level(level + "level");
     save_geometry(level + "level.geom");
@@ -758,6 +786,50 @@ void an_empty_cutout_is_not_drawn(Renderer& renderer)
     require(count("default", "empty") == 1, "a wall without an alpha test vanished");
     wall->ResetShaderTexture();
     renderer.render.level_Unload();
+}
+
+// Its own thread finds the grass. A thread sanitizer looks here for shared data.
+void grass_grows_beside_the_level(Renderer& renderer)
+{
+    GMLib.Load();
+    g_SpatialSpacePhysic = xr_new<ISpatial_DB>();
+    auto* const level = static_cast<IGame_Level*>(xr_malloc(sizeof(IGame_Level))); // Zeroed.
+    CObjectSpace& space = *new (&level->ObjectSpace) CObjectSpace;
+    std::array<Fvector, 4> corners;
+    for (std::size_t corner = 0; corner != corners.size(); ++corner)
+        corners[corner].set(corner % 2 == 0 ? -50.f : 50.f, -1.f, corner < 2 ? -50.f : 50.f);
+    std::array<CDB::TRI, 2> ground = {};
+    constexpr u32 faces[2][3] = {{0, 2, 1}, {1, 2, 3}};
+    for (std::size_t face = 0; face != ground.size(); ++face)
+        std::copy_n(faces[face], 3, ground[face].verts);
+    hdrCFORM header = {CFORM_CURRENT_VERSION, 4, 2, {}};
+    header.aabb.set(-50.f, -50.f, -50.f, 50.f, 50.f, 50.f);
+    space.Create(corners.data(), ground.data(), header, nullptr);
+    g_pGameLevel = level;
+
+    require(renderer.load("meadow") == 0, "the meadow lost a visual");
+    Fmatrix view;
+    Fmatrix projection;
+    const Fvector eye = {0.f, 0.f, -3.f};
+    view.build_camera_dir(eye, {0.f, 0.f, 1.f}, {0.f, 1.f, 0.f});
+    projection.build_projection(deg2rad(60.f), 1.f, .1f, 100.f);
+    grass_blades = 0;
+    for (int frame = 0; frame != 1200 && grass_blades == 0; ++frame)
+    {
+        ++Device.dwFrame;
+        Device.vCameraPosition = Device.vCameraPosition_saved = eye;
+        Device.mProjectHud = projection;
+        Device.mFullTransform.mul(projection, view);
+        Device.mFullTransform_saved = Device.mFullTransform;
+        renderer.device.Begin();
+        renderer.device.SetCacheXform(view, projection);
+        renderer.render.Calculate();
+        renderer.device.End();
+    }
+    std::printf("grass: %d blades\n", grass_blades);
+    require(grass_blades > 20, "no grass grows");
+    renderer.render.level_Unload();
+    g_pGameLevel = nullptr;
 }
 
 void occluders_hide_what_is_behind_them(Renderer& renderer)
@@ -1187,6 +1259,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
         animated_models_get_their_mesh_when_they_are_seen(renderer);
         occluders_hide_what_is_behind_them(renderer);
         an_empty_cutout_is_not_drawn(renderer);
+        grass_grows_beside_the_level(renderer);
         a_capture_is_a_complete_folder(renderer);
         the_interface_shows_old_textures();
         unknown_particles_do_not_end_the_game(renderer);
