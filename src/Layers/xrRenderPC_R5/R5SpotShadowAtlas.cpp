@@ -420,22 +420,121 @@ bool r5_sphere_visible(const R5SpotProjection& projection,
     return true;
 }
 
-std::uint64_t r5_caster_pose(std::span<const float, 16> world,
-    std::span<const R5GpuSkinMatrix> bones) noexcept
+namespace
 {
-    std::uint64_t hash = 0xcbf29ce484222325U;
-    const auto add = [&hash](std::span<const float> values) {
-        for (const float value : values)
-            hash = (hash ^ std::bit_cast<std::uint32_t>(value)) * 0x100000001b3U;
+// How far a vertex can be from where the other pose puts it. Stops early if that is more
+// than "enough".
+float pose_distance(std::span<const float, 16> world, std::span<const R5GpuSkinMatrix> bones,
+    std::span<const float, 16> other_world, std::span<const R5GpuSkinMatrix> other_bones,
+    float reach, float enough) noexcept
+{
+    // The columns of a bone in the world, relative to the place of the other pose, so that
+    // small steps far from the origin of the level stay exact.
+    const auto place = [&other_world](std::span<const float, 16> matrix, const R5GpuSkinMatrix& bone) {
+        std::array<std::array<float, 3>, 4> columns = {};
+        for (std::size_t column = 0; column != 4; ++column)
+        {
+            for (std::size_t axis = 0; axis != 3; ++axis)
+            {
+                columns[column][axis] = matrix[axis] * bone.row0[column] +
+                    matrix[4 + axis] * bone.row1[column] + matrix[8 + axis] * bone.row2[column];
+                if (column == 3)
+                    columns[column][axis] += matrix[12 + axis] - other_world[12 + axis];
+            }
+        }
+        return columns;
     };
-    add(world);
-    for (const R5GpuSkinMatrix& bone : bones)
+    constexpr R5GpuSkinMatrix still = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
+    float largest = 0.f;
+    for (std::size_t index = 0; index != std::max<std::size_t>(bones.size(), 1); ++index)
     {
-        add(bone.row0);
-        add(bone.row1);
-        add(bone.row2);
+        const auto now = place(world, bones.empty() ? still : bones[index]);
+        const auto then = place(other_world, bones.empty() ? still : other_bones[index]);
+        std::array<float, 4> squares = {};
+        for (std::size_t column = 0; column != 4; ++column)
+        {
+            for (std::size_t axis = 0; axis != 3; ++axis)
+            {
+                const float difference = now[column][axis] - then[column][axis];
+                squares[column] += difference * difference;
+            }
+        }
+        largest = std::max(largest, std::sqrt(squares[3]) +
+            reach * std::sqrt(squares[0] + squares[1] + squares[2]));
+        if (!(largest <= enough))
+            break;
     }
-    return hash;
+    return largest;
+}
+} // namespace
+
+void R5CasterMotion::begin_frame(std::span<const R5CasterView> views)
+{
+    views_.assign(views.begin(), views.end());
+    moving_.clear();
+    ++frame_;
+}
+
+float R5CasterMotion::tolerance(const std::array<float, 4>& sphere) const noexcept
+{
+    float smallest = std::numeric_limits<float>::max();
+    for (const R5CasterView& view : views_)
+    {
+        if (!r5_sphere_visible(view.projection, sphere))
+            continue;
+        // The nearest point of the object moves farthest in the map.
+        const float distance = std::hypot(sphere[0] - view.light[0],
+            sphere[1] - view.light[1], sphere[2] - view.light[2]) - std::max(sphere[3], 0.f);
+        smallest = std::min(smallest, Tolerance * std::max(distance, .1f) *
+            view.projection.width_per_metre / static_cast<float>(std::max(view.size, 1U)));
+    }
+    return smallest;
+}
+
+void R5CasterMotion::add(std::uint64_t key, const std::array<float, 4>& sphere,
+    std::span<const float, 16> world, std::span<const R5GpuSkinMatrix> bones, float reach,
+    std::size_t draw)
+{
+    // An object can have the same mesh twice.
+    auto place = entries_.try_emplace(key);
+    while (!place.second && place.first->second.frame == frame_)
+        place = entries_.try_emplace(++key);
+    const auto& [found, added] = place;
+    Entry& entry = found->second;
+    entry.frame = frame_;
+    float distance = -1.f;
+    if (!added && entry.bones.size() == bones.size())
+    {
+        if (std::ranges::equal(world, entry.world) && std::ranges::equal(bones, entry.bones))
+            return;
+        const float enough = std::min(tolerance(entry.sphere), tolerance(sphere));
+        distance = pose_distance(world, bones, entry.world, entry.bones, reach, enough);
+        if (distance <= enough)
+            return;
+    }
+    if (!added)
+        moving_.push_back({entry.sphere, draw, distance});
+    moving_.push_back({sphere, draw, distance});
+    entry.sphere = sphere;
+    std::ranges::copy(world, entry.world.begin());
+    entry.bones.assign(bones.begin(), bones.end());
+}
+
+std::span<const R5MovingCaster> R5CasterMotion::finish()
+{
+    std::erase_if(entries_, [this](const auto& entry) {
+        if (entry.second.frame == frame_)
+            return false;
+        moving_.push_back({entry.second.sphere});
+        return true;
+    });
+    return moving_;
+}
+
+void R5CasterMotion::clear() noexcept
+{
+    entries_.clear();
+    moving_.clear();
 }
 
 float r5_sway_turn(R5SwayingShadows rate, float amplitude, float seconds) noexcept

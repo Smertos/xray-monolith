@@ -6,6 +6,7 @@
 #include <array>
 #include <bitset>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -85,9 +86,61 @@ R5SpotProjection r4_spot_projection(const FrameLight& light) noexcept;
 bool r5_sphere_visible(const R5SpotProjection& projection,
     const std::array<float, 4>& sphere) noexcept;
 
-// A hash that stays the same while an object and its bones stay where they are.
-std::uint64_t r5_caster_pose(std::span<const float, 16> world,
-    std::span<const R5GpuSkinMatrix> bones) noexcept;
+// One shadow map of a lamp, as something that casts a shadow into it.
+struct R5CasterView
+{
+    R5SpotProjection projection;
+    std::array<float, 3> light = {};
+    std::uint32_t size = 0;
+};
+
+struct R5MovingCaster
+{
+    std::array<float, 4> sphere = {};
+    // Its place in the world queue. An object that has gone has none.
+    std::size_t draw = std::numeric_limits<std::size_t>::max();
+    // How far a point of it may have moved, in metres. Below 0 for an object that came or
+    // went.
+    float distance = -1.f;
+};
+
+// Finds the objects that moved in the shadow maps. An object at rest is not the same in
+// each frame: as long as the physics keep it awake, its place is rounded in another way in
+// each frame, and it can tremble by less than a map can show. So each object is compared
+// with the pose in which it last counted as moved, which also finds slow movements.
+class R5CasterMotion
+{
+public:
+    // The part of a texel by which a shadow may be out of place. The filter of the
+    // shadows is some texels wide.
+    static constexpr float Tolerance = .1f;
+
+    // Call begin_frame, then add for each draw of an object, then finish.
+    void begin_frame(std::span<const R5CasterView> views);
+    // "key" tells the draws of an object from those of all others. No vertex is farther
+    // than "reach" from the origin of the mesh, before the bones move it.
+    void add(std::uint64_t key, const std::array<float, 4>& sphere,
+        std::span<const float, 16> world, std::span<const R5GpuSkinMatrix> bones, float reach,
+        std::size_t draw);
+    // Where something moved, came or went. An object that moved is there twice.
+    std::span<const R5MovingCaster> finish();
+    void clear() noexcept;
+
+private:
+    struct Entry
+    {
+        std::array<float, 4> sphere = {};
+        std::array<float, 16> world = {};
+        std::vector<R5GpuSkinMatrix> bones;
+        std::uint64_t frame = 0;
+    };
+    float tolerance(const std::array<float, 4>& sphere) const noexcept;
+
+    std::vector<R5CasterView> views_;
+    std::unordered_map<std::uint64_t, Entry> entries_;
+    std::vector<R5MovingCaster> moving_;
+    std::uint64_t frame_ = 0;
+};
 
 // How often a lamp draws its shadows again when only trees move in them: the values of
 // r5_swaying_lamp_shadows.

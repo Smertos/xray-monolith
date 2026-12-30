@@ -1333,6 +1333,10 @@ struct R5RenderInterface::Impl
         std::uint32_t skin_bones = 0;
         // Of a skinned draw, in the world.
         Fsphere skin_bounds = {};
+        // See R5CasterMotion::add.
+        float skin_reach = 0.f;
+        // The object that the draw belongs to, only to tell it from others.
+        const IRenderable* object = nullptr;
         std::uint32_t object_light = 0;
         // Whether the draw belongs to the level, which does not move.
         bool is_level = false;
@@ -2272,18 +2276,9 @@ struct R5RenderInterface::Impl
     std::vector<LocalLightView> local_light_views;
     xray::render::r5::R5ShadowMapCache shadow_map_cache;
     std::vector<xray::render::r5::SpotShadowTile> shadow_tiles;
-    struct MovingCaster
-    {
-        std::array<float, 4> sphere;
-        // Its place in the world queue. An object that has gone has none.
-        std::size_t draw = std::numeric_limits<std::size_t>::max();
-    };
-    std::vector<MovingCaster> moving_casters_scratch;
-    std::vector<MovingCaster> swaying_casters_scratch;
-    // The objects of this frame and the previous one, by a hash of mesh, transform,
-    // and bones. An object that lies still is in both.
-    std::unordered_map<std::uint64_t, MovingCaster> resting_casters;
-    std::unordered_map<std::uint64_t, MovingCaster> previous_resting_casters;
+    xray::render::r5::R5CasterMotion caster_motion;
+    std::vector<xray::render::r5::R5CasterView> caster_views_scratch;
+    std::vector<xray::render::r5::R5MovingCaster> swaying_casters_scratch;
     std::size_t shadow_maps = 0;
     std::size_t shadow_maps_outdated = 0;
     // Projected textures by name. A null record marks a texture that failed.
@@ -2555,6 +2550,7 @@ void R5RenderInterface::destroy()
     m_impl->local_lights.clear();
     m_impl->local_light_views.clear();
     m_impl->shadow_map_cache.clear();
+    m_impl->caster_motion.clear();
     m_impl->light_textures.clear();
     m_impl->controlled_scene_ready = false;
     m_impl->sampled_bootstrap_installed = false;
@@ -3673,6 +3669,7 @@ void R5RenderInterface::level_Unload()
     m_impl->local_lights.clear();
     m_impl->local_light_views.clear();
     m_impl->shadow_map_cache.clear();
+    m_impl->caster_motion.clear();
     m_impl->light_textures.clear();
     m_impl->static_collection_active = false;
     m_impl->level_nodes.clear();
@@ -7008,11 +7005,22 @@ void R5RenderInterface::Render()
     std::vector<xray::render::r5::R5GameplayDrawInput>& gameplay_inputs =
         m_impl->gameplay_inputs_scratch;
     gameplay_inputs.clear();
-    auto& moving_casters = m_impl->moving_casters_scratch;
-    moving_casters.clear();
     m_impl->swaying_casters_scratch.clear();
-    m_impl->previous_resting_casters.swap(m_impl->resting_casters);
-    m_impl->resting_casters.clear();
+    m_impl->caster_views_scratch.clear();
+    for (const Impl::LocalLight& local : m_impl->local_lights)
+    {
+        for (const Impl::LocalLightView& view :
+            std::span(m_impl->local_light_views).subspan(local.first_view, local.view_count))
+        {
+            if (view.tile)
+            {
+                m_impl->caster_views_scratch.push_back({view.projection,
+                    {local.light.position[0], local.light.position[1], local.light.position[2]},
+                    view.tile->size});
+            }
+        }
+    }
+    m_impl->caster_motion.begin_frame(m_impl->caster_views_scratch);
     std::vector<xray::render::r5::R5GameplayDrawInput>& level_decals =
         m_impl->level_decal_inputs_scratch;
     std::vector<xray::render::r5::R5GameplayDrawInput>& water_inputs =
@@ -7189,13 +7197,20 @@ void R5RenderInterface::Render()
                     m_impl->swaying_casters_scratch.push_back({input.bounding_sphere, index});
                 else
                 {
-                    // Many models with bones lie still too, such as lanterns and weapons.
-                    const std::uint64_t hash = xray::render::r5::r5_caster_pose(input.world,
+                    float reach = draw.skin_reach;
+                    if (draw.geometry)
+                    {
+                        const auto& bounds = draw.geometry->bounds();
+                        reach = std::hypot(bounds.sphere_center[0], bounds.sphere_center[1],
+                            bounds.sphere_center[2]) + bounds.sphere_radius;
+                    }
+                    const auto object = reinterpret_cast<std::uintptr_t>(draw.object);
+                    m_impl->caster_motion.add((object * 0x9e3779b97f4a7c15U ^
+                            (std::uint64_t{input.geometry_index} << 32U | input.first_index)) *
+                            0x100000001b3U,
+                        input.bounding_sphere, input.world,
                         std::span(m_impl->skin_matrices).subspan(
-                            draw.skin_palette.value_or(0), draw.skin_bones)) ^
-                        (std::uint64_t{input.geometry_index} << 32U) ^ input.first_index;
-                    m_impl->resting_casters.emplace(
-                        hash, Impl::MovingCaster{input.bounding_sphere, index});
+                            draw.skin_palette.value_or(0), draw.skin_bones), reach, index);
                 }
             }
         }
@@ -7357,20 +7372,7 @@ void R5RenderInterface::Render()
             Device.vCameraPosition.z, 1.f};
         gameplay_scene.lights.clear();
         gameplay_scene.local_shadows.clear();
-        // Objects that appeared, moved, or vanished.
-        for (const auto* casters : {&m_impl->resting_casters, &m_impl->previous_resting_casters})
-        {
-            const auto& others = casters == &m_impl->resting_casters ?
-                m_impl->previous_resting_casters : m_impl->resting_casters;
-            for (const auto& [hash, caster] : *casters)
-            {
-                if (others.contains(hash))
-                    continue;
-                m_impl->moving_casters_scratch.push_back(caster);
-                if (casters != &m_impl->resting_casters)
-                    m_impl->moving_casters_scratch.back().draw = Impl::MovingCaster().draw;
-            }
-        }
+        const auto moving_casters = m_impl->caster_motion.finish();
         m_impl->shadow_maps = 0;
         m_impl->shadow_maps_outdated = 0;
         const bool capture_shadow_maps =
@@ -7405,16 +7407,17 @@ void R5RenderInterface::Render()
                 for (const Impl::LocalLightView& view : views)
                 {
                     using Motion = xray::render::r5::R5ShadowMapCache::Motion;
-                    const auto first_in_view = [&view](const std::vector<Impl::MovingCaster>& casters)
+                    const auto first_in_view =
+                        [&view](std::span<const xray::render::r5::R5MovingCaster> casters)
                     {
                         const auto found = !view.tile ? casters.end() :
-                            std::ranges::find_if(casters, [&view](const Impl::MovingCaster& caster) {
+                            std::ranges::find_if(casters, [&view](const auto& caster) {
                                 return xray::render::r5::r5_sphere_visible(
                                     view.projection, caster.sphere);
                             });
                         return found == casters.end() ? nullptr : &*found;
                     };
-                    const Impl::MovingCaster* mover = first_in_view(m_impl->moving_casters_scratch);
+                    const xray::render::r5::R5MovingCaster* mover = first_in_view(moving_casters);
                     Motion motion = mover ? Motion::Objects : Motion::None;
                     if (!mover && (mover = first_in_view(m_impl->swaying_casters_scratch)))
                         motion = Motion::Trees;
@@ -7426,7 +7429,7 @@ void R5RenderInterface::Render()
                         describe_shadow_map(local.light,
                             static_cast<std::size_t>(&view - views.data()), view.projection,
                             view.tile->size, redraw,
-                            mover ? &mover->draw : nullptr);
+                            mover);
                         m_impl->captured_shadow_maps.back().state = state;
                     }
                     m_impl->shadow_maps += view.tile ? 1U : 0U;
@@ -7698,7 +7701,7 @@ void R5RenderInterface::capture_draws()
 // Mirrors cs_cull_local, which chooses the draws of each map on the GPU.
 void R5RenderInterface::describe_shadow_map(const xray::render::r5::FrameLight& light,
     std::size_t view, const xray::render::r5::R5SpotProjection& projection, std::uint32_t size,
-    const char* drawn, const std::size_t* moving)
+    const char* drawn, const xray::render::r5::R5MovingCaster* moving)
 {
     using namespace xray::render::r5;
     static constexpr std::array<const char*, 6> sides = {
@@ -7711,12 +7714,14 @@ void R5RenderInterface::describe_shadow_map(const xray::render::r5::FrameLight& 
     if (!drawn)
         return;
     map.drawn = drawn;
-    if (moving && *moving < m_impl->world_queue.size())
+    if (moving)
+        map.moved = moving->distance;
+    if (moving && moving->draw < m_impl->world_queue.size())
     {
         const auto after = std::ranges::upper_bound(
-            m_impl->draw_owners, *moving, {}, &Impl::DrawOwner::first);
+            m_impl->draw_owners, moving->draw, {}, &Impl::DrawOwner::first);
         map.moving = after == m_impl->draw_owners.begin() ? "" : std::prev(after)->object;
-        if (const auto& material = m_impl->world_queue[*moving].material)
+        if (const auto& material = m_impl->world_queue[moving->draw].material)
             map.moving += " " + m_impl->materials[material->registry_index()].shader_identity;
     }
     else if (moving)
@@ -9644,6 +9649,8 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
             draw.skin_palette = palette;
             draw.skin_bones =
                 static_cast<std::uint32_t>(m_impl->skin_matrices.size()) - *palette;
+            draw.skin_reach = source.reach;
+            draw.object = m_impl->object;
             draw.skin_bounds = skeleton->surface_bounds(source);
             const Fmatrix world = restore_matrix(model);
             world.transform_tiny(draw.skin_bounds.P);
@@ -9759,6 +9766,7 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
     }
 
     draw.geometry = geometry;
+    draw.object = m_impl->object;
     draw.material = geometry->material();
     return m_impl->world_queue.push(std::move(draw));
 }

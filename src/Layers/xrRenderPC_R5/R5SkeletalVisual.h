@@ -92,6 +92,8 @@ struct SkeletalSourceGeometryRecord
     std::vector<SkinnedBoneBounds> bounds;
     // The largest sum of absolute weights. It is above 1 if the last one is negative.
     float weight_reach = 1.f;
+    // No vertex is farther from the origin of the model, times weight_reach.
+    float reach = 0.f;
     mutable std::shared_ptr<const SkinnedMesh> mesh;
     mutable std::shared_ptr<const SampledOpaqueMaterialRecord> cached_material;
 };
