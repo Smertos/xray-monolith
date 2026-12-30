@@ -45,39 +45,6 @@ R5LightSphere r5_light_sphere(R5LightRecord light)
     return sphere;
 }
 
-// The planes through the edges of a tile. They face away from it.
-struct R5TilePlanes
-{
-    float4 sides[4];
-};
-
-R5TilePlanes r5_tile_planes(R5FrameData frame, float2 first, float2 last)
-{
-    float4 rectangle = float4(first, last) *
-        frame.resolutionAndInvResolution.zwzw * 2.0 - 1.0;
-    float2 corners[4] = {rectangle.xy, rectangle.zy, rectangle.zw, rectangle.xw};
-    // The far end is a thousand times the near plane away, because there the
-    // corners of a tile lie far enough apart for a precise plane.
-    float3 ends[4];
-    uint corner;
-    [unroll]
-    for (corner = 0u; corner < 4u; ++corner)
-        ends[corner] = r5_unproject(frame.inverseViewProjection, corners[corner], 0.999);
-    R5TilePlanes planes;
-    [unroll]
-    for (corner = 0u; corner < 4u; ++corner)
-    {
-        float3 near = r5_unproject(frame.inverseViewProjection, corners[corner], 0.0);
-        float3 normal = normalize(cross(ends[corner] - near,
-            ends[(corner + 1u) & 3u] - ends[corner]));
-        float offset = -dot(normal, ends[corner]);
-        // The handedness of the projection decides where the normal points.
-        planes.sides[corner] = float4(normal, offset) *
-            (dot(normal, ends[(corner + 2u) & 3u]) + offset > 0.0 ? -1.0 : 1.0);
-    }
-    return planes;
-}
-
 // Finds the lights that can reach the pixels of each tile.
 [numthreads(64, 1, 1)]
 void cs_light_tiles(uint3 dispatchThread : SV_DispatchThreadID)

@@ -4427,6 +4427,227 @@ void ShadowMapsKeepTheirContents()
     device.expect("map drawn again without the wall", pixel, both);
 }
 
+std::vector<CapturedImage> CaptureFrame(ColorDevice& device)
+{
+    std::vector<CapturedImage> images;
+    device.core.request_capture();
+    device.render_image();
+    Require(device.core.take_capture(images), "no capture");
+    return images;
+}
+
+const CapturedImage& ImageOf(const std::vector<CapturedImage>& images, std::string_view source)
+{
+    const auto found = std::ranges::find(images, source, &CapturedImage::source);
+    Require(found != images.end(), "the capture has no " + std::string(source));
+    return *found;
+}
+
+// Whether the frame draws the shadow map with each state.
+std::array<bool, R5ShadowViewStates> DrawnShadowViews(const std::vector<CapturedImage>& images)
+{
+    const CapturedImage& views = ImageOf(images, R5CapturedShadowViews);
+    std::array<std::array<std::uint32_t, 2>, R5ShadowViewStates> states;
+    Require(views.bytes.size() == sizeof(states), "the states of the shadow maps have a wrong size");
+    std::memcpy(states.data(), views.bytes.data(), sizeof(states));
+    std::array<bool, R5ShadowViewStates> drawn;
+    std::ranges::transform(states, drawn.begin(),
+        [](const auto& state) { return state[0] != 0 && state[1] != 0; });
+    return drawn;
+}
+
+int DrawnShadowMaps(ColorDevice& device)
+{
+    return static_cast<int>(std::ranges::count(DrawnShadowViews(CaptureFrame(device)), true));
+}
+
+// The search for the shadow maps that a frame needs leaves out most of the pixels. Here the
+// CPU looks at all of them, in random scenes with lamps, small things, and hands.
+void ShadowViewsMatchTheirPixels()
+{
+    ColorDevice device;
+    constexpr int Width = 960;
+    constexpr int Height = 540;
+    device.window.pixel_extent = {Width, Height};
+    RequireStatus(device.core.begin_frame(device.window), Status::SwapchainRecreated, "no new swapchain");
+    device.publish_graph();
+    device.set_environment(DaylightScene());
+    look_along_z(device.frame, 1.6f, .9f);
+    device.frame.resolution_and_inverse = {Width, Height, 1.f / Width, 1.f / Height};
+    const auto material = device.core.create_sampled_opaque_material(device.create_solid({.5f, .5f, .5f}));
+
+    std::mt19937 random(3);
+    const auto between = [&random](float low, float high) {
+        return std::uniform_real_distribution<float>(low, high)(random);
+    };
+    using Vector = std::array<double, 3>;
+    const auto dot = [](const Vector& a, const Vector& b) {
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    const auto half = [](const std::byte* bytes) {
+        std::uint16_t value;
+        std::memcpy(&value, bytes, sizeof(value));
+        const double magnitude = std::ldexp((value & 0x3ff) + ((value >> 10 & 31) != 0 ? 1024 : 0),
+            std::max(value >> 10 & 31, 1) - 25);
+        return (value & 0x8000) != 0 ? -magnitude : magnitude;
+    };
+    const auto normal_at = [&](const std::byte* bytes) {
+        const double x = half(bytes), y = half(bytes + 2);
+        Vector normal = {x, y, 1. - std::abs(x) - std::abs(y)};
+        if (normal[2] < 0.)
+        {
+            normal[0] = (1. - std::abs(y)) * (x >= 0. ? 1. : -1.);
+            normal[1] = (1. - std::abs(x)) * (y >= 0. ? 1. : -1.);
+        }
+        const double length = std::sqrt(dot(normal, normal));
+        return Vector{normal[0] / length, normal[1] / length, normal[2] / length};
+    };
+    const auto unproject = [](const std::array<float, 16>& matrix, double x, double y, double depth) {
+        Vector result;
+        const auto row = [&](int index) {
+            return matrix[index * 4] * x + matrix[index * 4 + 1] * y +
+                matrix[index * 4 + 2] * (1. - depth) + matrix[index * 4 + 3];
+        };
+        for (int axis = 0; axis != 3; ++axis)
+            result[axis] = row(axis) / row(3);
+        return result;
+    };
+
+    int needed_views = 0, waiting_views = 0, rare_views = 0;
+    for (int scene = 0; scene != 40; ++scene)
+    {
+        device.draws.clear();
+        device.triangles.clear();
+        device.lights.clear();
+        device.local_shadows.clear();
+        const auto add_thing = [&](const Vector& center, float size, bool hands) {
+            device.add_draw(material, 1.f, 0xff000000u | random() % 0x1000000u,
+                R5GameplayShaderFamily::RigidOpaque, hands ?
+                    static_cast<std::uint32_t>(RenderDomain::Hud) : 0U);
+            for (auto& vertex : device.triangles.back())
+            {
+                for (std::size_t axis = 0; axis != 3; ++axis)
+                    vertex.position[axis] = static_cast<float>(center[axis]) + between(-size, size);
+                vertex.position[2] = std::max(vertex.position[2], .2f);
+            }
+        };
+        const auto place = [&](float x, float y, float z) { return Vector{x * z, y * z, z}; };
+        // Some large things, and many of a few pixels, each with another one or a part of
+        // the hands before it. Every second scene has only the small ones.
+        for (int thing = 0; scene % 2 == 0 && thing != 12; ++thing)
+        {
+            const float z = between(1.f, 30.f);
+            add_thing(place(between(-1.6f, 1.6f), between(-.9f, .9f), z), z * between(.05f, 1.f), false);
+        }
+        std::vector<Vector> small;
+        for (int thing = 0; thing != 120; ++thing)
+        {
+            const float x = between(-1.5f, 1.5f), y = between(-.85f, .85f), z = between(5.f, 30.f);
+            add_thing(small.emplace_back(place(x, y, z)), z * .006f, false);
+            const float near = between(.4f, 3.f);
+            const Vector before = place(x + between(-.006f, .006f), y + between(-.006f, .006f), near);
+            add_thing(before, near * .006f, thing % 3 == 0);
+            if (thing % 3 == 0)
+                small.push_back(before);
+        }
+        std::vector<FrameLight> lamps;
+        for (int index = 0; index != 13; ++index)
+        {
+            FrameLight& lamp = lamps.emplace_back();
+            lamp.type = index < 9 ? FrameLightType::Point : FrameLightType::Spot;
+            lamp.range = std::exp(between(-1.f, scene % 2 == 0 ? 2.5f : 1.f));
+            float length = 0.f;
+            for (float& axis : lamp.direction)
+            {
+                axis = between(-1.f, 1.f);
+                length += axis * axis;
+            }
+            const Vector& lit = small[random() % small.size()];
+            const float away = index % 3 == 0 ? .02f : between(.2f, .8f);
+            for (std::size_t axis = 0; axis != 3; ++axis)
+            {
+                lamp.direction[axis] /= std::sqrt(length);
+                lamp.position[axis] = static_cast<float>(lit[axis]) -
+                    lamp.direction[axis] * lamp.range * away + between(-.02f, .02f);
+            }
+            lamp.cone = between(.3f, 2.2f);
+            const auto tile = static_cast<std::uint32_t>(device.local_shadows.size() % 2);
+            if (lamp.type == FrameLightType::Point)
+                AddShadowedLight(device, lamp, r4_point_shadow_faces(lamp), tile);
+            else
+                AddShadowedLight(device, lamp, std::span(&lamp, 1), tile);
+        }
+
+        const std::vector<CapturedImage> images = CaptureFrame(device);
+        const auto drawn = DrawnShadowViews(images);
+        const CapturedImage& depths = ImageOf(images, "gameplay_rigid.depth");
+        const CapturedImage& albedos = ImageOf(images, "gameplay_rigid.albedo");
+        const CapturedImage& normals = ImageOf(images, "gameplay_rigid.normalGloss");
+        const CapturedImage& materials = ImageOf(images, "gameplay_rigid.material");
+        // Pixels that need a view for certain, and those that may, because of rounding.
+        std::array<int, R5ShadowViewStates> certain = {};
+        std::array<int, R5ShadowViewStates> possible = {};
+        for (std::size_t pixel = 0; pixel != std::size_t{Width} * Height; ++pixel)
+        {
+            float depth;
+            std::memcpy(&depth, depths.bytes.data() + pixel * 4, sizeof(depth));
+            if (depth >= 1.f)
+                continue;
+            const double x = (static_cast<double>(pixel % Width) + .5) / Width * 2. - 1.;
+            const double y = (static_cast<double>(pixel / Width) + .5) / Height * 2. - 1.;
+            const bool hands = std::to_integer<int>(albedos.bytes[pixel * 4 + 3]) > 64;
+            const Vector position = hands ?
+                unproject(device.frame.inverse_hud_view_projection, x, y, depth / .02) :
+                unproject(device.frame.inverse_view_projection, x, y, depth);
+            const Vector normal = normal_at(normals.bytes.data() + pixel * 8);
+            const Vector receiver = normal_at(materials.bytes.data() + pixel * 8 + 4);
+            std::size_t view = 0;
+            for (const FrameLight& lamp : lamps)
+            {
+                const std::size_t first = view;
+                view += lamp.type == FrameLightType::Point ? 6 : 1;
+                const Vector ray = {position[0] - lamp.position[0], position[1] - lamp.position[1],
+                    position[2] - lamp.position[2]};
+                const double distance = std::sqrt(dot(ray, ray));
+                const double facing = -std::min(dot(normal, ray), dot(receiver, ray)) / distance;
+                const auto count = [&](std::size_t index, double inside) {
+                    // How far the pixel is inside all limits.
+                    const double margin = std::min({1. - distance / (lamp.range * .95), facing, inside});
+                    certain[index] += margin > .003;
+                    possible[index] += margin > -.003;
+                };
+                if (distance > lamp.range)
+                    continue;
+                if (lamp.type == FrameLightType::Spot)
+                {
+                    const Vector axis = {lamp.direction[0], lamp.direction[1], lamp.direction[2]};
+                    count(first, dot(ray, axis) / distance - std::cos(lamp.cone * .5));
+                    continue;
+                }
+                for (std::size_t face = 0; face != 6; ++face)
+                {
+                    const std::size_t axis = face / 2;
+                    const double along = face % 2 == 0 ? ray[axis] : -ray[axis];
+                    count(first + face, (along - std::max(std::abs(ray[(axis + 1) % 3]),
+                        std::abs(ray[(axis + 2) % 3]))) / distance);
+                }
+            }
+        }
+        for (std::size_t view = 0; view != device.local_shadows.size(); ++view)
+        {
+            const std::string name = "scene " + std::to_string(scene) + ", view " + std::to_string(view) +
+                " with " + std::to_string(certain[view]) + " pixels";
+            Require(drawn[view] || certain[view] == 0, name + " has no shadow map");
+            Require(!drawn[view] || possible[view] != 0, name + " draws a map for nothing");
+            needed_views += drawn[view];
+            waiting_views += !drawn[view];
+            rare_views += drawn[view] && possible[view] < 20;
+        }
+    }
+    Log.write("shadow views: " + std::to_string(needed_views) + " needed, " +
+        std::to_string(waiting_views) + " not, " + std::to_string(rare_views) + " for a few pixels");
+    Require(needed_views > 200 && waiting_views > 200 && rare_views > 10, "the scenes test too little");
+}
+
 // The first frame of a level still runs the graph of the menu, and a frame can
 // fail. Maps that were due in such a frame must be drawn in the next one.
 void ShadowMapsOfLostFramesAreDrawnLater()
@@ -4572,22 +4793,6 @@ void PointLightsCastShadowsToAllSides()
     device.expect("face without a map", pixel, r4::surface(open, pixel.position(scene.depth)));
 }
 
-// How many shadow maps the frame draws.
-int DrawnShadowMaps(ColorDevice& device)
-{
-    std::vector<CapturedImage> images;
-    device.core.request_capture();
-    device.render_image();
-    Require(device.core.take_capture(images), "no capture");
-    const auto found = std::ranges::find(images, R5CapturedShadowViews, &CapturedImage::source);
-    Require(found != images.end(), "the capture has no states of the shadow maps");
-    std::array<std::array<std::uint32_t, 2>, R5ShadowViewStates> states;
-    Require(found->bytes.size() == sizeof(states), "the states of the shadow maps have a wrong size");
-    std::memcpy(states.data(), found->bytes.data(), sizeof(states));
-    return static_cast<int>(std::ranges::count_if(states,
-        [](const auto& state) { return state[0] != 0 && state[1] != 0; }));
-}
-
 // The map of a lamp in a cellar waits while the ground hides all that the lamp lights.
 // The first frame that sees the cellar draws it.
 void HiddenLampsDrawNoMaps()
@@ -4681,6 +4886,36 @@ void HiddenLampsDrawNoMaps()
             frame("the map stays", dark);
             redraw(1);
             frame("the wall is gone", lit);
+
+            add_wall();
+            frame("the wall is back", dark);
+            device.draws.pop_back();
+            // The ground has a hole of one pixel, which is not one of those that the first
+            // search looks at. This is all that the lamp lights in the picture.
+            const float x = pixel.position(0.f)[0];
+            const float y = pixel.position(0.f)[1];
+            const float right = 1.f / 320.f;
+            const float down = 1.f / 180.f;
+            for (const std::array<std::array<float, 2>, 3>& side :
+                {std::array<std::array<float, 2>, 3>{{{x - right, -99.f}, {x - right, 99.f}, {-99.f, 0.f}}},
+                    {{{x + right, -99.f}, {x + right, 99.f}, {99.f, 0.f}}},
+                    {{{-99.f, y - down}, {99.f, y - down}, {0.f, -99.f}}},
+                    {{{-99.f, y + down}, {99.f, y + down}, {0.f, 99.f}}}})
+            {
+                device.add_draw(opaque, .05f, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque,
+                    R5GameplayDrawCameraOnly, side);
+            }
+            const Image image = device.render_colors();
+            const auto shows = [&](int column, int row, const r4::Color& color) {
+                const auto& actual = image.at(column, row);
+                return device.matches({static_cast<int>(std::lround(actual[0] * 255.f)),
+                    static_cast<int>(std::lround(actual[1] * 255.f)),
+                    static_cast<int>(std::lround(actual[2] * 255.f))}, color);
+            };
+            Require(shows(300, 60, lit), name + ": the map of a single pixel is missing");
+            Require(shows(299, 60, ground) && shows(301, 60, ground) && shows(300, 59, ground) &&
+                    shows(300, 61, ground), name + ": the hole is wider than one pixel");
+            Require(DrawnShadowMaps(device) == 1, name + ": one pixel draws more than one map");
         }
     }
 }
@@ -8502,6 +8737,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("LightTilesKeepTheImage", LightTilesKeepTheImage);
     Run("ShadowMapsKeepTheirContents", ShadowMapsKeepTheirContents);
     Run("HiddenLampsDrawNoMaps", HiddenLampsDrawNoMaps);
+    Run("ShadowViewsMatchTheirPixels", ShadowViewsMatchTheirPixels);
     Run("ShadowMapsOfLostFramesAreDrawnLater", ShadowMapsOfLostFramesAreDrawnLater);
     Run("TransparentSurfacesMatchR4", TransparentSurfacesMatchR4);
     Run("DistortionMovesTheImageLikeR4", DistortionMovesTheImageLikeR4);
