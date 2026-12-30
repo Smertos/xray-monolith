@@ -186,13 +186,11 @@ namespace luabind { namespace detail {
 
     class class_rep;
 
-    // The registry of the state that was asked for last. All coroutines of a state have
-    // the same Lua registry, and a new state can get the address of a closed one.
-    static std::atomic<class_registry*> last_registry;
+    // A new state can get the addresses of a closed one.
+    static std::atomic<unsigned> closed_registries;
 
     class_registry::class_registry(lua_State* L)
-        : m_lua_registry(lua_topointer(L, LUA_REGISTRYINDEX))
-        , m_cpp_instance_metatable(create_cpp_instance_metatable(L))
+        : m_cpp_instance_metatable(create_cpp_instance_metatable(L))
         , m_cpp_class_metatable(create_cpp_class_metatable(L))
         , m_lua_instance_metatable(create_lua_instance_metatable(L))
         , m_lua_class_metatable(create_lua_class_metatable(L))
@@ -202,15 +200,17 @@ namespace luabind { namespace detail {
 
     class_registry::~class_registry()
     {
-        class_registry* self = this;
-        last_registry.compare_exchange_strong(self, nullptr);
+        ++closed_registries;
     }
 
     class_registry* class_registry::get_registry(lua_State* L)
     {
-        class_registry* const last = last_registry.load(std::memory_order_acquire);
-        if (last && last->m_lua_registry == lua_topointer(L, LUA_REGISTRYINDEX))
-            return last;
+        // Each thread remembers its last state. All coroutines of a state have the same Lua registry.
+        static thread_local struct { const void* state; unsigned closed; class_registry* registry; } last;
+        const void* const state = lua_topointer(L, LUA_REGISTRYINDEX);
+        const unsigned closed = closed_registries.load(std::memory_order_acquire);
+        if (last.state == state && last.closed == closed)
+            return last.registry;
 
         lua_pushstring(L, "__luabind_classes");
         lua_gettable(L, LUA_REGISTRYINDEX);
@@ -218,7 +218,7 @@ namespace luabind { namespace detail {
         lua_pop(L, 1);
 
         if (p)
-            last_registry.store(p, std::memory_order_release);
+            last = { state, closed, p };
         return p;
     }
 
