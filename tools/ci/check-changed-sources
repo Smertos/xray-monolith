@@ -18,6 +18,7 @@ import sys
 import time
 
 SOURCES_PER_HEADER = 2
+NOT_FOUND = re.compile(r"fatal error: (\S+): No such file")
 INCLUDE = re.compile(rb'^[ \t]*#[ \t]*include[ \t]*["<]([^">]+)[">]', re.M)
 
 
@@ -78,16 +79,22 @@ def main():
             print(f"{header}: {', '.join(sources) or 'no source of this build includes it'}")
             chosen.update(sources)
 
+    in_repository = {os.path.basename(path) for path in git("ls-files", "-z").split("\0")}
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(os.process_cpu_count()) as pool:
         jobs = {pool.submit(check, commands[path]): path for path in sorted(chosen)}
         for job in concurrent.futures.as_completed(jobs):
             code, errors, seconds = job.result()
+            missing = NOT_FOUND.search(errors)
+            if missing and os.path.basename(missing[1]) not in in_repository:
+                # The build generates it. If nothing does, the Clang build fails.
+                print(f"skipped, needs the generated {missing[1]}: {jobs[job]}")
+                continue
             print(f"{'FAILED' if code else 'ok':6} {seconds:5.1f} s  {jobs[job]}", flush=True)
             if code:
                 failed += 1
                 print(errors, flush=True)
-    print(f"{len(chosen)} sources checked, {failed} failed")
+    print(f"{len(chosen)} sources, {failed} failed")
     return 1 if failed else 0
 
 
