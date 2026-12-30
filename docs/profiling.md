@@ -108,9 +108,9 @@ Limits:
 ## Pixels per thread on Intel
 
 A thread of Intel Iris Xe has 128 registers for 16 pixels. If a pixel shader needs more,
-Mesa makes one for 8 pixels without a message, and every pixel costs more. `ps_surface`,
-which draws the opaque world, fits only with 16-bit floats, and uses 117 registers. A few
-more values that it keeps across the terrain layers can bring the 8 pixels back. `ps_deferred`,
+Mesa makes one for 8 pixels without a message, and every pixel costs more. `ps_solid`,
+which draws the opaque world, fits only with 16-bit floats. A few more values that it keeps
+across the terrain layers can bring the 8 pixels back. `ps_deferred`,
 which lights it, also just fits. Check them after a change to `rigid_surface.hlsl` or
 `deferred_light.hlsl`:
 

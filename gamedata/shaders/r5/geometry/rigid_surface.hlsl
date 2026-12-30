@@ -289,7 +289,7 @@ R5RigidVertexOutput vs_wet_occlusion(uint vertexIndex : SV_VertexID,
         frameData[0].wetViewProjection);
 }
 
-// Only decides which pixels exist. ps_surface must do the same for such a draw.
+// Only decides which pixels exist. ps_near_leaf must do the same for such a draw.
 void ps_cutout_depth(R5RigidVertexOutput input)
 {
     R5MaterialRecord material = materials[input.materialIndex];
@@ -493,10 +493,18 @@ float2 r5_parallax_uv(R5MaterialRecord material, uint samplerIndex,
         ((1.0 - amount) * (1.0 - smoothstep(fadeStart, fadeStop, viewDepth)));
 }
 
-// A near leaf already has its depth from ps_cutout_depth, so the test here only
-// rejects a transparent part at the same depth as a leaf. The margin keeps
-// rounding from opening holes. Callers pass a literal, which removes branches.
-R5GBufferOutput r5_surface(R5RigidVertexOutput input, bool nearLeaf)
+// The culling sorts the surfaces, so each kind has its own shader. Only a solid one can be
+// terrain, and it has no alpha test: with a clip() in the shader, the GPU writes the depth
+// only after it. A cutout has one, and can be a far tree or grass.
+static const uint R5_SOLID = 0u;
+static const uint R5_CUTOUT = 1u;
+// It already has its depth from ps_cutout_depth, so the test here only rejects a
+// transparent part at the same depth as a leaf. The margin keeps rounding from opening
+// holes.
+static const uint R5_NEAR_LEAF = 2u;
+
+// Callers pass a literal, which removes branches.
+R5GBufferOutput r5_surface(R5RigidVertexOutput input, uint kind)
 {
     R5MaterialRecord material = materials[input.materialIndex];
     uint textureIndex = NonUniformResourceIndex(material.baseTexture);
@@ -519,7 +527,7 @@ R5GBufferOutput r5_surface(R5RigidVertexOutput input, bool nearLeaf)
             materialSamplers[XRAY_R5_SAMPLER_CLAMP], input.lodUv1, 0.0);
         hemi = half(saturate(lightmap.a * material.hemiFactor));
     }
-    if (input.familyIndex == XRAY_R5_FAMILY_LOD)
+    if (kind != R5_SOLID && input.familyIndex == XRAY_R5_FAMILY_LOD)
     {
         float4 base1 = materialTextures[textureIndex].Sample(
             materialSamplers[samplerIndex], input.lodUv1);
@@ -538,7 +546,8 @@ R5GBufferOutput r5_surface(R5RigidVertexOutput input, bool nearLeaf)
             hemi = half(saturate(packedNormal.w * input.lodParameters.z));
         }
     }
-    clip(base.a - material.alphaReference + (nearLeaf ? 1.0 / 64.0 : 0.0));
+    if (kind != R5_SOLID)
+        clip(base.a - material.alphaReference + (kind == R5_NEAR_LEAF ? 1.0 / 64.0 : 0.0));
 
     half3 albedo = half3(base.rgb);
     half3 receiverNormal = worldNormal;
@@ -547,7 +556,7 @@ R5GBufferOutput r5_surface(R5RigidVertexOutput input, bool nearLeaf)
     // x, y, z along the tangent, the binormal and the normal.
     half3 bump = half3(0.0, 0.0, 1.0);
     bool bumped = false;
-    if (!nearLeaf && (material.flags & 0xffu) == 2u)
+    if (kind == R5_SOLID && (material.flags & 0xffu) == 2u)
     {
         // R4 deffer_impl_flat keeps the terrain hemisphere in the base alpha.
         hemi = half(base.a);
@@ -561,8 +570,8 @@ R5GBufferOutput r5_surface(R5RigidVertexOutput input, bool nearLeaf)
             bumped = true;
         }
     }
-    else if (input.familyIndex != XRAY_R5_FAMILY_LOD &&
-        input.familyIndex != XRAY_R5_FAMILY_DETAIL)
+    else if (kind == R5_SOLID || (input.familyIndex != XRAY_R5_FAMILY_LOD &&
+        input.familyIndex != XRAY_R5_FAMILY_DETAIL))
     {
         // R4 uber_deffer picks one shader for each of these combinations.
         bool detailed = near && material.detailTexture != XRAY_R5_INVALID_INDEX;
@@ -617,13 +626,18 @@ R5GBufferOutput r5_surface(R5RigidVertexOutput input, bool nearLeaf)
     return output;
 }
 
-R5GBufferOutput ps_surface(R5RigidVertexOutput input)
+R5GBufferOutput ps_solid(R5RigidVertexOutput input)
 {
-    return r5_surface(input, false);
+    return r5_surface(input, R5_SOLID);
+}
+
+R5GBufferOutput ps_cutout(R5RigidVertexOutput input)
+{
+    return r5_surface(input, R5_CUTOUT);
 }
 
 R5GBufferOutput ps_near_leaf(R5RigidVertexOutput input)
 {
-    return r5_surface(input, true);
+    return r5_surface(input, R5_NEAR_LEAF);
 }
 #endif

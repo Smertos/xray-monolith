@@ -3,7 +3,7 @@
   "kind": "graphics",
   "program": {
     "vertex": {"source": "r5/geometry/rigid_surface.hlsl", "entry": "vs_grass"},
-    "fragment": {"source": "r5/geometry/rigid_surface.hlsl", "entry": "ps_surface"}
+    "fragment": {"source": "r5/geometry/rigid_surface.hlsl", "entry": "ps_cutout"}
   },
   "work": {
     "source": "builtin.draw_stream.grass",
