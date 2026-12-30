@@ -1401,6 +1401,8 @@ bool VulkanCore::create_device()
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
         .pNext = &enabled_vulkan11,
         .features = {
+            // Only for SV_PrimitiveID in pixel shaders.
+            .geometryShader = supported_features.features.geometryShader,
             .dualSrcBlend = VK_TRUE,
             .multiDrawIndirect = VK_TRUE,
             .drawIndirectFirstInstance = VK_TRUE,
@@ -5069,6 +5071,10 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         upload.resources.push_back({segment.source, upload.buffer, segment.offset, segment.size});
     upload.resources.push_back({"builtin.scene.skinnedVertices",
         skinned_vertices_[frame_index_].buffer, 0, VK_WHOLE_SIZE});
+    // Without a mesh there is no index buffer, and nothing reads this.
+    const VkBuffer indices = canonical_geometry_arena_.index_buffer();
+    upload.resources.push_back({"builtin.scene.indices",
+        indices != VK_NULL_HANDLE ? indices : upload.buffer, 0, VK_WHOLE_SIZE});
 
     const R5RenderGraphVulkanLayoutGeneration* generation =
         render_graph_layouts_ ? render_graph_layouts_->active() : nullptr;

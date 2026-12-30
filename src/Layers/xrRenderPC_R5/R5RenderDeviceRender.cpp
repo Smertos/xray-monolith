@@ -586,6 +586,7 @@ struct R5RenderDeviceRender::Impl
             {"builtin.environment.visorCracks", "texture2d<environment>"},
             {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
             {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
+            {"builtin.scene.indices", "byte_address_buffer"},
             {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
             {"builtin.scene.grassBlades", "storage_buffer<R5GrassBlade>"},
             {"builtin.scene.grassBatches", "storage_buffer<R5GrassBatch>"},
