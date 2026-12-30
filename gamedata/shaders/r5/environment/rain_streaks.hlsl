@@ -67,7 +67,7 @@ R5RainOutput ps_rain(R5RainVertex input)
 {
     R5FrameData frame = frameData[0];
     float2 uv = input.uvFlip > 0.5 ? 1.0 - input.uv : input.uv;
-    float4 texel = rainTexture.Sample(materialSamplers[0], uv);
+    float4 texel = rainTexture.Sample(materialSamplers[XRAY_R5_SAMPLER_LINEAR], uv);
     float alpha = saturate(texel.a * input.alpha);
     R5RainOutput output;
     output.sceneColor = float4(frame.rainColorAndDensity.rgb * texel.rgb, alpha);

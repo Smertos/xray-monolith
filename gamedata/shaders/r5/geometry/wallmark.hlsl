@@ -64,7 +64,7 @@ R5WallmarkVertexOutput vs_wallmark(uint vertexIndex : SV_VertexID,
                 r5_pull_physical_normal(geometry, vertexIndex)));
         output.uv = r5_pull_physical_uv0(geometry, vertexIndex);
         output.age = 0.0;
-        output.samplerIndex = 0u;
+        output.samplerIndex = XRAY_R5_SAMPLER_LINEAR;
     }
     output.position = mul(frame.viewProjection, float4(worldPosition, 1.0));
     // R4 r__wallmark_shift_pp moves the projection of the whole pass.
