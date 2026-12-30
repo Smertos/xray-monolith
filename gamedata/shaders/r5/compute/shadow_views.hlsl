@@ -104,7 +104,7 @@ void cs_shadow_views_find(uint3 dispatchThread : SV_DispatchThreadID)
             if (r5_is_sky(depth))
                 continue;
             float2 uv = (float2(x, y) + 0.5) * frame.resolutionAndInvResolution.zw;
-            float3 position = r5_world_position(frame,
+            float3 position = r5_lit_position(frame,
                 r5_decode_draw_domain(gbufferAlbedo.Load(pixel).a), uv * 2.0 - 1.0, depth);
             for (lightIndex = 0u; lightIndex < lightCount; ++lightIndex)
             {

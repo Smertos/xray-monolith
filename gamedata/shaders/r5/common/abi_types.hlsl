@@ -247,6 +247,19 @@ float3 r5_world_position(R5FrameData frame, uint domain, float2 ndc,
     return r5_unproject(frame.inverseViewProjection, ndc, depth);
 }
 
+// Where R4 lights a pixel. Its G-buffer keeps only the view depth, and it finds the
+// rest with the projection of the world, also for the hands. Their field of view is
+// narrower, so the hands lie farther from the middle of the view here. The game moves
+// the lights that they hold in the same way (Device.hud_to_world).
+float3 r5_lit_position(R5FrameData frame, uint domain, float2 ndc, float depth)
+{
+    float3 position = r5_world_position(frame, domain, ndc, depth);
+    if (domain == XRAY_R5_DRAW_DOMAIN_WORLD)
+        return position;
+    float4 clip = mul(frame.viewProjection, float4(position, 1.0));
+    return r5_unproject(frame.inverseViewProjection, ndc, clip.z / clip.w);
+}
+
 struct R5GeometryRecord
 {
     uint positionOffsetBytes;
