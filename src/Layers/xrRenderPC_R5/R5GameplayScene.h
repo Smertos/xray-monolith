@@ -324,25 +324,39 @@ struct R5GpuGeometryRecord
     std::uint64_t vertex_address = 0;
 };
 
+inline constexpr std::uint16_t R5GpuNoTexture = 0xffffU;
+
 struct R5GpuMaterialRecord
 {
-    std::array<std::uint32_t, 8> texture_and_sampler = {};
-    std::array<std::uint32_t, 9> terrain_textures = {};
-    float material_coordinate = 0;
-    std::uint32_t light_texture = R5GameplayInvalidIndex;
-    std::uint32_t padding = 0;
+    std::uint16_t base_texture = 0;
+    std::uint16_t normal_texture = R5GpuNoTexture;
+    std::uint16_t normal_error_texture = R5GpuNoTexture;
+    std::uint16_t lightmap_texture = R5GpuNoTexture;
+    std::uint16_t detail_texture = R5GpuNoTexture;
+    std::uint16_t detail_normal_texture = R5GpuNoTexture;
+    std::uint16_t detail_normal_error_texture = R5GpuNoTexture;
+    std::uint16_t light_texture = R5GpuNoTexture;
+    // Color and normal of each terrain layer.
+    std::array<std::array<std::uint16_t, 2>, 4> terrain_layers = {};
+    // R4MaterialRecipe, R5GpuMaterial*, and r5_packed_material in the upper 8 bits.
     std::uint32_t flags = 0;
-    std::uint32_t alpha_mode = 0;
-    float alpha_reference = 0;
     float detail_scale = 1;
-    float parallax_height = 0;
-    float gloss_factor = 0;
-    float hemi_factor = 1;
-    float emissive_light = 0;
+    std::array<std::uint32_t, 2> padding = {};
 };
 
-inline constexpr std::uint32_t R5GpuMaterialRecipeMask = 0xffU;
 inline constexpr std::uint32_t R5GpuMaterialLightmapped = 1U << 8U;
+inline constexpr std::uint32_t R5GpuMaterialRelief = 1U << 9U;
+// Only the engine reads this one. The draws carry it to the shaders.
+inline constexpr std::uint32_t R5GpuMaterialCutout = 1U << 10U;
+
+// What the G-buffer keeps of a material: 5 bits for its coordinate, as R4, and 2 for its own
+// light, which has the four values of r4_emissive_light. common/surface.hlsl reads it.
+constexpr std::uint32_t r5_packed_material(float coordinate, float emissive_light) noexcept
+{
+    const std::uint32_t light =
+        emissive_light < 0.f ? 3U : emissive_light > 1.f ? 2U : emissive_light > 0.f ? 1U : 0U;
+    return static_cast<std::uint32_t>(coordinate * (31.f / 1.333333333f) + .5f) | light << 5U;
+}
 
 struct R5GpuLightRecord
 {
@@ -464,7 +478,7 @@ struct R5GpuGrassBatch
 {
     std::uint64_t vertex_address = 0;
     std::uint32_t base_texture = 0;
-    float material_coordinate = 0.f;
+    float packed_material = 0.f;
     std::array<float, 4> wind = {};
     std::array<float, 4> wave = {};
 };
@@ -550,9 +564,9 @@ constexpr R5GpuDrawRecord r5_gpu_draw(const R5SceneDraw& draw, std::uint64_t ver
     const R5GpuMaterialRecord& material) noexcept
 {
     return {vertex_address, draw.instance_index | draw.material_index << 16U, draw.flags,
-        material.texture_and_sampler[0] | draw.family_index << 16U |
-            (material.alpha_mode != 0 ? R5GpuSurfaceCutout : 0U) |
-            (material.parallax_height != 0.f ? R5GpuSurfaceRelief : 0U),
+        material.base_texture | draw.family_index << 16U |
+            ((material.flags & R5GpuMaterialCutout) != 0 ? R5GpuSurfaceCutout : 0U) |
+            ((material.flags & R5GpuMaterialRelief) != 0 ? R5GpuSurfaceRelief : 0U),
         draw.first_index, draw.index_count, draw.vertex_offset};
 }
 
@@ -865,7 +879,7 @@ static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuGrassBlade) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuGrassBatch) == 48);
 static_assert(sizeof(xray::render::r5::R5GpuIndirectDraw) == 16);
-static_assert(sizeof(xray::render::r5::R5GpuMaterialRecord) == 112);
+static_assert(sizeof(xray::render::r5::R5GpuMaterialRecord) == 48);
 static_assert(sizeof(xray::render::r5::R5GpuLightRecord) == 64);
 static_assert(sizeof(xray::render::r5::R5GpuLocalShadowRecord) == 128);
 static_assert(sizeof(xray::render::r5::R5CanonicalVertex) == 48);

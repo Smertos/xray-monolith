@@ -982,11 +982,11 @@ bool packs_draws_for_the_gpu()
         .family_index = static_cast<std::uint32_t>(R5GameplayShaderFamily::Particle),
         .flags = R5GameplayDrawLevel | 63U << 22U};
     R5GpuMaterialRecord material;
-    material.texture_and_sampler[0] = 16'383;
+    material.base_texture = 16'383;
     const R5GpuDrawRecord solid = r5_gpu_draw(draw, 0x1234'5678'9abc'def0U, material);
-    material.alpha_mode = 1;
+    material.flags = R5GpuMaterialCutout;
     const std::uint32_t cutout = r5_gpu_draw(draw, 0, material).surface;
-    material.parallax_height = .0156f;
+    material.flags |= R5GpuMaterialRelief;
     const std::uint32_t relief = r5_gpu_draw(draw, 0, material).surface;
     return expect(solid.vertex_address == 0x1234'5678'9abc'def0U &&
                    solid.instance_and_material == 0xffff'ffffU && solid.flags == draw.flags &&

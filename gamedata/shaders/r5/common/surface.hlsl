@@ -10,9 +10,7 @@ struct R5SurfaceData
     float3 receiverNormal;
     float gloss;
     float hemi;
-    float materialCoordinate;
-    // Constant that replaces the accumulated sun light; see emissiveLight.
-    float emissiveLight;
+    float packedMaterial;
 };
 
 float2 r5_encode_normal_octahedron(float3 normal)
@@ -47,18 +45,6 @@ struct R5PackedSurface
 
 static const float R5_MATERIAL_STEPS = 31.0 / 1.333333333;
 
-// The light has the four values of r4_emissive_light.
-uint r5_pack_emissive(float light)
-{
-    return light < 0.0 ? 3u : (light > 1.0 ? 2u : (light > 0.0 ? 1u : 0u));
-}
-
-float r5_pack_material(float materialCoordinate, float emissiveLight)
-{
-    return float(uint(materialCoordinate * R5_MATERIAL_STEPS + 0.5) |
-        r5_pack_emissive(emissiveLight) << 5u) / 255.0;
-}
-
 R5PackedSurface r5_pack_surface(R5SurfaceData surface)
 {
     R5PackedSurface packed;
@@ -68,7 +54,7 @@ R5PackedSurface r5_pack_surface(R5SurfaceData surface)
     packed.material.rg =
         (r5_encode_normal_octahedron(surface.receiverNormal) * 127.0 + 127.0) / 255.0;
     packed.material.b = surface.hemi;
-    packed.material.a = r5_pack_material(surface.materialCoordinate, surface.emissiveLight);
+    packed.material.a = surface.packedMaterial;
     return packed;
 }
 
