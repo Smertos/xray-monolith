@@ -48,6 +48,21 @@ enough memory for its copy. The main menu has only `final.png`.
   per second, and the parts of the 20 slowest ones. It pauses while another window is
   active. `slowest_loading_frames` has the ones that the loading screen hid, also the
   first 60 of a level. They are long on purpose, and the player does not see them.
+  With an Intel GPU and the i915 driver of Linux, `history` also tells how fast the GPU
+  ran. Other systems and drivers do not have these fields.
+  - `gpu_clock_maximum_mhz`: the highest clock of the chip.
+  - `gpu_clock_mhz_oldest_first`: the clock in each frame of `frame_ms_oldest_first`. 0
+    means that the GPU slept, and null that it was not known yet.
+  - `gpu_limits_in_frames`: how many frames each limit was active in. The names are those
+    of the driver: `pl1` and `pl2` are the long and the short power limit, `pl4` the peak
+    power, `thermal` and `prochot` heat, `ratl` a long time of heat, `vr_tdc` and
+    `vr_thermalert` the voltage supply. `maximum_lowered` means that a program or the user
+    has set a lower maximum than the chip has.
+  - A slowest frame has `gpu_clock_mhz`, `gpu_requested_mhz` and `gpu_limits`. If the driver
+    requested much more than the GPU ran at, something held it back.
+
+  The clock is read five times a second, so a frame has a value up to 0.2 seconds old, and
+  a change that lasts less can be missing. `rs_stats` shows the newest value.
 - `settings_changed`: console variables that differ from the start of the program
 - `shadow_maps`: each view of a lamp that has a place in the shadow atlas, with its
   light, range and size. `drawn` says why the frame drew it again, and is null for a map
@@ -78,7 +93,9 @@ cd appdata/captures && cd "$(ls -t | head -1)"
 
 # The worst frames, and the part of each that took longest.
 jq -r '.history.slowest_frames[] | . as $f | [.seconds_ago, .total_ms, .gpu_ms,
-    ($f | del(.seconds_ago, .total_ms, .gpu_ms) | to_entries | sort_by(-.value)[:4]
+    (.gpu_clock_mhz // "-"), ((.gpu_limits // []) | join(",")),
+    ($f | del(.seconds_ago, .total_ms, .gpu_ms, .gpu_clock_mhz, .gpu_requested_mhz, .gpu_limits)
+        | to_entries | sort_by(-.value)[:4]
         | map("\(.key)=\(.value)") | join(" "))] | @tsv' capture.json
 
 # The most expensive render-graph nodes.

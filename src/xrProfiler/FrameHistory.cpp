@@ -22,6 +22,7 @@ void FrameHistory::begin_frame(Clock::time_point now) noexcept
     if (started_)
     {
         current_.total_ms = std::chrono::duration<float, std::milli>(now - begin_).count();
+        current_.gpu_clock = gpu_clock();
         frames_[count_ % Capacity] = current_;
         ++count_;
     }

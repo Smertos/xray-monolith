@@ -9,14 +9,17 @@
 #include "../../xrEngine/XR_IOConsole.h"
 #include "../../xrImageCodec/ImageCodec.h"
 #include "../../xrProfiler/FrameHistory.h"
+#include "../../xrProfiler/GpuClock.h"
 
 #include <algorithm>
 #include <array>
 #include <bitset>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 
 extern const char* const xray_source_commit;
@@ -114,7 +117,29 @@ void write_settings(CaptureJson& json)
     json.compact(false);
 }
 
-void write_history(CaptureJson& json)
+// When every pass takes longer at the same time, this tells whether the GPU ran slower.
+void write_gpu_clock(CaptureJson& json, const std::vector<profiler::FrameTimes>& frames,
+    const profiler::GpuClockFiles& files)
+{
+    std::vector<float> clocks;
+    std::map<std::string, std::int64_t> limited_frames;
+    for (const profiler::FrameTimes& frame : frames)
+    {
+        clocks.push_back(frame.gpu_clock.known ? static_cast<float>(frame.gpu_clock.mhz) : std::nanf(""));
+        for (const std::string& limit : files.limit_names(frame.gpu_clock))
+            ++limited_frames[limit];
+    }
+    json.integer("gpu_clock_maximum_mhz", files.maximum_mhz());
+    json.numbers("gpu_clock_mhz_oldest_first", clocks);
+    json.compact(true);
+    json.begin_object("gpu_limits_in_frames");
+    for (const auto& [limit, count] : limited_frames)
+        json.integer(limit, count);
+    json.end_object();
+    json.compact(false);
+}
+
+void write_history(CaptureJson& json, const profiler::GpuClockFiles* gpu_clock_files)
 {
     const std::vector<profiler::FrameTimes> frames = profiler::frame_history().frames();
     std::vector<float> totals;
@@ -150,6 +175,15 @@ void write_history(CaptureJson& json)
                 json.number("gpu_ms", frame.gpu_ms);
             else
                 json.null("gpu_ms");
+            if (gpu_clock_files && frame.gpu_clock.known)
+            {
+                json.integer("gpu_clock_mhz", frame.gpu_clock.mhz);
+                json.integer("gpu_requested_mhz", frame.gpu_clock.requested_mhz);
+                json.begin_array("gpu_limits");
+                for (const std::string& limit : gpu_clock_files->limit_names(frame.gpu_clock))
+                    json.text({}, limit);
+                json.end_array();
+            }
             for (std::size_t phase = 0; phase != profiler::PhaseCount; ++phase)
             {
                 if (frame.phase_ms[phase] > 0)
@@ -162,6 +196,8 @@ void write_history(CaptureJson& json)
     json.begin_object("history");
     json.integer("frames", static_cast<std::int64_t>(frames.size()));
     json.numbers("frame_ms_oldest_first", totals);
+    if (gpu_clock_files)
+        write_gpu_clock(json, frames, *gpu_clock_files);
     json.compact(true);
     write_slowest("slowest_frames", false, SlowestFrames);
     write_slowest("slowest_loading_frames", true, SlowestLoadingFrames);
@@ -482,7 +518,7 @@ void R5CaptureWriter::start(const VulkanCore& core, std::vector<CapturedImage> i
         write_game(json);
         write_memory(json, core, job->images);
         write_render_times(json, core);
-        write_history(json);
+        write_history(json, core.gpu_clock_files());
         write_settings(json);
         write_shadow_maps(json, shadow_maps, waiting_maps);
         json.numbers("sun_shadow_maps_read", sun_shares);

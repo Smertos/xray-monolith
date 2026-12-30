@@ -1,4 +1,4 @@
-add_library(xrProfiler STATIC FrameHistory.cpp FrameHistory.h Profiler.cpp Profiler.h)
+add_library(xrProfiler STATIC FrameHistory.cpp FrameHistory.h GpuClock.cpp GpuClock.h Profiler.cpp Profiler.h)
 xray_apply_target_defaults(xrProfiler)
 
 if(XRAY_ENABLE_TRACY)

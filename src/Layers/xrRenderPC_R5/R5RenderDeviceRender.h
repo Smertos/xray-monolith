@@ -35,6 +35,10 @@ struct WorldPipelineCompatibility;
 struct WorldPipelineHandle;
 }
 }
+namespace xray::profiler
+{
+class GpuClockFiles;
+}
 
 // r2_sun_quality and -smap.
 xray::render::r5::R5SunQualitySettings r5_selected_sun_quality();
@@ -138,6 +142,7 @@ public:
     bool recording_active() const noexcept;
     std::uint64_t gameplay_frames_drawn() const noexcept;
     const xray::render::r5::FrameStatisticsSnapshot* frame_statistics() const noexcept;
+    const xray::profiler::GpuClockFiles* gpu_clock_files() const noexcept;
     IRender_Target* render_target() noexcept;
     u32 render_target_width() const noexcept;
     u32 render_target_height() const noexcept;

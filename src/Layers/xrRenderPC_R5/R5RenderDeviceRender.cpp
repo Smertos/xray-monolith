@@ -1381,6 +1381,11 @@ R5RenderDeviceRender::frame_statistics() const noexcept
     return m_impl->core ? &m_impl->core->frame_statistics() : nullptr;
 }
 
+const xray::profiler::GpuClockFiles* R5RenderDeviceRender::gpu_clock_files() const noexcept
+{
+    return m_impl->core ? m_impl->core->gpu_clock_files() : nullptr;
+}
+
 IRender_Target* R5RenderDeviceRender::render_target() noexcept
 {
     return &m_impl->target;
