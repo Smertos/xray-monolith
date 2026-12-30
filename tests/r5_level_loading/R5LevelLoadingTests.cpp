@@ -859,7 +859,6 @@ void grass_grows_beside_the_level(Renderer& renderer)
     header.aabb.set(-70.f, -70.f, -70.f, 70.f, 70.f, 70.f);
     space.Create(corners.data(), ground.data(), header, nullptr);
     g_pGameLevel = level;
-    Device.Statistic = xr_new<CStats>();
 
     require(renderer.load("meadow") == 0, "the meadow lost a visual");
     Fmatrix view;
@@ -1304,6 +1303,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
     g_SpatialSpace->initialize(bounds);
 
     Renderer renderer;
+    Device.Statistic = xr_new<CStats>();
     if (!stock)
     {
         the_shaders_of_the_game_are_ready_before_its_graph(renderer);
