@@ -704,6 +704,27 @@ bool compiles_json_driven_gameplay_abi_matrix()
             return false;
         }
     }
+    // A driver keeps every output of a pipeline without a pixel shader, and the work for it.
+    std::size_t depth_only_count = 0U;
+    for (const R5RenderGraphShaderArtifact& artifact : artifacts)
+    {
+        if (artifact.stages.size() != 1U || artifact.stages[0].stage != R5ShaderStage::Vertex)
+            continue;
+        ++depth_only_count;
+        if (!expect(std::ranges::none_of(artifact.stages[0].metadata.interface_variables,
+                        [](const R5SpirvInterfaceVariable& variable) {
+                            return variable.storage_class == R5SpirvStorageClass::Output; }),
+                "a vertex shader without a pixel shader must write only the position"))
+        {
+            std::cerr << artifact.node_id << '\n';
+            return false;
+        }
+    }
+    if (!expect(depth_only_count == 5U,
+                "the lamps, the clear of their maps, and three sun cascades need no pixel shader"))
+    {
+        return false;
+    }
     if (!expect(stage_count == 79U,
                 "the JSON matrix must compile twenty compute and thirty-four graphics programs"))
     {

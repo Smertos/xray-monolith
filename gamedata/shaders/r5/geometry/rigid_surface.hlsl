@@ -243,6 +243,27 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
 {
     return r5_rigid_vertex(indirectVertex, draws[visibleDrawIndex]);
 }
+
+#ifdef XRAY_R5_BINDING_materials
+typedef R5RigidVertexOutput R5CasterVertexOutput;
+#else
+// Opaque casters have no pixel shader. A driver removes only outputs that it can
+// compare with the inputs of one, and what they need is most of the work.
+struct R5CasterVertexOutput
+{
+    float4 position : SV_Position;
+};
+#endif
+
+R5CasterVertexOutput r5_caster_vertex(R5RigidVertexOutput surface, float4 position)
+{
+    R5CasterVertexOutput output;
+#ifdef XRAY_R5_BINDING_materials
+    output = surface;
+#endif
+    output.position = position;
+    return output;
+}
 #endif
 
 #if defined(XRAY_R5_BINDING_dynamicGeometries) && defined(XRAY_R5_BINDING_materialTextures)
@@ -285,38 +306,33 @@ void ps_rain_occlusion(R5RigidVertexOutput input)
 #endif
 
 #if defined(XRAY_R5_BINDING_dynamicGeometries) && defined(XRAY_R5_BINDING_sunShadowData)
-R5RigidVertexOutput r5_sun_shadow_vertex(uint indirectVertex,
-    uint visibleDrawIndex, uint cascadeIndex)
+R5CasterVertexOutput r5_sun_shadow_vertex(uint indirectVertex,
+    uint visibleDrawIndex, float4x4 viewProjection)
 {
-    R5RigidVertexOutput output = vs_rigid(indirectVertex, visibleDrawIndex);
-    if (cascadeIndex == 0u)
-        output.position = mul(sunShadowData[0].viewProjection0,
-            float4(output.worldPosition, 1.0));
-    else if (cascadeIndex == 1u)
-        output.position = mul(sunShadowData[0].viewProjection1,
-            float4(output.worldPosition, 1.0));
-    else
-        output.position = mul(sunShadowData[0].viewProjection2,
-            float4(output.worldPosition, 1.0));
-    return output;
+    R5RigidVertexOutput surface = vs_rigid(indirectVertex, visibleDrawIndex);
+    return r5_caster_vertex(surface,
+        mul(viewProjection, float4(surface.worldPosition, 1.0)));
 }
 
-R5RigidVertexOutput vs_sun_shadow0(uint indirectVertex : SV_VertexID,
+R5CasterVertexOutput vs_sun_shadow0(uint indirectVertex : SV_VertexID,
     uint visibleDrawIndex : SV_InstanceID)
 {
-    return r5_sun_shadow_vertex(indirectVertex, visibleDrawIndex, 0u);
+    return r5_sun_shadow_vertex(indirectVertex, visibleDrawIndex,
+        sunShadowData[0].viewProjection0);
 }
 
-R5RigidVertexOutput vs_sun_shadow1(uint indirectVertex : SV_VertexID,
+R5CasterVertexOutput vs_sun_shadow1(uint indirectVertex : SV_VertexID,
     uint visibleDrawIndex : SV_InstanceID)
 {
-    return r5_sun_shadow_vertex(indirectVertex, visibleDrawIndex, 1u);
+    return r5_sun_shadow_vertex(indirectVertex, visibleDrawIndex,
+        sunShadowData[0].viewProjection1);
 }
 
-R5RigidVertexOutput vs_sun_shadow2(uint indirectVertex : SV_VertexID,
+R5CasterVertexOutput vs_sun_shadow2(uint indirectVertex : SV_VertexID,
     uint visibleDrawIndex : SV_InstanceID)
 {
-    return r5_sun_shadow_vertex(indirectVertex, visibleDrawIndex, 2u);
+    return r5_sun_shadow_vertex(indirectVertex, visibleDrawIndex,
+        sunShadowData[0].viewProjection2);
 }
 
 #endif
@@ -344,7 +360,7 @@ void ps_shadow_caster(R5RigidVertexOutput input)
 #if defined(XRAY_R5_BINDING_dynamicGeometries) && defined(XRAY_R5_BINDING_localShadows)
 struct R5LocalShadowVertexOutput
 {
-    R5RigidVertexOutput surface;
+    R5CasterVertexOutput surface;
     // All tiles share one viewport, so each draw stops at the sides of its own.
     float4 tileSides : SV_ClipDistance0;
 };
@@ -353,16 +369,16 @@ R5LocalShadowVertexOutput vs_local_shadow(uint indirectVertex : SV_VertexID,
     uint visibleDrawIndex : SV_InstanceID)
 {
     R5LocalShadowVertexOutput output;
-    output.surface = vs_rigid(indirectVertex, visibleDrawIndex);
+    R5RigidVertexOutput surface = vs_rigid(indirectVertex, visibleDrawIndex);
     R5LocalShadowRecord shadow = localShadows[
         draws[visibleDrawIndex].flags >> XRAY_R5_DRAW_SHADOW_SHIFT];
     float4 clip = mul(shadow.viewProjection,
-        float4(output.surface.worldPosition, 1.0));
+        float4(surface.worldPosition, 1.0));
     output.tileSides = float4(clip.w - clip.x, clip.w + clip.x,
         clip.w - clip.y, clip.w + clip.y);
     clip.xy = clip.xy * shadow.atlasTransform.xy +
         clip.w * shadow.atlasTransform.zw;
-    output.surface.position = clip;
+    output.surface = r5_caster_vertex(surface, clip);
     return output;
 }
 #endif
