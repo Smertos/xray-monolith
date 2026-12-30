@@ -1254,7 +1254,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       descriptor_matches(*rigid_fragment, "materialTextures", 1U, 0U) &&
                       descriptor_matches(*rigid_fragment, "materialSamplers", 1U, 16U),
                   "materials must use an unbounded image table and bounded sampler table") &&
-           expect(cull_compute && cull_compute->descriptors.size() == 15U &&
+           expect(cull_compute && cull_compute->descriptors.size() == 10U &&
                       cull_compute->push_constants.size() == 1U,
                   "culling must retain shared inputs, graph outputs, and small execution constants") &&
            expect(sun_cull_compute &&

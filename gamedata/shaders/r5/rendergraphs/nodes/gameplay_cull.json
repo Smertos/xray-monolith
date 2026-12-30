@@ -51,26 +51,6 @@
     "nearSolidDrawCount": {
       "type": "storage_buffer<uint>",
       "binding": {"class": "storage_buffer", "visibility": ["compute"]}
-    },
-    "nearLeafIndirectDraws": {
-      "type": "draw_stream<near_leaves>",
-      "binding": {"class": "storage_buffer", "visibility": ["compute"]}
-    },
-    "nearLeafDrawCount": {
-      "type": "storage_buffer<uint>",
-      "binding": {"class": "storage_buffer", "visibility": ["compute"]}
-    },
-    "farLeafDraws": {
-      "type": "storage_buffer<R5DrawRecord>",
-      "binding": {"class": "storage_buffer", "visibility": ["compute"]}
-    },
-    "farLeafDepths": {
-      "type": "storage_buffer<float>",
-      "binding": {"class": "storage_buffer", "visibility": ["compute"]}
-    },
-    "farLeafDrawCount": {
-      "type": "storage_buffer<uint>",
-      "binding": {"class": "storage_buffer", "visibility": ["compute"]}
     }
   }
 }
