@@ -413,6 +413,36 @@ void ParticlesStartWithRandomFrames()
     Require(frames.count(127) > 120U && frames.count(892) > 120U,
         "half of the particles must run backwards");
 }
+// The game goes on without an effect that does not exist.
+void UnknownEffectsShowNothingAndEnd()
+{
+    const ParticleLibrary library({}, {});
+    Require(!ParticleSystem::create(library, "a\\typo"), "an unknown effect was found");
+    const auto system = ParticleSystem::create_empty("a\\typo");
+    // The game searches for running effects by name, and removes those with a limit.
+    Require(system->name() == "a\\typo" && system->time_limit() > 0.f && !system->playing(),
+        "wrong state before the start");
+    const auto end = [&] {
+        for (int step = 0; step != 10; ++step)
+            system->on_frame(StepMs, nullptr);
+        Require(!system->playing(), "the effect did not end");
+    };
+    Fmatrix place;
+    place.translate(1.f, 2.f, 3.f);
+    system->update_parent(place, {}, true);
+    system->set_hud(true);
+    system->play();
+    Require(system->playing() && system->particle_count() == 0U, "wrong state after the start");
+    end();
+    Fbox bounds = system->bounds();
+    Require(bounds.is_valid() && bounds.contains(place.c), "wrong place");
+    system->play();
+    system->stop(true);
+    end();
+    system->play();
+    system->stop(false);
+    Require(!system->playing(), "the effect did not stop");
+}
 } // namespace r5_particle_tests
 
 int R5ParticleTests(int, char**)
@@ -425,5 +455,6 @@ int R5ParticleTests(int, char**)
     ChildrenWithoutAnEndAreSkipped();
     ParticlesCollideWithTheLevel();
     ParticlesStartWithRandomFrames();
+    UnknownEffectsShowNothingAndEnd();
     return EXIT_SUCCESS;
 }

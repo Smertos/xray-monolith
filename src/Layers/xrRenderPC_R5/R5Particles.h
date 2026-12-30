@@ -98,6 +98,8 @@ class ParticleSystem final
 public:
     // Null for an unknown name.
     static std::unique_ptr<ParticleSystem> create(const ParticleLibrary& library, LPCSTR name);
+    // Stands for an unknown name: shows nothing and soon ends.
+    static std::unique_ptr<ParticleSystem> create_empty(LPCSTR name);
 
     void play();
     void stop(bool deferred);

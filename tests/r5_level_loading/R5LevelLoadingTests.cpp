@@ -552,6 +552,24 @@ void a_level_releases_the_textures_of_the_last_one(Renderer& renderer)
     renderer.render.set_texture_retention(std::chrono::seconds(30));
 }
 
+// CParticlesObject and all its users expect an effect for each name.
+void unknown_particles_do_not_end_the_game(Renderer& renderer)
+{
+    warnings.clear();
+    for (LPCSTR name : {"a\\typo", "a\\typo", "", static_cast<LPCSTR>(nullptr)})
+    {
+        IRenderVisual* visual = renderer.render.model_CreateParticles(name);
+        IParticleCustom* particles = smart_cast<IParticleCustom*>(visual);
+        require(particles && particles->GetTimeLimit() > 0.f, "no effect for an unknown name");
+        particles->Play();
+        particles->OnFrame(20);
+        require(particles->ParticlesCount() == 0, "an unknown effect has particles");
+        renderer.render.model_Delete(visual, TRUE);
+    }
+    require(warnings.size() == 2 && warnings[0].find("'a\\typo'") != std::string::npos,
+        "each unknown name must be reported once");
+}
+
 void the_interface_shows_old_textures()
 {
     warnings.clear();
@@ -1004,6 +1022,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
         occluders_hide_what_is_behind_them(renderer);
         a_capture_is_a_complete_folder(renderer);
         the_interface_shows_old_textures();
+        unknown_particles_do_not_end_the_game(renderer);
     }
     print_warnings = true;
     for (int argument = 2; stock && argument != argument_count; ++argument)
