@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 class IReader;
@@ -12,6 +13,8 @@ struct Particle;
 
 namespace xray::render::r5
 {
+class SampledOpaqueMaterialRecord;
+
 struct ParticleFrame
 {
     Fvector2 texture_size = {32.f / 256.f, 64.f / 128.f};
@@ -58,6 +61,8 @@ struct ParticleEffectDefinition
     float collision_one_minus_friction = 1.f;
     float collision_resilience = 0.f;
     float collision_square_cutoff = 0.f;
+    // Of the last frame that showed the effect. It does not keep the material.
+    mutable std::weak_ptr<const SampledOpaqueMaterialRecord> material;
 
     bool load(IReader& reader) noexcept;
     // The length of a step after the console setting particle_update_mod.

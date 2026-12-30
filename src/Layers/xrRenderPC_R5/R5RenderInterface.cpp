@@ -9021,8 +9021,12 @@ void R5RenderInterface::collect_particles(const xray::render::r5::ParticleEffect
         definition.shader_name.c_str()).has_value();
     if (!particle_blend && !distorts)
         return;
-    auto material = acquire_world_material("models\\selflight",
-        definition.texture_name.c_str());
+    auto material = definition.material.lock();
+    if (!material || m_impl->materials[material->registry_index()].release_requested)
+    {
+        material = acquire_world_material("models\\selflight", definition.texture_name.c_str());
+        definition.material = material;
+    }
     if (!material || !m_impl->device.sampled_image_ready(material->texture()))
         return;
     Impl::ParticleSubmission submission;
