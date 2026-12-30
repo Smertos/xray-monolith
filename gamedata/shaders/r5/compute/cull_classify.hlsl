@@ -196,13 +196,13 @@ bool r5_reaches_sun_view(float4x4 viewProjection, float4 sphere, R5SunView view)
 #endif
 
 #ifdef XRAY_R5_BINDING_farthestDepths
-// Whether solid things hide the whole box of a draw. "sway" is how far the wind can move it.
-bool r5_hidden_by_solids(R5DrawBox box, float sway)
+// Whether solid things hide the whole box of a draw.
+bool r5_hidden_by_solids(R5DrawBox box)
 {
     if (box.extent.x < 0.0)
         return false;
     // The vertices have other rounding errors.
-    float3 extent = box.extent.xyz + sway + 0.01;
+    float3 extent = box.extent.xyz + 0.01;
     float4x4 viewProjection = frameData[0].viewProjection;
     float2 low = 1e9;
     float2 high = -1e9;
@@ -252,15 +252,6 @@ bool r5_hidden_by_solids(R5DrawBox box, float sway)
     return true;
 }
 
-// How far the wind can move a draw; see r5_rigid_vertex.
-float r5_sway(R5DrawRecord draw, R5InstanceRecord instance, R5DrawBox box)
-{
-    if (r5_draw_family(draw) != XRAY_R5_FAMILY_TREE || (draw.flags & XRAY_R5_DRAW_TREE_STATIC) != 0u)
-        return 0.0;
-    return length(frameData[0].windDirectionAndStrength.xz) *
-        (abs(box.center.y - instance.worldRow1.w) + box.extent.y);
-}
-
 // The second part of the solid things, and all leaves.
 [numthreads(64, 1, 1)]
 void cs_cull_rest(uint3 dispatchThread : SV_DispatchThreadID)
@@ -279,7 +270,7 @@ void cs_cull_rest(uint3 dispatchThread : SV_DispatchThreadID)
         return;
     R5DrawBox box = boxes[r5_draw_instance(draw)];
     bool testable = r5_can_be_hidden(draw, box);
-    bool hidden = testable && r5_hidden_by_solids(box, r5_sway(draw, instance, box));
+    bool hidden = testable && r5_hidden_by_solids(box);
     uint streamIndex;
     if ((draw.surface & XRAY_R5_SURFACE_CUTOUT) == 0u)
     {
@@ -385,14 +376,12 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 #ifdef XRAY_R5_BINDING_sunShadowData
     if (!rainView)
     {
-        // The spheres of trees and grass belong to their rest position; see r5_rigid_vertex.
-        bool tree = family == XRAY_R5_FAMILY_TREE &&
-            (draw.flags & XRAY_R5_DRAW_TREE_STATIC) == 0u;
-        if (sphere.w >= 0.0 && (tree || family == XRAY_R5_FAMILY_DETAIL))
+        // The sphere of grass belongs to its rest position; see r5_place_vertex. Its stiffness
+        // is at most 1. That of a tree has room for the wind.
+        if (sphere.w >= 0.0 && family == XRAY_R5_FAMILY_DETAIL)
         {
-            float2 wind = tree ? frameData[0].windDirectionAndStrength.xz :
-                instance.vegetationColorScale.xz;
-            sphere.w += length(wind) * (abs(sphere.y - instance.worldRow1.w) + sphere.w);
+            sphere.w += length(instance.vegetationColorScale.xz) *
+                (abs(sphere.y - instance.worldRow1.w) + sphere.w);
         }
         if (!r5_reaches_sun_view(viewProjection, sphere,
                 r5_sun_view(sunViews, cullConstants.viewIndex - 2u)))

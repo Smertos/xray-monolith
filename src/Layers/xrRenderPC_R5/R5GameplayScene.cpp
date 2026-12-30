@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstring>
 #include <limits>
 
 namespace xray::render::r5
@@ -654,6 +655,20 @@ bool append_r5_gameplay_draws(
     return true;
 }
 } // namespace
+
+float r5_tree_sway(std::span<const std::byte> vertices, const float (&up)[3]) noexcept
+{
+    float sway = 0.f;
+    for (; vertices.size() >= sizeof(VertexTree); vertices = vertices.subspan(sizeof(VertexTree)))
+    {
+        VertexTree vertex;
+        std::memcpy(&vertex, vertices.data(), sizeof(vertex));
+        const float height = vertex.position[0] * up[0] + vertex.position[1] * up[1] +
+            vertex.position[2] * up[2];
+        sway = std::max(sway, std::abs(height * static_cast<float>(vertex.texcoord[2]) / 2048.f));
+    }
+    return sway;
+}
 
 bool build_r5_gameplay_scene_snapshot(
     std::span<const R5GameplayDrawInput> inputs,

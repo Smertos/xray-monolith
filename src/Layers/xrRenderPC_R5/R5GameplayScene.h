@@ -521,8 +521,8 @@ struct R5GpuInstanceRecord
     std::uint32_t padding = 0;
 };
 
-// A box in the world around what an instance draws, without the wind. The culling alone
-// reads it. A negative extent is unknown.
+// A box in the world around what an instance draws, wherever the wind moves it. The culling
+// alone reads it. A negative extent is unknown.
 struct R5GpuDrawBox
 {
     std::array<float, 4> center = {};
@@ -609,6 +609,24 @@ struct R5GameplayDrawInput
     std::span<const R5CanonicalVertex> dynamic_canonical_vertices;
     std::span<const std::uint32_t> dynamic_indices;
 };
+
+// The bounds of a tree belong to its rest position. "sway" is how far a wind of 1 moves the
+// vertex that moves most, sideways; see r5_tree_sway.
+inline void r5_add_room_for_wind(
+    R5GameplayDrawInput& tree, float sway, float wind_x, float wind_z) noexcept
+{
+    if (tree.bounding_sphere[3] >= 0.f)
+        tree.bounding_sphere[3] += sway * std::hypot(wind_x, wind_z);
+    if (tree.box.extent[0] >= 0.f)
+    {
+        tree.box.extent[0] += sway * std::abs(wind_x);
+        tree.box.extent[2] += sway * std::abs(wind_z);
+    }
+}
+
+// The largest height above the root times the stiffness, as r5_grass_position uses them. The
+// stiffness goes beyond 1, to 2.8 in Agroprom. "up" gives the height in the world.
+float r5_tree_sway(std::span<const std::byte> vertices, const float (&up)[3]) noexcept;
 
 struct R5GameplaySceneSnapshot
 {

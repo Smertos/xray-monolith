@@ -971,6 +971,30 @@ struct TestPersistent final : IGame_Persistent
     void Statistics(CGameFont*) override {}
 };
 
+// The bounds in the level files are those without wind. The trees stand 4 m behind the camera.
+void the_wind_moves_trees_into_the_view(Renderer& renderer)
+{
+    renderer.load("damaged");
+    const float amplitude = ps_r__Tree_w_amp;
+    const auto trees = [&](float wind) {
+        ps_r__Tree_w_amp = wind;
+        std::uint32_t count = 0;
+        // The textures arrive during the first frames.
+        for (int frame = 0; frame != 200 && count == 0; ++frame)
+        {
+            for (const auto& draw : look_from(renderer, 4.f))
+                count += draw.object == "level" ? draw.count : 0;
+        }
+        return count;
+    };
+    const std::uint32_t in_storm = trees(.5f);
+    const std::uint32_t in_calm = trees(.005f);
+    ps_r__Tree_w_amp = amplitude;
+    renderer.render.level_Unload();
+    require(in_calm == 0, "the camera sees what is behind it");
+    require(in_storm != 0, "a tree is missing that the wind moves into the view");
+}
+
 // The shadow map of a lamp keeps the walls, so that later frames do not collect them. The
 // camera looks away from them.
 void a_lamp_asks_for_the_walls_once(Renderer& renderer)
@@ -1430,6 +1454,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
         occluders_hide_what_is_behind_them(renderer);
         an_empty_cutout_is_not_drawn(renderer);
         a_lamp_asks_for_the_walls_once(renderer);
+        the_wind_moves_trees_into_the_view(renderer);
         grass_grows_beside_the_level(renderer);
         a_capture_is_a_complete_folder(renderer);
         the_interface_shows_old_textures();
