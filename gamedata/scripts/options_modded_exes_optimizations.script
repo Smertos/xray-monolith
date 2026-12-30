@@ -37,6 +37,12 @@ PAGE = filter_false(page {
 			"swaying_lamp_shadows_low"
 		},
 	}),
+	-- Only R5 has it
+	get_item_if_exists(track {
+		id = "r5_render_scale",
+		def = 100,
+		step = 1,
+	}),
 
 	line{},
 

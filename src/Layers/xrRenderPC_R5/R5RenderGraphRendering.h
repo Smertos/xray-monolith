@@ -219,6 +219,14 @@ bool build_r5_render_graph_rendering_plan(
 // file does.
 void resize_r5_render_graph_depth_image(std::string_view source, R5RenderGraphExtent2D extent,
     R5RenderGraphResourcePlan& resources, R5RenderGraphRenderingPlan& plan);
+
+// Finishes a scene that is smaller than the screen. The pass that writes the screen
+// enlarges its image.
+inline constexpr std::string_view R5ScaledSceneNode = "gameplay_scaled_scene";
+// Gives every image with the size of the frame another size, except those of the UI. An
+// empty size is that of the screen. A graph without R5ScaledSceneNode stays as it is.
+void scale_r5_render_graph_scene(R5RenderGraphExtent2D scene, R5RenderGraphResourcePlan& resources,
+    R5RenderGraphRenderingPlan& plan);
 bool resolve_r5_render_graph_vulkan_rendering_plan(
     const R5RenderGraphRenderingPlan& plan, VkExtent2D extent,
     VkFormat external_present_format,

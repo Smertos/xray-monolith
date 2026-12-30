@@ -77,6 +77,33 @@ nothing but trees moves.
 | 1 | In every second frame | These shadows have half the frame rate |
 | 2 | When a leaf 4 m up may have moved 5 cm: about 6 times a second in a storm, less in weak wind | They move in steps |
 
+## Resolution of the scene
+
+`r5_render_scale` exists only in R5. It is on the page Modded Exes, Optimizations, and
+`user.ltx` keeps it. It is the width and height of the 3D scene in percent of the screen,
+from 50 to 100. The default is 100. A change takes effect at the next frame, after a short
+stop while the images are created again.
+
+Below 100, everything up to the noise and tint of the screen effects has fewer pixels. One
+more pass writes that picture, and the last pass enlarges it with the 4x4 texels around each
+pixel: it follows edges, so that they get no steps, and sharpens slightly. The interface and
+the menus keep the resolution of the screen; the 3D PDA in the hand belongs to the scene. Textures use the mip levels they
+would have at 100 (`r__tf_mipbias` adds to that). At 100, the additional pass does not run.
+
+The table is an estimate for Iris Xe at 1920x1080. It is computed from the GPU times of six
+captures at 100 (30 to 39 ms); no game run has confirmed it.
+
+| Value | Pixels of the scene | GPU time saved |
+|---|---|---|
+| 85 | 72 % | 10 to 15 % |
+| 77 | 59 % | 17 to 25 % |
+| 67 | 45 % | 24 to 34 % |
+
+The rest is work that does not depend on the resolution: shadow maps, culling, animated
+models, and the interface. The blur of `r2_dof` and of the drunk effect is measured in pixels
+of the scene, so it looks wider at a lower value, as it does in R4 on a smaller screen. The
+images of the scene in a frame capture have the smaller size, and `final.png` that of the screen.
+
 ## Registered without effect
 
 | Command | In stock | What a player notices | What should happen |

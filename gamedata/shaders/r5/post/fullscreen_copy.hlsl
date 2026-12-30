@@ -1,10 +1,14 @@
 #include "common/abi_types.hlsl"
 #include "common/bloom.hlsl"
 #include "common/distortion.hlsl"
-#include "common/present.hlsl"
 
 XRAY_R5_BINDING_sceneColor Texture2D<float4> sceneColor;
+#ifdef XRAY_R5_BINDING_scaledScene
+#include "common/present.hlsl"
+
+XRAY_R5_BINDING_scaledScene Texture2D<float4> scaledScene;
 XRAY_R5_BINDING_uiColor Texture2D<float4> uiColor;
+#endif
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_smaaWeights Texture2D<float4> smaaWeights;
 XRAY_R5_BINDING_distortionMask Texture2D<float4> distortionMask;
@@ -14,6 +18,10 @@ XRAY_R5_BINDING_noise Texture2D<float4> noise;
 XRAY_R5_BINDING_colorMap0 Texture2D<float4> colorMap0;
 XRAY_R5_BINDING_colorMap1 Texture2D<float4> colorMap1;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
+
+// Set by pipeline creation when the scene has fewer pixels than the screen. ps_scaled has
+// then finished it.
+[[vk::constant_id(1)]] const bool XRAY_R5_SCENE_IS_SCALED = false;
 
 struct R5FullscreenOutput
 {
@@ -196,6 +204,97 @@ float3 r5_screen_effects(int2 pixel)
     return image * frame.effectColor.rgb + frame.effectAdd.rgb;
 }
 
+#ifdef XRAY_R5_COLOR_OUTPUT_color
+struct R5ScaledOutput
+{
+    XRAY_R5_COLOR_OUTPUT_color float4 color : SV_Target0;
+};
+
+R5ScaledOutput ps_scaled(R5FullscreenOutput input)
+{
+    R5ScaledOutput output;
+    output.color = float4(r5_screen_effects(int2(input.position.xy)), 1.0);
+    return output;
+}
+#endif
+
+#ifdef XRAY_R5_BINDING_scaledScene
+// Weights of four texels at these distances. "edge" is the direction across an edge as
+// (cos 2a, sin 2a), times its strength.
+float4 r5_enlarge_weights(float4 x, float4 y, float2 edge)
+{
+    // Squares of the distance. The second one counts less along an edge than across it.
+    float4 distance = x * x + y * y;
+    float4 shaped = distance * (1.0 - length(edge)) + (x * x - y * y) * edge.x + 2.0 * x * y * edge.y;
+    float4 window = saturate(1.0 - 0.25 * distance);
+    // Texels farther than one count against the color, which sharpens.
+    return window * window * window * (1.0 - shaped);
+}
+
+// Enlarges the finished scene with the 4x4 texels around the pixel. Along an edge the
+// filter reaches farther, so a slanted edge gets no steps.
+float3 r5_enlarged_scene(float2 position)
+{
+    float2 size = frameData[0].resolutionAndInvResolution.xy;
+    float2 texel = frameData[0].resolutionAndInvResolution.zw;
+    float2 screen;
+    uiColor.GetDimensions(screen.x, screen.y);
+    float2 center = position * size / screen - 0.5;
+    float2 corner = floor(center);
+    float2 share = center - corner;
+
+    // Four blocks of 2x2 texels: top left, top right, bottom left, bottom right. A gather
+    // returns the texels (0, 1), (1, 1), (1, 0), (0, 0) of a block.
+    SamplerState clampSampler = materialSamplers[XRAY_R5_SAMPLER_CLAMP];
+    float4 green[4];
+    [unroll]
+    for (uint block = 0u; block < 4u; ++block)
+        green[block] = scaledScene.GatherGreen(clampSampler,
+            (corner + 2.0 * float2(block & 1u, block >> 1u)) * texel);
+
+    // Slopes of green, which has most of the brightness, at the four nearest texels:
+    // top left, top right, bottom left, bottom right.
+    float4 slopeX = float4(green[1].x - green[0].x, green[1].y - green[0].y,
+        green[3].w - green[2].w, green[3].z - green[2].z);
+    float4 slopeY = float4(green[2].z - green[0].z, green[3].w - green[1].w,
+        green[2].y - green[0].y, green[3].x - green[1].x);
+    float4 near = float4((1.0 - share.x) * (1.0 - share.y), share.x * (1.0 - share.y),
+        (1.0 - share.x) * share.y, share.x * share.y);
+    // Slopes in all directions, as in leaves, cancel out.
+    float2 edge = float2(dot(near, slopeX * slopeX - slopeY * slopeY),
+        2.0 * dot(near, slopeX * slopeY)) /
+        (dot(near, slopeX * slopeX + slopeY * slopeY) + 0.001);
+    edge *= 0.3 * dot(edge, edge);
+
+    float3 color = 0.0;
+    float total = 0.0;
+    float3 low = 1.0;
+    float3 high = 0.0;
+    // With all texels at once, a chip of Intel has only registers for 8 pixels per thread
+    // instead of 16. So this loop reads green again and must not be unrolled.
+    [loop]
+    for (uint part = 0u; part < 4u; ++part)
+    {
+        float2 place = 2.0 * float2(part & 1u, part >> 1u);
+        float2 uv = (corner + place) * texel;
+        float4 red = scaledScene.GatherRed(clampSampler, uv);
+        float4 greens = scaledScene.GatherGreen(clampSampler, uv);
+        float4 blue = scaledScene.GatherBlue(clampSampler, uv);
+        float2 first = place - 1.0 - share;
+        float4 weights = r5_enlarge_weights(first.x + float4(0.0, 1.0, 1.0, 0.0),
+            first.y + float4(1.0, 1.0, 0.0, 0.0), edge);
+        color += float3(dot(weights, red), dot(weights, greens), dot(weights, blue));
+        total += dot(weights, 1.0);
+        // The block has one of the four nearest texels.
+        float4 nearest = float4(part == 1u, part == 0u, part == 2u, part == 3u);
+        float3 side = float3(dot(nearest, red), dot(nearest, greens), dot(nearest, blue));
+        low = min(low, side);
+        high = max(high, side);
+    }
+    // Sharpening must not put bright or dark lines beside an edge.
+    return clamp(color / total, low, high);
+}
+
 struct R5CopyOutput
 {
     XRAY_R5_COLOR_OUTPUT_frame float4 frame : SV_Target0;
@@ -204,7 +303,11 @@ struct R5CopyOutput
 R5CopyOutput ps_copy(R5FullscreenOutput input)
 {
     // R4 rounds the scene to 8 bits before the UI covers it.
-    float3 mapped = saturate(r5_screen_effects(int2(input.position.xy)));
+    float3 mapped;
+    if (XRAY_R5_SCENE_IS_SCALED)
+        mapped = r5_enlarged_scene(input.position.xy);
+    else
+        mapped = saturate(r5_screen_effects(int2(input.position.xy)));
     // UI is blended into a transparent FP16 target. Its RGB is therefore
     // already premultiplied by accumulated alpha even though individual UI
     // packets use conventional source-alpha blending.
@@ -215,3 +318,4 @@ R5CopyOutput ps_copy(R5FullscreenOutput input)
     output.frame = float4(r5_present_color(mapped), 1.0);
     return output;
 }
+#endif

@@ -1297,6 +1297,12 @@
 	<string id="ui_mm_lst_swaying_lamp_shadows_low">
 		<text>A few times a second (fastest)</text>
 	</string>
+	<string id="ui_mm_modded_exes_optimizations_r5_render_scale">
+		<text>Resolution of the 3D scene, %</text>
+	</string>
+	<string id="ui_mm_modded_exes_optimizations_r5_render_scale_desc">
+		<text>100 is the normal picture. A lower value draws the scene with fewer pixels and enlarges it to the screen: the picture gets softer, and thin things lose detail. The interface stays sharp (r5_render_scale)</text>
+	</string>
 	<string id="ui_mm_modded_exes_optimizations_r2_shadow_omnipart_vischeck">
 		<text>Visibility check for omnilights (r2_shadow_omnipart_vischeck)</text>
 	</string>

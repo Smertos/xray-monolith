@@ -361,8 +361,9 @@ int OptionsMenuTests(int, char**)
         "R5 lost more pages than one:" + r5_pages);
     check(r5, luaL_dostring(r5, "return ui_options.read_all(ui_options.options)"));
 
-    // An option that only R5 has. Its list offers all values of the command, each with a
-    // text, and the default draws every shadow in every frame.
+    // Two options that only R5 has. The list offers all values of the command, each with a
+    // text, and the default draws every shadow in every frame. The normal scene has the
+    // resolution of the screen.
     check(r5, luaL_dostring(r5, R"lua(
         local option = ui_options.find(ui_options.options, "r5_swaying_lamp_shadows")
         assert(option and option.type == "list", "no option for the shadows of swaying trees")
@@ -372,8 +373,14 @@ int OptionsMenuTests(int, char**)
         end
         assert(values == "012", "wrong values: " .. values)
         assert(option.def == "0" and option.curr[1]() == option.def, "wrong default")
+        local scale = ui_options.find(ui_options.options, "r5_render_scale")
+        assert(scale and scale.type == "track", "no option for the resolution of the scene")
+        assert(scale.def == 100 and tonumber(get_console_cmd(0, scale.cmd)) == scale.def,
+            "wrong default of the resolution")
         return names .. " ui_mm_modded_exes_optimizations_r5_swaying_lamp_shadows" ..
-            " ui_mm_modded_exes_optimizations_r5_swaying_lamp_shadows_desc "
+            " ui_mm_modded_exes_optimizations_r5_swaying_lamp_shadows_desc" ..
+            " ui_mm_modded_exes_optimizations_r5_render_scale" ..
+            " ui_mm_modded_exes_optimizations_r5_render_scale_desc "
     )lua"));
     std::string_view names = lua_tostring(r5, -1);
     for (const char* language : {"eng", "rus"})

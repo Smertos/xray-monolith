@@ -2,6 +2,7 @@
 
 #include "../../Include/xrRender/RenderDeviceRender.h"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -149,6 +150,8 @@ public:
     IRender_Target* render_target() noexcept;
     u32 render_target_width() const noexcept;
     u32 render_target_height() const noexcept;
+    // Pixels of the scene, fewer than the screen has with r5_render_scale.
+    std::array<u32, 2> scene_size() const noexcept;
     bool queue_screenshot(LPCSTR filename) noexcept;
     // Writes a picture of the game without its menu within the next frames.
     void queue_save_picture(LPCSTR path);

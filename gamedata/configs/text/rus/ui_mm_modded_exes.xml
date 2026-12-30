@@ -1294,6 +1294,12 @@
 	<string id="ui_mm_lst_swaying_lamp_shadows_low">
 		<text>Несколько раз в секунду (быстрее всего)</text>
 	</string>
+	<string id="ui_mm_modded_exes_optimizations_r5_render_scale">
+		<text>Разрешение 3D-сцены, %</text>
+	</string>
+	<string id="ui_mm_modded_exes_optimizations_r5_render_scale_desc">
+		<text>100 — обычная картинка. При меньшем значении сцена рисуется с меньшим числом пикселей и растягивается на экран: картинка становится мягче, тонкие предметы теряют детали. Интерфейс остаётся чётким (r5_render_scale)</text>
+	</string>
 	<string id="ui_mm_modded_exes_optimizations_r2_shadow_omnipart_vischeck">
 		<text>Проверка видимости для omni света (r2_shadow_omnipart_vischeck)</text>
 	</string>

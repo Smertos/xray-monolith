@@ -118,6 +118,8 @@ struct R5RenderGraphResourcePlan
     std::vector<R5RenderGraphImageDescriptorPlan> image_descriptors;
     std::vector<R5RenderGraphBufferResourcePlan> buffers;
     std::vector<R5RenderGraphBufferDescriptorPlan> buffer_descriptors;
+    // Empty if the scene has the size of the screen. See scale_r5_render_graph_scene.
+    R5RenderGraphExtent2D scene_extent = {};
 
     bool operator==(const R5RenderGraphResourcePlan&) const = default;
 };
