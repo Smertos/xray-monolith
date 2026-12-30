@@ -24,17 +24,23 @@ In R4, `r2_sun_quality` only changes the number of samples. All three shadow map
 always have the size that the launcher sets with `-smap`, 2048 by default. Most of
 the cost of the sun is in drawing these maps, so R5 changes their size as well.
 
-| `r2_sun_quality` | Map sizes at `-smap2048` | Pixels | Memory for two frames | Edge of a shadow |
-|---|---|---:|---:|---|
-| Low | 1024, 768, 512 | 25% | 15 MiB | Four texels, as one sample of R4. Lamps too |
-| Medium, the default | 2048, 1536, 1024 | 100% | 58 MiB | 3x3 texels, weighted by the place inside the texel. Lamps too |
-| High | 2048 for all | 166% | 96 MiB | Softer with the distance to the caster, 12 samples |
-| Ultra | 2048 for all | 166% | 96 MiB | The same, 20 samples |
-| Extreme | 2048 for all | 166% | 96 MiB | The same, 32 samples |
+The near map is 20 m wide, as in R4, and the middle one 64 m (R4: 40 m). Both begin at
+the camera, and surfaces up to 40 m away use them. The far map holds the whole view up to
+160 m, so its texels depend on the field of view; the table has them for 75 degrees.
+
+| `r2_sun_quality` | Map sizes at `-smap2048` | Width of a texel, cm | Memory for two frames | Edge of a shadow |
+|---|---|---|---:|---|
+| Low | 512 for all | 3.9, 12.5, 103 | 6 MiB | Four texels, as one sample of R4. Lamps too |
+| Medium, the default | 1024 for all | 2.0, 6.3, 51 | 24 MiB | 3x3 texels, weighted by the place inside the texel. Lamps too |
+| High | 1024, 1024, 2048 | 2.0, 6.3, 26 | 48 MiB | Softer with the distance to the caster, 12 samples |
+| Ultra | 1536, 1536, 2048 | 1.3, 4.2, 26 | 68 MiB | The same, 20 samples |
+| Extreme | 2048 for all | 1.0, 3.1, 26 | 96 MiB | The same, 32 samples |
+
+R4 has texels of 1.0, 2.0 and 7.8 cm at every quality.
 
 High and above are the soft shadows of R4 (`shadow_pcss`). In R4, Low and Medium have
 them too, with 1 and 8 samples. With `-smap4096`, the maps need four times the memory:
-384 MiB from High on.
+384 MiB at Extreme.
 
 ## Hidden frames after a level load
 

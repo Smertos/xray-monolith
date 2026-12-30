@@ -12,6 +12,9 @@ inline constexpr std::size_t R5SunCascadeCount = 3;
 
 struct R5SunCascadeSettings
 {
+    // The width of a map in metres. 0 makes it hold the whole view up to its distance.
+    std::array<float, R5SunCascadeCount> widths{};
+    // Surfaces farther away do not use the map.
     std::array<float, R5SunCascadeCount> split_distances{};
     std::array<std::uint32_t, R5SunCascadeCount> resolutions{};
     float transition_fraction = 0.1f;
@@ -19,9 +22,6 @@ struct R5SunCascadeSettings
     // casters from 1,200 m toward the sun, so that hills shade the low sun.
     float distance_toward_sun = 1200.f;
     float distance_from_sun = 256.f;
-    // The sun shafts look up whole view rays in the last map, so it must begin at
-    // the camera. The range in which surfaces use it stays the same.
-    bool last_covers_camera = false;
 };
 
 struct R5SunCascadeInput
@@ -40,7 +40,6 @@ struct R5SunCascade
 {
     // Row-major matrix for mul(matrix, float4(world_position, 1)).
     std::array<float, 16> view_projection{};
-    float near_distance = 0.f;
     float far_distance = 0.f;
     float inverse_extent = 0.f;
     // Added to the receiver's light-space depth; negative is toward the sun.
@@ -76,9 +75,9 @@ struct R5SunQualitySettings
     std::uint32_t filter = 0;
 };
 
-// The size of the maps decides what the sun costs. R4 uses the size of -smap for all
-// cascades and only changes the number of samples. R5 does that from High on. Medium
-// has smaller maps for the distance, and Low half of that and a filter of one sample.
+// The number of texels on a metre decides what the sun costs. R4 uses the size of -smap
+// for all cascades and only changes the number of samples. Extreme has these sizes, too.
+// Medium has half of them, and Low a quarter and a filter of one sample.
 R5SunQualitySettings r5_sun_quality(R5SunQuality quality, std::uint32_t map_size);
 
 // -smap1536 to -smap4096 of the launcher, or 2048.

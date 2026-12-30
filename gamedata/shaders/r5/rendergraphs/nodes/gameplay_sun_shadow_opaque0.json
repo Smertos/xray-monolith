@@ -15,7 +15,7 @@
     "dynamicVertexData": {"source": "builtin.scene.dynamicVertexData", "type": "byte_address_buffer", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}}
   },
   "outputs": {
-    "depth": {"type": "image2d<depth>", "extent": "2048x2048", "binding": {"class": "depth_attachment", "visibility": [], "load": "clear", "store": "store"}}
+    "depth": {"type": "image2d<depth>", "extent": "1024x1024", "binding": {"class": "depth_attachment", "visibility": [], "load": "clear", "store": "store"}}
   },
   "pipeline": {"topology": "triangle_list", "cull": "none", "frontFace": "clockwise", "depthTest": "less_equal", "depthWrite": true, "blend": false}
 }

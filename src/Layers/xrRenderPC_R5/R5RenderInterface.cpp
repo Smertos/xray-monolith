@@ -6289,12 +6289,10 @@ bool R5RenderInterface::sun_in_view() noexcept
     return Device.fTimeGlobal < m_impl->sun_in_view_until;
 }
 
-static xray::render::r5::R5SunCascadeSettings sun_cascade_settings(
-    const xray::render::r5::FrameEnvironment& environment)
+static xray::render::r5::R5SunCascadeSettings sun_cascade_settings()
 {
     auto settings = xray::render::r5::default_r5_sun_cascade_settings();
     settings.resolutions = r5_selected_sun_quality().resolutions;
-    settings.last_covers_camera = sun_shafts_intensity(environment) > 0.f;
     return settings;
 }
 
@@ -6508,7 +6506,7 @@ void R5RenderInterface::collect_sun_casters(const Matrix4x4& identity)
     if (!sun_shines(m_impl->frame_environment) ||
         !xray::render::r5::build_r5_sun_caster_volume(
             sun_cascade_view(m_impl->frame_environment.sun_direction),
-            sun_cascade_settings(m_impl->frame_environment), volume))
+            sun_cascade_settings(), volume))
     {
         return;
     }
@@ -7530,7 +7528,7 @@ void R5RenderInterface::Render()
         xray::render::r5::R5SunCascadeSet sun_cascades;
         if (sun_shines(m_impl->frame_environment) &&
             xray::render::r5::build_r5_sun_cascades(sun_cascade_input,
-                sun_cascade_settings(m_impl->frame_environment), sun_cascades))
+                sun_cascade_settings(), sun_cascades))
         {
             gameplay_scene.sun_shadow.settings[0] = sun_cascades.valid_mask;
             gameplay_scene.sun_shadow.settings[3] =
