@@ -56,12 +56,11 @@ uint r5_lit_views(R5WaitingLight waiting, int3 pixel, float3 position)
     return views;
 }
 
-// Only one thread of a wave marks them, and only what nobody has marked. Many threads
-// that write to the same place wait for each other on Intel Xe.
+// Only what nobody has marked. Many threads that write to the same place wait for each
+// other on Intel Xe.
 void r5_mark_views(uint slot, uint firstView, uint views)
 {
-    views = WaveActiveBitOr(views);
-    if (views == 0u || !WaveIsFirstLane())
+    if (views == 0u)
         return;
     views &= ~shadowSearch[0].found[slot];
     if (views == 0u)
@@ -92,8 +91,11 @@ void cs_shadow_views_sample(uint3 dispatchThread : SV_DispatchThreadID)
     for (uint slot = 0u; slot < count; ++slot)
     {
         R5WaitingLight waiting = shadowSearch[0].lights[slot];
-        r5_mark_views(slot, waiting.firstView,
-            lit ? r5_lit_views(waiting, pixel, position) : 0u);
+        // One thread marks for the wave. A driver that merges threads of different lights
+        // here loses only views that the second pass finds.
+        uint views = WaveActiveBitOr(lit ? r5_lit_views(waiting, pixel, position) : 0u);
+        if (WaveIsFirstLane())
+            r5_mark_views(slot, waiting.firstView, views);
     }
 }
 #else
@@ -211,6 +213,7 @@ void cs_shadow_views_find(uint3 dispatchThread : SV_DispatchThreadID)
                 if (all((reached & r5_light_bit(slot)) == 0u))
                     continue;
                 R5WaitingLight waiting = shadowSearch[0].lights[slot];
+                // No wave operation: threads of different lights can meet here.
                 r5_mark_views(slot, waiting.firstView,
                     r5_lit_views(waiting, pixel, position));
             }
