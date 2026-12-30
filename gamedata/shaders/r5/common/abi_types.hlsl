@@ -175,8 +175,8 @@ struct R5SunShadowData
     float4 transitionWidths;
     float4 normalOffsets;
     // x: valid cascades, y: cascades that grass casts into; one bit each.
-    // z: filter, 0 is 3x3 texels, 1 is the four nearest texels, more are the samples
-    // of the soft shadows. w: texels of a shadow map of R4.
+    // z: filter, 1 is the four nearest texels, more are the samples of the soft shadows
+    // of the sun, and 3x3 texels for lamps. w: texels of a shadow map of R4.
     uint4 settings;
 };
 
