@@ -41,6 +41,7 @@ namespace luabind { namespace detail
 		static class_registry* get_registry(lua_State* L);
 
 		int cpp_instance() const { return m_cpp_instance_metatable; }
+		int cpp_pointer() const { return m_cpp_pointer_metatable; }
 		int cpp_class() const { return m_cpp_class_metatable; }
 
 		int lua_instance() const { return m_lua_instance_metatable; }
@@ -90,6 +91,10 @@ namespace luabind { namespace detail
 		// that is to be used as meta table for all C++ class 
 		// instances. It is a kind of v-table.
 		int m_cpp_instance_metatable;
+
+		// the same without a finalizer, for objects that only point to a C++ object. Scripts
+		// get very many of them, and each finalizer costs time in the collector.
+		int m_cpp_pointer_metatable;
 
 		// this is a lua reference to the metatable to be used
 		// for all classes defined in C++.

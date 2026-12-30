@@ -124,6 +124,12 @@ namespace luabind { namespace detail
 		++m_dependency_cnt;
 	}
 
+	void object_rep::set_finalizer(lua_State* L, int self)
+	{
+		detail::getref(L, m_classrep->metatable_ref());
+		lua_setmetatable(L, self < 0 ? self - 1 : self);
+	}
+
 	int object_rep::garbage_collector(lua_State* L)
 	{
 		object_rep* obj = static_cast<object_rep*>(lua_touserdata(L, -1));

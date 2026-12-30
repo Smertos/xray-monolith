@@ -656,7 +656,7 @@ namespace luabind { namespace detail
 			new(obj) object_rep(ptr, crep, 0, nullptr);
 
 			// set the meta table
-			detail::getref(L, crep->metatable_ref());
+			detail::getref(L, crep->pointer_metatable_ref());
 			lua_setmetatable(L, -2);
 
 //			make_instance(L, ptr, (pointer_holder<T, T*>*)0);
@@ -898,7 +898,7 @@ namespace luabind { namespace detail
 			new(obj) object_rep(const_cast<T*>(ptr), crep, object_rep::constant, nullptr);
 
 			// set the meta table
-			detail::getref(L, crep->metatable_ref());
+			detail::getref(L, crep->pointer_metatable_ref());
 			lua_setmetatable(L, -2);
 		}
 	};
@@ -966,7 +966,7 @@ namespace luabind { namespace detail
 			new(obj) object_rep(ptr, crep, 0, 0);
 
 			// set the meta table
-			detail::getref(L, crep->metatable_ref());
+			detail::getref(L, crep->pointer_metatable_ref());
 			lua_setmetatable(L, -2);
 		}
 	};
@@ -1019,7 +1019,7 @@ namespace luabind { namespace detail
 			new(obj) object_rep(const_cast<T*>(ptr), crep, object_rep::constant, nullptr);
 
 			// set the meta table
-			detail::getref(L, crep->metatable_ref());
+			detail::getref(L, crep->pointer_metatable_ref());
 			lua_setmetatable(L, -2);
 		}
 	};

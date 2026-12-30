@@ -3,6 +3,7 @@
 #include "lua.hpp"
 #include <luabind/luabind.hpp>
 #include <luabind/adopt_policy.hpp>
+#include <luabind/dependency_policy.hpp>
 #include <luabind/iterator_policy.hpp>
 #include <luabind/operator.hpp>
 #include <luabind/out_value_policy.hpp>
@@ -149,6 +150,7 @@ struct Values : Padding, Counter
     Point& return_reference() { return point; }
     const Point& return_const_reference() const { return point; }
     Point* return_pointer() { return &point; }
+    Point* depend(Counter*) { return &point; }
     const Point* return_const_pointer() const { return &point; }
     Point* return_null() { return nullptr; }
     Color return_color(Color c) const { return c == red ? green : red; }
@@ -410,6 +412,42 @@ bool functor_errors_are_reported_once(lua_State* L)
 #endif
 }
 
+// Most objects of the game scripts only point to an engine object. They have no
+// finalizer, until they hold something that must be released.
+const char* const pointer_script = R"(
+    local v = Values()
+    local function has_finalizer(object) return getmetatable(object).__gc ~= nil end
+    assert(has_finalizer(v) and has_finalizer(v:return_value()) and has_finalizer(make_item(1)))
+    for _, pointer in ipairs{ v:return_pointer(), v:return_const_pointer(), v:return_reference(), v:return_const_reference() } do
+        assert(not has_finalizer(pointer))
+        assert(pointer.x and pointer == v:return_pointer() and (pointer + pointer).x == 2 * pointer.x)
+    end
+
+    -- a member that only this object has
+    local weak = setmetatable({}, { __mode = 'v' })
+    local function collected() for i = 1, 3 do collectgarbage() end return next(weak) == nil end
+    do
+        local pointer = v:return_pointer()
+        weak[1] = { 'member' }
+        pointer.extra = weak[1]
+        assert(has_finalizer(pointer) and pointer.extra[1] == 'member')
+        assert(not has_finalizer(v:return_pointer()) and not collected())
+        assert(pointer.extra[1] == 'member')
+    end
+    assert(collected(), 'a pointer does not release its members')
+
+    -- an object that must live as long as the pointer
+    do
+        local other = Counter()
+        weak[1] = other
+        local pointer = v:depend(other)
+        other = nil
+        assert(has_finalizer(pointer) and not collected())
+        assert(pointer.x)
+    end
+    assert(collected(), 'a pointer does not release its dependency')
+)";
+
 // luabind remembers where it found a class. This must not outlive the state, and a
 // class can be registered after the first search for it.
 bool classes_belong_to_their_state()
@@ -494,6 +532,7 @@ int main()
             .def("return_reference", &Values::return_reference)
             .def("return_const_reference", &Values::return_const_reference)
             .def("return_pointer", &Values::return_pointer)
+            .def("depend", &Values::depend, dependency<0, 2>())
             .def("return_const_pointer", &Values::return_const_pointer)
             .def("return_null", &Values::return_null)
             .def("return_color", &Values::return_color)
@@ -550,7 +589,7 @@ int main()
     ];
     set_error_callback_not_crash(&count_callback);
 
-    for (const char* text : {script, value_script, iterator_script})
+    for (const char* text : {script, value_script, iterator_script, pointer_script})
     {
         if (luaL_loadbuffer(L, text, std::strlen(text), "@test.lua") || lua_pcall(L, 0, 0, 0))
         {

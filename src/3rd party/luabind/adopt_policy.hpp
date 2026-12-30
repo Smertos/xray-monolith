@@ -89,6 +89,7 @@ namespace luabind { namespace detail
 			{
 				object_rep* obj = static_cast<object_rep*>(lua_touserdata(L, -1));
 				obj->set_flags(obj->flags() | object_rep::owner);
+				obj->set_finalizer(L, -1);
 				return;
 			}
 
