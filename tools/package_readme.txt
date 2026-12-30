@@ -2,7 +2,7 @@ $TITLE
 
 Source:      $SOURCE_COMMIT
 Build:       $BUILD_INFO
-Shader ABI:  $SHADER_ABI (the executable and the .db0 file belong together)
+Shaders:     $SHADERS (the executable and the .db0 file belong together)
 
 You need
 --------
