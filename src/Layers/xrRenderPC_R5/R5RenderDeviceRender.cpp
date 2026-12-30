@@ -631,8 +631,8 @@ struct R5RenderDeviceRender::Impl
 
     static void stop(const char* message)
     {
-#ifndef _WIN32
-        // Debug.fatal() has a window on Windows only.
+#if !defined(_WIN32) || defined(XRAY_PORTABLE_WINDOWS)
+        // Debug.fatal() has a window only in a build with the Windows SDK.
         Msg("! %s", message);
         FlushLog();
         xray::platform::show_error_window(message);
