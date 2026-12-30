@@ -52,7 +52,7 @@ newest() { objdump -T "$stage/bin/AnomalyR5" "$stage"/bin/lib* | grep -oE "\b$1_
 
 # The variables that tools/package_readme.txt needs.
 export TITLE="AnomalyR5 for Linux" SOURCE_COMMIT=$source_commit EXECUTABLE=AnomalyR5
-SHADER_ABI=$(awk '/#define XRAY_R5_GAMEPLAY_ABI_VERSION/ { print $3 }' "$root/gamedata/shaders/r5/common/abi_version.hlsl")
+SHADERS=$(cd "$root/gamedata/shaders/r5" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)
 cached() { sed -n "s/^$1:[A-Z]*=//p" "$build/CMakeCache.txt"; }
 compiler() { sed -n "s/^set(CMAKE_CXX_COMPILER_$1 \"\(.*\)\")/\1/p" "$build"/CMakeFiles/*/CMakeCXXCompiler.cmake; }
 BUILD_INFO="$(cached CMAKE_BUILD_TYPE), $(compiler ID) $(compiler VERSION)"
@@ -76,7 +76,7 @@ REQUIREMENTS="- 64-bit Linux with $(newest GLIBC) and $(newest GLIBCXX) or newer
 - zlib, zstd and brotli, which most desktops have. If libbrotlienc.so.1 is missing,
   install libbrotli1 (Debian, Ubuntu) or libbrotlienc1 (openSUSE).
 - PipeWire, PulseAudio or ALSA for sound."
-export SHADER_ABI BUILD_INFO INCLUDED REQUIREMENTS
+export SHADERS BUILD_INFO INCLUDED REQUIREMENTS
 export BACKUP_COMMAND="cp -n $db0 00_modded_exes_gamedata.backup"
 export RESTORE_COMMAND="cp 00_modded_exes_gamedata.backup $db0"
 export UNPACK_COMMAND="tar -xzf /path/to/AnomalyR5-linux.tar.gz"

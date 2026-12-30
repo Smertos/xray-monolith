@@ -10733,7 +10733,7 @@ struct ShaderCacheEntries final : R5ShaderCacheStorage
 };
 
 // Every shader of the production graph, with the files that ship.
-void GameplayShadersCompileOnlyOnceForAnAbiVersion()
+void GameplayShadersCompileOnlyOnceUntilTheyChange()
 {
     struct Files
     {
@@ -10742,27 +10742,27 @@ void GameplayShadersCompileOnlyOnceForAnAbiVersion()
             auto& files = *static_cast<Files*>(context);
             if (!ReadShaderFile(&files.root, path, bytes))
                 return false;
-            if (path.ends_with("common/abi_version.hlsl"))
+            if (path.ends_with("common/abi_types.hlsl"))
             {
-                files.abi_read = true;
-                if (files.next_abi)
-                    std::ranges::copy(std::as_bytes(std::span(std::string_view("\n#undef "
-                        "XRAY_R5_GAMEPLAY_ABI_VERSION\n#define XRAY_R5_GAMEPLAY_ABI_VERSION 9999\n"))),
-                        std::back_inserter(bytes));
+                files.include_read = true;
+                if (files.changed)
+                    std::ranges::copy(std::as_bytes(std::span(std::string_view(
+                        "\n#ifndef XRAY_R5_CHANGED\n"
+                        "#define XRAY_R5_CHANGED\nstatic const uint R5_CHANGED = 1u;\n#endif\n"))), std::back_inserter(bytes));
             }
             return true;
         }
         std::filesystem::path root = XRAY_R5_TEST_GAME_SHADERS;
-        bool abi_read = false;
-        bool next_abi = false;
+        bool include_read = false;
+        bool changed = false;
     } files;
     const R5LoadedRenderGraph& graph = LoadGraph(GameplayGraph);
     ShaderCacheEntries storage;
     R5ShaderCache cache(storage);
-    std::size_t abi_stages = 0;
+    std::size_t changed_stages = 0;
     for (const int pass : {0, 1, 2})
     {
-        files.next_abi = pass == 2;
+        files.changed = pass == 2;
         R5RenderGraphShaderCompiler compiler(Files::read, &files, &cache);
         compiler.use_half_floats(true);
         std::size_t index = 0;
@@ -10771,7 +10771,7 @@ void GameplayShadersCompileOnlyOnceForAnAbiVersion()
             const R5RenderGraphNode& node = graph.description.nodes[compiled.description_index];
             if (!node.program)
                 continue;
-            files.abi_read = false;
+            files.include_read = false;
             const R5RenderGraphShaderStatistics before = compiler.statistics();
             R5RenderGraphShaderArtifact artifact;
             std::string diagnostics;
@@ -10785,9 +10785,9 @@ void GameplayShadersCompileOnlyOnceForAnAbiVersion()
                 Require(compilations == 0, node.id + " compiled again without a change");
             else
             {
-                Require((compilations != 0) == files.abi_read,
-                    node.id + " did not follow the shader ABI version");
-                abi_stages += compilations;
+                Require((compilations != 0) == files.include_read,
+                    node.id + " did not follow a changed include");
+                changed_stages += compilations;
             }
             for (std::size_t stage = 0; pass != 2 && stage != expected.size(); ++stage)
                 Require(artifact.stages[stage].spirv == expected[stage].spirv,
@@ -10797,7 +10797,7 @@ void GameplayShadersCompileOnlyOnceForAnAbiVersion()
             std::to_string(compiler.statistics().compiled) + " compiled, " +
             std::to_string(compiler.statistics().cached) + " cached");
     }
-    Require(abi_stages != 0, "no shader depends on the ABI version");
+    Require(changed_stages != 0, "no shader depends on the include");
 }
 
 // The names on the command line, or none to run every test of this part.
@@ -10830,7 +10830,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
         Require(std::sscanf(value, "%u/%u", &part, &part_count) == 2 && part != 0 && part <= part_count,
             "R5_TEST_PART is not a part such as 2/3");
     }
-    Run("GameplayShadersCompileOnlyOnceForAnAbiVersion", GameplayShadersCompileOnlyOnceForAnAbiVersion);
+    Run("GameplayShadersCompileOnlyOnceUntilTheyChange", GameplayShadersCompileOnlyOnceUntilTheyChange);
     Run("ValidationIsOffUnlessRequested", ValidationIsOffUnlessRequested);
     Run("MissingValidationLayerIsReportedAndNotFatal", MissingValidationLayerIsReportedAndNotFatal);
     Run("PipelineCacheSurvivesARestart", PipelineCacheSurvivesARestart);
