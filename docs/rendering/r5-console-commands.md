@@ -36,6 +36,18 @@ High and above are the soft shadows of R4 (`shadow_pcss`). In R4, Low and Medium
 them too, with 1 and 8 samples. With `-smap4096`, the maps need four times the memory:
 384 MiB from High on.
 
+## Shadows of swaying trees from lamps and fires
+
+`r5_swaying_lamp_shadows` exists only in R5. It is on the page Modded Exes,
+Optimizations, and `user.ltx` keeps it. It affects only maps of lamps and fires in which
+nothing but trees moves.
+
+| Value | Drawn again | What a player sees |
+|---|---|---|
+| 0, the default | In every frame | Smooth, as in R4 |
+| 1 | In every second frame | These shadows have half the frame rate |
+| 2 | When a leaf 4 m up may have moved 5 cm: about 6 times a second in a storm, less in weak wind | They move in steps |
+
 ## Registered without effect
 
 | Command | In stock | What a player notices | What should happen |

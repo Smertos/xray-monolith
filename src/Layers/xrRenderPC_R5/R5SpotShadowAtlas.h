@@ -89,9 +89,18 @@ bool r5_sphere_visible(const R5SpotProjection& projection,
 std::uint64_t r5_caster_pose(std::span<const float, 16> world,
     std::span<const R5GpuSkinMatrix> bones) noexcept;
 
-// Trees sway slowly, once in six seconds. This is the part of the time that a frame takes
-// up, in which a leaf four metres above the ground moves five centimetres at most.
-float r5_sway_turn(float amplitude, float seconds) noexcept;
+// How often a lamp draws its shadows again when only trees move in them: the values of
+// r5_swaying_lamp_shadows.
+enum class R5SwayingShadows : int
+{
+    EveryFrame,
+    EverySecondFrame,
+    // Trees sway slowly, once in six seconds. A leaf four metres above the ground may move
+    // five centimetres, but never more often than every second frame.
+    WhenTheyMoved,
+};
+// The part of the time between two such drawings that a frame of this length takes up.
+float r5_sway_turn(R5SwayingShadows rate, float amplitude, float seconds) noexcept;
 
 // Decides which shadow maps can stay as an earlier frame drew them. The GPU draws the
 // others when they can darken something that the camera sees.

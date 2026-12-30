@@ -438,13 +438,15 @@ std::uint64_t r5_caster_pose(std::span<const float, 16> world,
     return hash;
 }
 
-float r5_sway_turn(float amplitude, float seconds) noexcept
+float r5_sway_turn(R5SwayingShadows rate, float amplitude, float seconds) noexcept
 {
+    if (rate != R5SwayingShadows::WhenTheyMoved)
+        return rate == R5SwayingShadows::EveryFrame ? 1.f : .5f;
     // The largest slope of r5_tree_cyclic, whose phase takes 2 pi seconds.
     constexpr float speed = 4.f / 3.14159265f;
     constexpr float height = 4.f;
     constexpr float step = .05f;
-    return std::min(speed * amplitude * height * seconds / step, 1.f);
+    return std::min(speed * amplitude * height * seconds / step, .5f);
 }
 
 void R5ShadowMapCache::begin_frame(std::uint64_t drawn_frames, float sway_turn) noexcept

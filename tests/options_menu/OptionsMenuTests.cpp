@@ -11,6 +11,8 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <set>
 #include <string>
 #include <string_view>
@@ -172,6 +174,13 @@ function init_opt_base()
 	options = {{id = "video", gr = {{id = "basic", gr = {}}, {id = "advanced", gr = rows}}}}
 end
 function get_opt_table() end
+-- The option with this command, on any page.
+function find(group, command)
+	for _, option in ipairs(group) do
+		local found = option.gr and find(option.gr, command) or option.cmd == command and option
+		if found then return found end
+	end
+end
 local function shown(option)
 	local condition = option.precondition
 	return not condition or condition[1](unpack(condition, 2))
@@ -351,6 +360,45 @@ int OptionsMenuTests(int, char**)
     require(std::ranges::count(r4_pages, '/') - std::ranges::count(r5_pages, '/') == 2,
         "R5 lost more pages than one:" + r5_pages);
     check(r5, luaL_dostring(r5, "return ui_options.read_all(ui_options.options)"));
+
+    // An option that only R5 has. Its list offers all values of the command, each with a
+    // text, and the default draws every shadow in every frame.
+    check(r5, luaL_dostring(r5, R"lua(
+        local option = ui_options.find(ui_options.options, "r5_swaying_lamp_shadows")
+        assert(option and option.type == "list", "no option for the shadows of swaying trees")
+        local values, names = "", ""
+        for _, entry in ipairs(option.content[1]()) do
+            values, names = values .. entry[1], names .. " ui_mm_lst_" .. entry[2]
+        end
+        assert(values == "012", "wrong values: " .. values)
+        assert(option.def == "0" and option.curr[1]() == option.def, "wrong default")
+        return names .. " ui_mm_modded_exes_optimizations_r5_swaying_lamp_shadows" ..
+            " ui_mm_modded_exes_optimizations_r5_swaying_lamp_shadows_desc "
+    )lua"));
+    std::string_view names = lua_tostring(r5, -1);
+    for (const char* language : {"eng", "rus"})
+    {
+        std::ifstream file(std::string(XRAY_TEST_SCRIPTS) + "/../configs/text/" + language +
+            "/ui_mm_modded_exes.xml", std::ios::binary);
+        const std::string texts{std::istreambuf_iterator<char>(file), {}};
+        for (std::size_t start = 1; start < names.size(); start = names.find(' ', start) + 1)
+        {
+            const std::string name(names.substr(start, names.find(' ', start) - start));
+            require(texts.find("\"" + name + "\"") != std::string::npos,
+                std::string(language) + " has no text " + name);
+        }
+    }
+    lua_pop(r5, 1);
+    // user.ltx keeps the choice: the engine executes the saved line at the next start.
+    IConsole_Command* const swaying = Console->GetCommand("r5_swaying_lamp_shadows");
+    swaying->Execute("2");
+    CMemoryWriter user_ltx;
+    swaying->Save(&user_ltx);
+    std::string line(reinterpret_cast<const char*>(user_ltx.pointer()), user_ltx.size());
+    line.erase(line.find_first_of("\r\n"));
+    swaying->Execute("0");
+    Console->Execute(line.c_str());
+    require(std::string_view(Console->GetString("r5_swaying_lamp_shadows")) == "2", "not saved: " + line);
 
     // near < focus < far, for r2_dof and for its parts.
     const auto distances = [](const char* name, const char* value) {

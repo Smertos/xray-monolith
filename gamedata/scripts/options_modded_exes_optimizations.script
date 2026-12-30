@@ -27,6 +27,16 @@ PAGE = filter_false(page {
 	list_bool { id = "mt_update_weapon_sounds" },
 	get_item_if_exists(list_bool { id = "r__optimize_torch" }),
 	get_item_if_exists(list_bool { id = "r2_shadow_omnipart_vischeck" }),
+	-- Only R5 has it
+	get_item_if_exists(list_enum {
+		id = "r5_swaying_lamp_shadows",
+		def = "0",
+		content = {
+			"swaying_lamp_shadows_full",
+			"swaying_lamp_shadows_half",
+			"swaying_lamp_shadows_low"
+		},
+	}),
 
 	line{},
 
