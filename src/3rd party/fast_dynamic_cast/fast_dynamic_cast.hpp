@@ -158,6 +158,68 @@ namespace fast_dcast
 using fast_dcast::fast_dynamic_cast;
 using fast_dcast::fast_dynamic_pointer_cast;
 
+#elif FAST_DYNAMIC_CAST_ENABLED && defined(__ELF__)
+
+#include <atomic>
+#include <cstdint>
+#include <type_traits>
+
+// The linker defines the address where the program begins.
+extern "C" __attribute__((visibility("hidden"))) const char __executable_start;
+
+namespace fast_dcast
+{
+  // The vtable names the class of the object and the place of From in it. So the
+  // result of a cast, also "no such base", is the same for each object with this vtable.
+  template < typename _To, typename _From >
+    requires std::is_pointer_v<_To>
+  inline _To fast_dynamic_cast(_From* ptr)
+  {
+    using _Source = std::remove_cv_t<_From>;
+    using _Target = std::remove_cv_t<std::remove_pointer_t<_To>>;
+    if constexpr (std::is_void_v<_Target> || std::is_base_of_v<_Target, _Source>)
+      return dynamic_cast<_To>(ptr);
+    else
+    {
+      if (!ptr)
+        return nullptr;
+
+      // The vtable, as distance from the start of the program, and the offset of the
+      // result. Both are in one word, so a thread never sees half of an entry.
+      static std::atomic<uint64_t> entries[16];
+      constexpr int32_t no_base = INT32_MIN;
+
+      const auto address = reinterpret_cast<uintptr_t>(ptr);
+      const uint64_t vtable = *reinterpret_cast<const uintptr_t*>(address) - reinterpret_cast<uintptr_t>(&__executable_start);
+      if (vtable >> 32) // The class of a shared library
+        return dynamic_cast<_To>(ptr);
+
+      auto& entry = entries[(vtable >> 4 ^ vtable >> 9) & 15];
+      const uint64_t known = entry.load(std::memory_order_relaxed);
+      if (known >> 32 == vtable)
+      {
+        const auto offset = static_cast<int32_t>(known);
+        return offset == no_base ? nullptr : reinterpret_cast<_To>(address + offset);
+      }
+
+      const _To result = dynamic_cast<_To>(ptr);
+      const int32_t offset = result ? static_cast<int32_t>(reinterpret_cast<uintptr_t>(result) - address) : no_base;
+      entry.store(vtable << 32 | static_cast<uint32_t>(offset), std::memory_order_relaxed);
+      return result;
+    }
+  }
+
+  template < typename _To, typename _From >
+    requires std::is_reference_v<_To>
+  inline _To fast_dynamic_cast(_From& ref)
+  {
+    return dynamic_cast<_To>(ref);
+  }
+}
+
+using fast_dcast::fast_dynamic_cast;
+#define fast_dynamic_pointer_cast std::dynamic_pointer_cast
+
 #else
 
 // When no fast dynamic cast is available, fall back to regular dynamic cast
