@@ -103,11 +103,7 @@
 // ...and VC7.1 really don't miss opportunities for inline :)
 #define _inline inline
 #define __inline inline
-#define IC inline
-#define ICF __forceinline // !!! this should be used only in critical places found by PROFILER
-# define ICN __declspec (noinline)
-
-#define UNUSED(...) (void)(__VA_ARGS__)
+#include "xrCore_macros.h"
 
 #ifndef DEBUG
 #pragma inline_depth ( 254 )
@@ -158,18 +154,6 @@
 #pragma warning (disable : 4100 ) // unreferenced formal parameter
 
 // Our headers
-//#ifdef XRCORE_STATIC
-//# define XRCORE_API
-//#else
-# ifdef XRCORE_EXPORTS
-# define XRCORE_API
-//__declspec(dllexport)
-# else
-# define XRCORE_API
-//__declspec(dllimport)
-# endif
-//#endif
-
 #include "xrDebug.h"
 #include "vector.h"
 
