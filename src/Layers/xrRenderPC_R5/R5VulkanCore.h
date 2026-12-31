@@ -822,6 +822,7 @@ private:
     // The draws and the grass of the scene as the shaders read them.
     std::vector<R5GpuDrawRecord> gpu_draws_;
     std::vector<R5GpuGrassBatch> gpu_grass_batches_;
+    std::vector<R5GpuGrassRun> grass_runs_;
     // By mesh and palette. A surface can have more than one draw.
     struct SkinnedGeometry
     {

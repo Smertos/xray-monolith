@@ -419,6 +419,8 @@ bool build_r5_render_graph_rendering_plan(
             auto work = R5RenderGraphComputeWork::Elements;
             if (node.work && node.work->operation == "dispatch_skin_batches")
                 work = R5RenderGraphComputeWork::SkinBatches;
+            else if (node.work && node.work->operation == "dispatch_grass_runs")
+                work = R5RenderGraphComputeWork::GrassRuns;
             else if (node.work && node.work->operation == "dispatch_frame_tiles")
                 work = R5RenderGraphComputeWork::FrameTiles;
             if (work != R5RenderGraphComputeWork::Elements)
@@ -544,15 +546,6 @@ bool build_r5_render_graph_rendering_plan(
                 node_plan.operation =
                     R5RenderGraphGraphicsOperation::DrawOrdered;
                 node_plan.ordered_stream = ordered_stream(node.work->source);
-            }
-            else if (node.work->operation == "draw_instanced" &&
-                node.work->source == "builtin.draw_stream.grass" &&
-                node.work->type == "draw_stream<instanced>" &&
-                node.work->count_source.empty() &&
-                !node.work->vertex_count)
-            {
-                node_plan.operation =
-                    R5RenderGraphGraphicsOperation::DrawInstanced;
             }
             else if (!node.work->type.starts_with("draw_stream<") ||
                 (node.work->operation != "draw_indirect" &&
