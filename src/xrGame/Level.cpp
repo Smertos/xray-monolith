@@ -1288,11 +1288,16 @@ void CLevel::script_gc()
 bool CLevel::Load(u32 dwNum)
 {
     inherited::Load(dwNum);
+    start_lua_gc();
+    return true;
+}
+
+void CLevel::start_lua_gc()
+{
     Msg("Device.LuaGC bind");
     lua_collector = {};
     Device.LuaGC = &CLevel::LuaGC;
     Device.LuaGCDebug = fastdelegate::FastDelegate0<void>(&CLevel::LuaGCDebug);
-    return true;
 }
 
 // demonized: called from Device, via Device.LuaGC pointer

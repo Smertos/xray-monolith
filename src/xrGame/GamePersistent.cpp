@@ -848,6 +848,8 @@ void CGamePersistent::OnEvent(EVENT E, u64 P1, u64 P2)
 		game_sv_Single* game = smart_cast<game_sv_Single*>(Level().Server->game);
 		R_ASSERT(game);
 		game->restart_simulator(saved_name);
+		// The message that asked for this load has stopped it, and the level is not loaded again.
+		CLevel::start_lua_gc();
 		xr_free(saved_name);
 		return;
 	}
