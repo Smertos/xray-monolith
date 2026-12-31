@@ -48,6 +48,7 @@ extern ENGINE_API BOOL g_bRendering;
 extern int ps_r5_late_input;
 extern int ps_r5_pass_times;
 extern int ps_r5_render_scale;
+extern int ps_r5_map_filters;
 void _InitializeFont(CGameFont*& font, LPCSTR section, u32 flags); // x_ray.cpp
 
 namespace
@@ -729,7 +730,8 @@ struct R5RenderDeviceRender::Impl
         const bool new_scale = core->set_render_scale(static_cast<std::uint32_t>(ps_r5_render_scale));
         // A smaller scene would take smaller mip levels, which look blurred on the screen.
         const bool new_filter = core->set_texture_filter(static_cast<float>(ps_r__tf_Anisotropic),
-            ps_r__tf_Mipbias + std::log2(static_cast<float>(ps_r5_render_scale) / 100.f));
+            ps_r__tf_Mipbias, std::log2(static_cast<float>(ps_r5_render_scale) / 100.f),
+            xray::render::r5::r5_map_filters(ps_r5_map_filters));
         const bool new_shadows =
             core->set_sun_shadow_sizes(r5_selected_sun_quality().resolutions);
         if (new_scale || new_filter || new_shadows)

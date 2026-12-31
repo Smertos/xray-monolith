@@ -46,6 +46,7 @@
 #include <span>
 #include <numeric>
 #include <random>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -762,6 +763,8 @@ enum class Shaders
     WithoutBlockerSearch,
     // Solid things and leaves that others hide are drawn, too.
     WithoutHiddenTest,
+    // The terrain reads all four layers everywhere.
+    WithAllLayers,
     // The same files, with 32 bits for each value.
     WithoutHalfFloats,
 };
@@ -785,6 +788,8 @@ bool ReadChangedShaderFile(void* context, std::string_view path, std::vector<std
             "drawIndex>1e5&&r5_box_unseen(box);uint streamIndex;  "} :
         Variant == Shaders::WithoutBlockerSearch ? std::array<std::string_view, 3>{
             "lighting/deferred_light.hlsl", "R5_SUN_NOTHING = 0.001", "R5_SUN_NOTHING = -99.0"} :
+        Variant == Shaders::WithAllLayers ? std::array<std::string_view, 3>{
+            "geometry/rigid_surface.hlsl", "weights[layer] != 0.0", "weights[layer] > -9.0"} :
         Variant == Shaders::WithoutLeafOrder ? std::array<std::string_view, 3>{
             // The shader must still read the depths.
             "compute/order_leaves.hlsl", "count > R5_ORDERED_LEAVES", "count>alphaDepths[0]*0e0 "} :
@@ -828,6 +833,8 @@ const R5LoadedRenderGraph& LoadGraph(
         ReadChangedShaderFile<Shaders::WithoutBlockerSearch>, &root);
     static R5RenderGraphShaderCompiler without_hidden_test(
         ReadChangedShaderFile<Shaders::WithoutHiddenTest>, &root);
+    static R5RenderGraphShaderCompiler with_all_layers(
+        ReadChangedShaderFile<Shaders::WithAllLayers>, &root);
     static std::map<std::tuple<std::string, Shaders, bool>, R5RenderGraphRuntime> runtimes;
     R5RenderGraphShaderCompiler& compiler = shaders == Shaders::WithoutLightTiles ? without_tiles :
         shaders == Shaders::WithoutNearLeaves ? without_near_leaves :
@@ -836,7 +843,8 @@ const R5LoadedRenderGraph& LoadGraph(
         shaders == Shaders::WithoutSunBounds ? without_sun_bounds :
         shaders == Shaders::WithoutLeafOrder ? without_leaf_order :
         shaders == Shaders::WithoutBlockerSearch ? without_blocker_search :
-        shaders == Shaders::WithoutHiddenTest ? without_hidden_test : shipped;
+        shaders == Shaders::WithoutHiddenTest ? without_hidden_test :
+        shaders == Shaders::WithAllLayers ? with_all_layers : shipped;
     compiler.use_half_floats(half_floats);
     R5RenderGraphRuntime& runtime = runtimes.try_emplace(
         {path, shaders, half_floats}, ReadShaderFile, &root,
@@ -5620,6 +5628,87 @@ void GBufferKeepsTheSurface()
         std::to_string(largest[1]) + " degrees");
     // A driver may cut off what does not fit into 16-bit floats.
     Require(largest[0] < .15 && largest[1] < 1., "the normals are not precise enough");
+}
+
+// The terrain does not read a layer that has no weight in the pixels of a thread.
+void TerrainLayersWithoutWeightChangeNothing()
+{
+    ColorDevice device;
+    device.set_environment(DaylightScene());
+    std::mt19937 random(17);
+    // Each mip has a color of its own, so a pixel that takes a wrong one shows it.
+    std::vector<TextureHandle> textures;
+    const auto layer_texture = [&] {
+        constexpr std::uint32_t Size = 64;
+        R5PreparedSampledImage image;
+        image.width = image.height = Size;
+        image.mip_levels = 7;
+        image.array_layers = 1;
+        for (std::uint32_t mip = 0; mip != image.mip_levels; ++mip)
+        {
+            const std::uint32_t size = Size >> mip;
+            image.subresources.push_back({.mip_level = mip, .width = size, .height = size,
+                .data_offset = image.data.size(), .data_size = std::size_t{4} * size * size});
+            const std::uint32_t color = random();
+            for (std::uint32_t texel = 0; texel != size * size; ++texel)
+            {
+                for (const int shift : {0, 8, 16, 24})
+                    image.data.push_back(static_cast<std::byte>(((color >> shift) & 0xdfU) + random() % 32));
+            }
+        }
+        textures.push_back(device.core.reserve_sampled_image({.format = TextureFormat::Rgba8Unorm,
+            .width = Size, .height = Size, .mip_levels = image.mip_levels, .array_layers = 1}));
+        Require(device.core.enqueue_sampled_image(textures.back(), std::move(image)),
+            "texture upload was not queued");
+        return textures.back();
+    };
+    // One layer, sharp and soft borders, all four, and none.
+    R4MaterialTextures terrain;
+    terrain.detail_scale = 24.f;
+    textures.push_back(device.create_texture({{1.f, 0.f, 0.f, 0.f}, {1.f, 0.f, 0.f, 0.f}, {0.f, 1.f, 0.f, 0.f},
+        {0.f, .5f, .5f, 0.f}, {0.f, 0.f, 1.f, 0.f}, {0.f, 0.f, 0.f, 1.f}, {.25f, .25f, .25f, .25f}, {0.f, 0.f, 0.f, 0.f}}));
+    terrain.handles[0] = textures.back();
+    for (std::size_t layer = 1; layer != 9; ++layer)
+        terrain.handles[layer] = layer_texture();
+    textures.push_back(device.create_solid({.4f, .5f, .3f}));
+    const auto material = device.core.create_sampled_opaque_material(
+        textures.back(), {}, R4MaterialRecipe::Terrain, terrain);
+    // A ground that reaches from the feet far away.
+    device.add_draw(material, 1.f, PackedTowardCamera, R5GameplayShaderFamily::Terrain, R5GameplayDrawNear);
+    auto& corners = device.triangles.back();
+    for (std::size_t corner = 0; corner != corners.size(); ++corner)
+    {
+        const std::array<float, 2> place = std::array<std::array<float, 2>, 3>{
+            {{-60.f, .3f}, {0.f, 60.f}, {60.f, .3f}}}[corner % 3];
+        corners[corner].position = {place[0], -.8f + place[1] * .05f, place[1]};
+        corners[corner].uv0 = {place[0] * .05f, place[1] * .05f};
+    }
+    for (int frame = 0; !std::ranges::all_of(textures, [&](TextureHandle texture) {
+             return device.core.sampled_image_ready(texture); }); ++frame)
+    {
+        Require(frame != 500, "the textures did not arrive");
+        device.render_image();
+    }
+    device.publish_graph();
+    const std::vector<CapturedImage> shipped = CaptureFrame(device);
+    device.publish_graph(Shaders::WithAllLayers);
+    const std::vector<CapturedImage> all = CaptureFrame(device);
+    for (const CapturedImage& image : shipped)
+    {
+        if (!image.source.starts_with("gameplay_rigid."))
+            continue;
+        const auto& expected = ImageOf(all, image.source).bytes;
+        std::size_t different = 0;
+        for (std::size_t index = 0; index != expected.size(); ++index)
+            different += expected[index] != image.bytes[index];
+        Require(different == 0, std::to_string(different) + " bytes of " + image.source + " are different");
+    }
+    const auto& albedo = ImageOf(shipped, "gameplay_rigid.albedo").bytes;
+    std::set<std::array<std::byte, 3>> colors;
+    for (std::size_t pixel = 0; pixel + 4 <= albedo.size(); pixel += 4)
+        colors.insert({albedo[pixel], albedo[pixel + 1], albedo[pixel + 2]});
+    Log.write("terrain: " + std::to_string(colors.size()) + " colors");
+    Require(colors.size() > 100, "the picture shows no terrain");
 }
 
 // The frame draws only the parts of the sun's shadow maps that a pixel reads. The CPU looks
@@ -10991,6 +11080,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("SteepParallaxMatchesR4", SteepParallaxMatchesR4);
     Run("TerrainBumpMatchesR4AtEveryDistance", TerrainBumpMatchesR4AtEveryDistance);
     Run("GBufferKeepsTheSurface", GBufferKeepsTheSurface);
+    Run("TerrainLayersWithoutWeightChangeNothing", TerrainLayersWithoutWeightChangeNothing);
     Run("HalfFloatsKeepTheImage", HalfFloatsKeepTheImage);
     Run("SunShaftsMatchR4", SunShaftsMatchR4);
     Run("DepthOfFieldMatchesR4", DepthOfFieldMatchesR4);

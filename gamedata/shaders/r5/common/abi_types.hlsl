@@ -40,6 +40,14 @@ static const uint XRAY_R5_SAMPLER_POINT_CLAMP = 2u;
 static const uint XRAY_R5_SAMPLER_LINEAR = 3u;
 // Compares with a shadow map. Only for a SamplerComparisonState.
 static const uint XRAY_R5_SAMPLER_SHADOW = 4u;
+// Repeat with the filter that r5_map_filters gives to this kind of map.
+static const uint XRAY_R5_SAMPLER_DETAIL = 5u;
+static const uint XRAY_R5_SAMPLER_BUMP = 6u;
+// The error of a bump map, and all bump maps of details and of the terrain layers.
+static const uint XRAY_R5_SAMPLER_FINE_BUMP = 7u;
+static const uint XRAY_R5_SAMPLER_TERRAIN_MASK = 8u;
+// Leaves, grass and other surfaces with holes.
+static const uint XRAY_R5_SAMPLER_CUTOUT = 9u;
 // HUD domains render into the first 2% of the depth range so that they never
 // intersect the world. Reconstruction must undo this before unprojecting.
 static const float XRAY_R5_HUD_DEPTH_SCALE = 0.02;

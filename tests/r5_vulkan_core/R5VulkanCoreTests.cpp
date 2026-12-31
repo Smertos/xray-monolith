@@ -578,6 +578,10 @@ void BaseSamplerAnisotropyMatchesR4AndDeviceLimits()
         "an explicit lower anisotropy request was not preserved");
     Require(select_base_sampler_anisotropy(true, 0.0f) == 1.0f,
         "invalid device anisotropy limit did not clamp to one");
+    // The last digit is the first kind: details, bumps, fine bumps, masks, cutouts.
+    static_assert(r5_map_filters(0) == R5MapFilters{});
+    static_assert(r5_map_filters(73) == R5MapFilters{{{1.f}, {1.f, true, true}, {}, {}, {}}});
+    static_assert(r5_map_filters(20'004) == R5MapFilters{{{4.f, true}, {}, {}, {}, {2.f}}});
 }
 
 void ExtentSelectionHonorsSurfaceRules()

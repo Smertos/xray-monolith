@@ -6296,24 +6296,28 @@ bool VulkanCore::sampled_image_info(TextureHandle handle, SampledImageInfo& info
     return true;
 }
 
-bool VulkanCore::set_texture_filter(float anisotropy, float mip_bias) noexcept
+bool VulkanCore::set_texture_filter(float anisotropy, float mip_bias, float scale_bias,
+    const R5MapFilters& maps) noexcept
 {
     const float limit = physical_device_properties_.limits.maxSamplerLodBias;
     anisotropy = detail::select_base_sampler_anisotropy(base_sampler_anisotropy_enabled_,
         physical_device_properties_.limits.maxSamplerAnisotropy, anisotropy);
-    mip_bias = std::clamp(mip_bias, -limit, limit);
-    const auto find = [&](float ratio) -> VkSampler {
+    const float full_bias = std::clamp(mip_bias + scale_bias, -limit, limit);
+    scale_bias = std::clamp(scale_bias, -limit, limit);
+    const auto find = [&](float ratio, float mip_bias,
+                          VkSamplerMipmapMode mip_mode = VK_SAMPLER_MIPMAP_MODE_LINEAR) -> VkSampler {
         const auto known = std::ranges::find_if(texture_samplers_, [&](const TextureSampler& entry) {
-            return entry.anisotropy == ratio && entry.mip_bias == mip_bias;
+            return entry.anisotropy == ratio && entry.mip_bias == mip_bias &&
+                entry.mip_mode == mip_mode;
         });
         if (known != texture_samplers_.end())
             return known->sampler;
-        TextureSampler entry = {ratio, mip_bias};
+        TextureSampler entry = {ratio, mip_bias, mip_mode};
         const VkSamplerCreateInfo info = {
             .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
             .magFilter = VK_FILTER_LINEAR,
             .minFilter = VK_FILTER_LINEAR,
-            .mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR,
+            .mipmapMode = mip_mode,
             .addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT,
             .addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT,
             .addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT,
@@ -6328,13 +6332,24 @@ bool VulkanCore::set_texture_filter(float anisotropy, float mip_bias) noexcept
         texture_samplers_.push_back(entry);
         return entry.sampler;
     };
-    const VkSampler wrap = find(anisotropy);
-    const VkSampler linear = find(1.f);
+    const VkSampler wrap = find(anisotropy, full_bias);
+    const VkSampler linear = find(1.f, full_bias);
     if (wrap == VK_NULL_HANDLE || linear == VK_NULL_HANDLE)
         return false;
+    decltype(map_samplers_) map_samplers;
+    for (std::size_t kind = 0; kind != maps.size(); ++kind)
+    {
+        const R5MapFilter& filter = maps[kind];
+        map_samplers[kind] = find(filter.anisotropy > 0.f ? std::min(filter.anisotropy, anisotropy) : anisotropy,
+            filter.neutral_bias ? scale_bias : full_bias, filter.nearest_mip ?
+                VK_SAMPLER_MIPMAP_MODE_NEAREST : VK_SAMPLER_MIPMAP_MODE_LINEAR);
+        if (map_samplers[kind] == VK_NULL_HANDLE)
+            return false;
+    }
     // The bias changes both.
     linear_sampler_ = linear;
-    return std::exchange(wrap_sampler_, wrap) != wrap;
+    const bool new_maps = std::exchange(map_samplers_, map_samplers) != map_samplers;
+    return std::exchange(wrap_sampler_, wrap) != wrap || new_maps;
 }
 
 bool VulkanCore::set_sun_shadow_sizes(const std::array<std::uint32_t, 3>& sizes) noexcept
@@ -8240,7 +8255,10 @@ bool VulkanCore::stage_render_graph_layout(
                             index == R5GameplaySamplerClamp ? clamp_sampler_ :
                             index == R5GameplaySamplerPointClamp ? point_clamp_sampler_ :
                             index == R5GameplaySamplerLinear ? linear_sampler_ :
-                            index == R5GameplaySamplerShadow ? shadow_sampler_ : wrap_sampler_;
+                            index == R5GameplaySamplerShadow ? shadow_sampler_ :
+                            index >= R5GameplaySamplerMaps &&
+                                index - R5GameplaySamplerMaps < map_samplers_.size() ?
+                                map_samplers_[index - R5GameplaySamplerMaps] : wrap_sampler_;
                         writes.push_back(write);
                     }
                 }
@@ -8644,6 +8662,7 @@ void VulkanCore::shutdown() noexcept
             vkDestroySampler(device_, entry.sampler, nullptr);
         texture_samplers_.clear();
         wrap_sampler_ = linear_sampler_ = VK_NULL_HANDLE;
+        map_samplers_ = {};
         if (material_lut_view_ != VK_NULL_HANDLE)
             vkDestroyImageView(device_, material_lut_view_, nullptr);
         material_lut_view_ = VK_NULL_HANDLE;
