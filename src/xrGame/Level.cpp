@@ -1097,12 +1097,16 @@ void CLevel::OnFrame()
 	}
 	else
 	{
+		PROF_PHASE(GameEvents, "Client receive")
 		Device.Statistic->netClient1.Begin();
 		ClientReceive();
 		Device.Statistic->netClient1.End();
 	}
-	
-	ProcessGameEvents();
+
+	{
+		PROF_PHASE(GameEvents, "Game events")
+		ProcessGameEvents();
+	}
 #ifdef SPAWN_ANTIFREEZE
 	{
 		bool queueEmpty = false;
@@ -1112,6 +1116,7 @@ void CLevel::OnFrame()
 		}
 		if (!queueEmpty)
 		{
+			PROF_PHASE(SpawnEvents, "Spawn events")
 			SortSpawnEventsQueue();
 			ProcessSpawnEvents();
 		}

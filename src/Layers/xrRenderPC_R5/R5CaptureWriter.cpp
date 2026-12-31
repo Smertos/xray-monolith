@@ -31,6 +31,7 @@ namespace
 constexpr std::size_t LogLines = 400;
 constexpr std::size_t SlowestFrames = 20;
 constexpr std::size_t SlowestLoadingFrames = 5;
+constexpr std::size_t RecentFrames = 1000;
 } // namespace
 
 struct CaptureJob
@@ -142,6 +143,92 @@ void write_gpu_clock(CaptureJson& json, const std::vector<profiler::FrameTimes>&
     json.compact(false);
 }
 
+// The last frames of the game together. A single frame says little about what is slow.
+void write_recent_frames(CaptureJson& json, const std::vector<profiler::FrameTimes>& all)
+{
+    std::vector<const profiler::FrameTimes*> frames;
+    for (auto frame = all.rbegin(); frame != all.rend() && frames.size() != RecentFrames; ++frame)
+    {
+        if (!frame->loading)
+            frames.push_back(&*frame);
+    }
+    json.begin_object("recent_frames");
+    json.integer("frames", static_cast<std::int64_t>(frames.size()));
+    if (frames.empty())
+        return json.end_object();
+    const auto write = [&](std::string_view key, const auto& value_of) {
+        std::vector<float> values;
+        double sum = 0;
+        for (const profiler::FrameTimes* frame : frames)
+        {
+            values.push_back(static_cast<float>(value_of(*frame)));
+            sum += values.back();
+        }
+        const auto at = [&](std::size_t percent) {
+            const auto place = values.begin() + static_cast<std::ptrdiff_t>((values.size() - 1) * percent / 100);
+            std::ranges::nth_element(values, place);
+            return *place;
+        };
+        json.begin_object(key);
+        json.number("mean", sum / static_cast<double>(values.size()));
+        json.number("median", at(50));
+        json.number("percentile_95", at(95));
+        json.end_object();
+    };
+    const auto sum_of = [&](auto member) {
+        std::int64_t sum = 0;
+        for (const profiler::FrameTimes* frame : frames)
+            sum += frame->*member;
+        return sum;
+    };
+    json.compact(true);
+    write("total_ms", [](const auto& frame) { return frame.total_ms; });
+    for (std::size_t phase = 0; phase != profiler::PhaseCount; ++phase)
+    {
+        write(profiler::phase_name(static_cast<profiler::Phase>(phase)),
+            [phase](const auto& frame) { return frame.phase_ms[phase]; });
+    }
+    write("unexplained", profiler::unexplained_ms);
+    write("scheduler_updates", [](const auto& frame) { return frame.scheduler_updates; });
+    if (frames.front()->processor_ms >= 0)
+    {
+        write("processor_ms", [](const auto& frame) { return frame.processor_ms; });
+        json.integer("disk_faults", sum_of(&profiler::FrameTimes::disk_faults));
+        json.integer("waits", sum_of(&profiler::FrameTimes::waits));
+        json.integer("preemptions", sum_of(&profiler::FrameTimes::preemptions));
+        const auto& cores = profiler::frame_history().cores();
+        json.begin_array("cores");
+        for (std::size_t core = 0; core != cores.size(); ++core)
+        {
+            std::int64_t used = 0;
+            std::int64_t measured = 0;
+            double clocks = 0;
+            for (const profiler::FrameTimes* frame : frames)
+            {
+                if (frame->core != core)
+                    continue;
+                ++used;
+                measured += frame->core_mhz != 0;
+                clocks += frame->core_mhz;
+            }
+            if (used == 0)
+                continue;
+            json.begin_object();
+            json.integer("core", static_cast<std::int64_t>(core));
+            json.boolean("fast", cores[core].fast);
+            json.integer("frames", used);
+            if (measured != 0)
+                json.integer("mean_mhz", std::lround(clocks / static_cast<double>(measured)));
+            if (cores[core].maximum_mhz != 0)
+                json.integer("maximum_mhz", cores[core].maximum_mhz);
+            json.end_object();
+        }
+        json.end_array();
+    }
+    json.compact(false);
+    json.end_object();
+}
+
 void write_history(CaptureJson& json, const profiler::GpuClockFiles* gpu_clock_files)
 {
     const std::vector<profiler::FrameTimes> frames = profiler::frame_history().frames();
@@ -193,6 +280,18 @@ void write_history(CaptureJson& json, const profiler::GpuClockFiles* gpu_clock_f
                     json.text({}, limit);
                 json.end_array();
             }
+            if (frame.processor_ms >= 0)
+            {
+                json.number("processor_ms", frame.processor_ms);
+                json.integer("disk_faults", frame.disk_faults);
+                json.integer("waits", frame.waits);
+                json.integer("preemptions", frame.preemptions);
+                json.integer("core", frame.core);
+                if (frame.core_mhz != 0)
+                    json.integer("core_mhz", frame.core_mhz);
+            }
+            json.integer("scheduler_updates", frame.scheduler_updates);
+            json.number("unexplained", profiler::unexplained_ms(frame));
             for (std::size_t phase = 0; phase != profiler::PhaseCount; ++phase)
             {
                 if (frame.phase_ms[phase] > 0)
@@ -202,6 +301,18 @@ void write_history(CaptureJson& json, const profiler::GpuClockFiles* gpu_clock_f
             {
                 json.text("slowest_script", frame.slowest_script.data());
                 json.number("slowest_script_ms", frame.slowest_script_ms);
+            }
+            if (const profiler::SlowItems* items = profiler::frame_history().slow_items(frame.number))
+            {
+                constexpr std::array<std::string_view, profiler::ItemCount> keys = {
+                    "slowest_object", "slowest_spawn", "slowest_file", "slowest_sound"};
+                for (std::size_t item = 0; item != items->size(); ++item)
+                {
+                    if ((*items)[item].ms == 0)
+                        continue;
+                    json.text(keys[item], capture_text((*items)[item].name.data()));
+                    json.number(std::string(keys[item]) + "_ms", (*items)[item].ms);
+                }
             }
             json.end_object();
         }
@@ -213,6 +324,7 @@ void write_history(CaptureJson& json, const profiler::GpuClockFiles* gpu_clock_f
     json.numbers("input_delay_ms_oldest_first", input_delays);
     if (gpu_clock_files)
         write_gpu_clock(json, frames, *gpu_clock_files);
+    write_recent_frames(json, frames);
     json.compact(true);
     write_slowest("slowest_frames", false, SlowestFrames);
     write_slowest("slowest_loading_frames", true, SlowestLoadingFrames);

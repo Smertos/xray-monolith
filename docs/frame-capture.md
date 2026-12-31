@@ -59,6 +59,29 @@ enough memory for its copy. The main menu has only `final.png`.
     two frames, or that the GPU driver cannot compare its clock with that of the processor.
   - `wait_before_input` of a slowest frame is the time that the game waited on purpose, see
     [`r5_late_input`](rendering/r5-console-commands.md#when-the-game-reads-the-mouse).
+  - `recent_frames`: the last 1,000 frames together, without those of the loading screen. For
+    the whole frame, for each part and for `processor_ms` it has the mean, the median and the
+    95th percentile, which only one frame in twenty exceeds. A single frame says little about
+    what is slow, so look here first. `player_script` is the script of the player, and
+    `scheduler_updates` the number of objects that the scheduler updated.
+  - `unexplained`: the part of a frame that none of the outermost parts contains, see below.
+    If it is large, the capture does not know what the main thread did.
+  - `slowest_object`, `slowest_spawn`, `slowest_file` and `slowest_sound` of a slowest frame
+    name the single thing of each kind that took longest: an update of an object, an object
+    that came into the game, a file that was opened (from an archive also read), and a sound
+    that was loaded. `_ms` says how long. They are only there for frames of more than 40 ms
+    and things of more than 1 ms, and only for work that the main thread did. One can be a
+    part of another.
+
+  On Linux, `history` also tells what the processor did. Windows does not have these fields.
+  - `processor_ms`: how long the main thread was really running. If it is much less than
+    `total_ms`, the thread waited, or the system let other programs run.
+  - `disk_faults`: how often the thread had to wait for memory that was on the disk, for
+    example because the system had swapped it out. `waits`: how often it gave the processor
+    away. `preemptions`: how often the system took it away.
+  - `core` of a slowest frame is where the frame ended, and `core_mhz` its clock, up to 0.2
+    seconds old. `cores` of `recent_frames` has the number of frames on each core and its
+    mean clock. `fast` is false for the efficient cores of a processor that has two kinds.
   - `slowest_script` of a slowest frame names the object whose script update took longest, and
     `slowest_script_ms` says how long, if that was more than 1 ms. It is a part of `lua`.
 
@@ -96,12 +119,24 @@ enough memory for its copy. The main menu has only `final.png`.
   smallest and largest value of each channel, and what the colors mean. `white` is the
   value that is white in the picture.
 
-The parts of a slow frame overlap: `update` contains `objects`, `scheduler`, `physics`
-and most of `lua`, `dynamic_submission` contains `skinning` (bones and draws, not the
-vertices, which the graph node `gameplay_skinning` moves), and `render_scene`
-contains `scene_upload`. `details` is what the main thread still
-waits for the grass, which another thread finds. `new_materials` and `model_upload` are what something costs
-that is drawn for the first time. Most of it is inside `skinning`.
+The outermost parts of a frame follow each other: `loading_step`, `update`, `begin_frame`,
+`draw`, `screen_statistics`, `end_frame`, `frame_limiter`, `wait_before_input`,
+`wait_for_second_thread`, `second_thread_work` and `platform_events`. Captures of builds before
+December 31, 2026 have only some of them. The others are inside of these:
+
+- `update`: `game_events` (messages between the parts of the game), `spawn_events`, `objects`
+  with `destroy_objects`, `scheduler` with `alife`, `physics`, and `lua` with `player_script`.
+  `alife` is only there if the second thread does not do it
+- `begin_frame`: `acquire_image` and most of `wait_for_gpu`
+- `draw`: `lights` to `shadow_casters`, `render_scene` with `scene_upload`, and `ui`.
+  `dynamic_submission` contains `skinning` (bones and draws, not the vertices, which the graph
+  node `gameplay_skinning` moves). `details` is what the main thread still waits for the grass,
+  which another thread finds. `new_materials` and `model_upload` are what something costs that
+  is drawn for the first time. Most of it is inside `skinning`
+- `end_frame`: `record_graph`, `submit` and `present`
+
+`second_thread_work` is work of the second thread that it had not begun when the main thread
+was ready, so that the main thread did it.
 
 ## Read it from the command line
 
@@ -112,9 +147,16 @@ cd appdata/captures && cd "$(ls -t | head -1)"
 jq -r '.history.slowest_frames[] | . as $f | [.seconds_ago, .total_ms, .gpu_ms,
     (.gpu_clock_mhz // "-"), ((.gpu_limits // []) | join(",")),
     ($f | del(.seconds_ago, .total_ms, .gpu_ms, .gpu_clock_mhz, .gpu_requested_mhz, .gpu_limits,
-            .slowest_script, .slowest_script_ms)
-        | to_entries | sort_by(-.value)[:4]
+            .slowest_script, .slowest_script_ms, .core, .core_mhz, .scheduler_updates)
+        | to_entries | map(select(.value | type == "number")) | sort_by(-.value)[:6]
         | map("\(.key)=\(.value)") | join(" "))] | @tsv' capture.json
+
+# The parts of the last 1,000 frames: mean, median, 95th percentile.
+jq -r '.history.recent_frames | to_entries[] | select(.value | type == "object" and .mean >= 0.05)
+    | [.key, .value.mean, .value.median, .value.percentile_95] | @tsv' capture.json
+
+# Which cores the main thread used.
+jq -c '.history.recent_frames.cores[]?' capture.json
 
 # The most expensive render-graph nodes.
 jq -r '.graph_nodes | sort_by(-.gpu_ms)[:15][] | [.gpu_ms, .cpu_ms, .name] | @tsv' capture.json
@@ -139,7 +181,7 @@ For a problem that lasts longer than one frame, record it with
 
 ## Privacy
 
-The name of the player's account, the name of the computer, the home folder and the
+File names are relative to the folder of the game. The name of the player's account, the name of the computer, the home folder and the
 folder of the game are replaced in `capture.json` and `log.txt`. The pictures show
 the game. They contain its artwork, so do not add them to this repository or attach
 them to a public issue without thinking about that.

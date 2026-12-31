@@ -326,11 +326,22 @@ void CSheduler::Pop()
 	Items.pop_back();
 }
 
+#if defined(XRAY_FRAME_HISTORY)
+static const char* name_of(ISheduled& scheduled)
+{
+	const CObject* const object = dynamic_cast<const CObject*>(&scheduled);
+	return object ? *object->cName() : typeid(scheduled).name();
+}
+#endif
+
 void CSheduler::ProcessStep()
 {
 	// Normal priority
 	u32 dwTime = Device.dwTimeGlobal;
 	CTimer eTimer;
+#if defined(XRAY_FRAME_HISTORY)
+	xray::profiler::ItemChain chain;
+#endif
 	for (int i = 0; !Items.empty() && Top().dwTimeForExecute < dwTime; ++i)
 	{
 		u32 delta_ms = dwTime - Top().dwTimeForExecute;
@@ -380,6 +391,10 @@ void CSheduler::ProcessStep()
 		m_current_step_obj = T.Object;
 		// try {
 		T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(_max(u32(T.Object->shedule.t_max), u32(1000)))));
+#if defined(XRAY_FRAME_HISTORY)
+		// The object can be gone now, but then its update was the end of it.
+		chain.next(xray::profiler::Item::Object, [&] { return m_current_step_obj ? name_of(*T.Object) : "[deleted]"; });
+#endif
 		if (!m_current_step_obj)
 		{
 #ifdef DEBUG_SCHEDULER
@@ -431,6 +446,9 @@ void CSheduler::ProcessStep()
 		}
 	}
 
+#if defined(XRAY_FRAME_HISTORY)
+	xray::profiler::frame_history().add_scheduler_updates(ItemsProcessed.size());
+#endif
 	// Push "processed" back
 	while (ItemsProcessed.size())
 	{
@@ -469,6 +487,9 @@ void CSheduler::Update()
 	// Realtime priority
 	m_processing_now = true;
 	u32 dwTime = Device.dwTimeGlobal;
+#if defined(XRAY_FRAME_HISTORY)
+	xray::profiler::ItemChain chain;
+#endif
 	for (u32 it = 0; it < ItemsRT.size(); it++)
 	{
 		Item& T = ItemsRT[it];
@@ -491,6 +512,11 @@ void CSheduler::Update()
         T.Object->dbg_startframe = Device.dwFrame;
 #endif
 		T.Object->shedule_Update(Elapsed);
+#if defined(XRAY_FRAME_HISTORY)
+		chain.next(xray::profiler::Item::Object, [&] {
+			return it < ItemsRT.size() && ItemsRT[it].Object ? name_of(*ItemsRT[it].Object) : "[deleted]"; });
+		xray::profiler::frame_history().add_scheduler_updates(1);
+#endif
 		T.dwTimeOfLastExecute = dwTime;
 	}
 

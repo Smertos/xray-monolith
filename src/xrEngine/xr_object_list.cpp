@@ -264,8 +264,16 @@ void CObjectList::Update(bool bForce)
 				(*i)->dwFrame_AsCrow = u32(-1);
 			}
 
+#if defined(XRAY_FRAME_HISTORY)
+			xray::profiler::ItemChain chain;
+#endif
 			for (CObject** i = b; i != e; ++i)
+			{
 				SingleUpdate(*i);
+#if defined(XRAY_FRAME_HISTORY)
+				chain.next(xray::profiler::Item::Object, [&] { return *(*i)->cName(); });
+#endif
+			}
 
 			Device.Statistic->UpdateClient.End();
 		}
@@ -274,6 +282,7 @@ void CObjectList::Update(bool bForce)
 	// Destroy
 	if (!destroy_queue.empty())
 	{
+		PROF_PHASE(DestroyObjects, "Destroy objects")
 		// Info
 		for (Objects::iterator oit = objects_active.begin(); oit != objects_active.end(); oit++)
 			for (int it = destroy_queue.size() - 1; it >= 0; it--)

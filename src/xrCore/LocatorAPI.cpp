@@ -17,6 +17,7 @@
 #include "FS_internal.h"
 #include "stream_reader.h"
 #include "file_stream_reader.h"
+#include "profiler.h"
 
 const u32 BIG_FILE_READER_WINDOW_SIZE = 1024 * 1024;
 
@@ -1439,9 +1440,25 @@ bool CLocatorAPI::check_for_file(LPCSTR path, LPCSTR _fname, string_path& fname,
 
 #include "../xrGame/Actor_Flags.h"
 
+#if defined(XRAY_FRAME_HISTORY)
+// Relative to the folder of the game, whose name can be personal.
+static LPCSTR name_in_game(LPCSTR path)
+{
+	LPCSTR const root = FS.path_exist("$fs_root$") ? FS.get_path("$fs_root$")->m_Path : "";
+	const size_t size = xr_strlen(root);
+	if (size && !strnicmp(path, root, size))
+		return path + size;
+	LPCSTR const folder = strpbrk(path, "/\\") ? _max(strrchr(path, '/'), strrchr(path, '\\')) : nullptr;
+	return folder ? folder + 1 : path;
+}
+#endif
+
 template <typename T>
 T* CLocatorAPI::r_open_impl(LPCSTR path, LPCSTR _fname)
 {
+#if defined(XRAY_FRAME_HISTORY)
+	xray::profiler::ItemChain chain;
+#endif
 	T* R = 0;
 	string_path fname;
 	file entry;
@@ -1469,6 +1486,9 @@ T* CLocatorAPI::r_open_impl(LPCSTR path, LPCSTR _fname)
 	if (m_Flags.test(flDumpFileActivity))
 		_register_open_file(R, fname);
 
+#if defined(XRAY_FRAME_HISTORY)
+	chain.next(xray::profiler::Item::File, [&] { return name_in_game(fname); });
+#endif
 	return (R);
 }
 

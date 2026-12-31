@@ -133,6 +133,7 @@ void JsonIsValid()
     CaptureJson json(privacy);
     json.begin_object();
     json.text("text", "a \"quote\", \\ and \xe9\n of anna");
+    json.integer("anna", 1);
     json.number("half", .5);
     json.number("not a number", std::nan(""));
     json.integer("count", -3);
@@ -158,6 +159,7 @@ void JsonIsValid()
     json.end_object();
     const std::string expected = R"({
   "text": "a \"quote\", \\ and \u00e9\u000a of <user>",
+  "anna": 1,
   "half": 0.5,
   "not a number": null,
   "count": -3,
@@ -225,6 +227,120 @@ void HistoryKeepsTheLastFrames()
         Require(std::string(profiler::phase_name(static_cast<profiler::Phase>(phase))) != "unknown",
             "a phase has no name");
     }
+}
+
+void LongFramesNameTheirSlowestThings()
+{
+    using namespace std::chrono_literals;
+    using profiler::Item;
+    using profiler::Phase;
+    profiler::FrameHistory history;
+    const auto name = [](const char* text) { return [text] { return text; }; };
+    auto now = profiler::FrameHistory::Clock::time_point{} + 1s;
+    history.begin_frame(now);
+    history.add_item(Item::File, 30., name("gamedata\\a.ogf"));
+    history.begin_frame(now += 39ms);
+    const std::uint32_t number = history.current_number();
+    history.add_item(Item::File, 3., name("gamedata\\b.ogf"));
+    history.add_item(Item::File, 9., name("gamedata\\c.ogf"));
+    history.add_item(Item::File, 5., name("gamedata\\d.ogf"));
+    history.add_item(Item::Sound, .9, name("too short"));
+    // The main thread does not wait for what others do.
+    std::thread([&] { history.add_item(Item::Object, 20., name("elsewhere")); }).join();
+    history.add(Phase::Update, 25.);
+    history.add(Phase::Objects, 24.);
+    history.add(Phase::BeginFrame, 5.);
+    history.add_scheduler_updates(300);
+    history.begin_frame(now += 41ms);
+    history.begin_frame(now += 10ms);
+
+    const profiler::SlowItems* const items = history.slow_items(number);
+    Require(items && !history.slow_items(number - 1) && !history.slow_items(number + 1),
+        "the things of a short frame stay, or those of a long one do not");
+    const auto& file = (*items)[static_cast<std::size_t>(Item::File)];
+    Require(file.ms == 9.f && std::string(file.name.data()) == "gamedata\\c.ogf", "the slowest file is wrong");
+    Require((*items)[static_cast<std::size_t>(Item::Sound)].ms == 0.f &&
+            (*items)[static_cast<std::size_t>(Item::Object)].ms == 0.f, "a thing counts that is short or elsewhere");
+    const profiler::FrameTimes frame = history.frames()[1];
+    Require(std::abs(profiler::unexplained_ms(frame) - 11.f) < .01f && frame.scheduler_updates == 300,
+        "the unexplained time or the updates are wrong");
+
+    // On a slow computer every frame is long.
+    for (std::size_t frames = 0; frames != 200; ++frames)
+        history.begin_frame(now += 41ms);
+    const std::uint32_t slow = history.current_number();
+    history.add_item(Item::File, 50., name("gamedata\\slow.ogf"));
+    history.begin_frame(now += 90ms);
+    for (std::size_t frames = 0; frames != 1000; ++frames)
+        history.begin_frame(now += 45ms);
+    Require(history.slow_items(slow), "newer frames replace the slowest one");
+    for (std::size_t frames = 0; frames != profiler::FrameHistory::Capacity; ++frames)
+        history.begin_frame(now += 41ms);
+    Require(!history.slow_items(slow), "a frame stays that has left the history");
+#if defined(__linux__)
+    Require(frame.processor_ms >= 0.f, "the processor time is missing");
+#else
+    Require(frame.processor_ms < 0.f, "a processor time without a source");
+#endif
+}
+
+void ItemsInARowAreMeasured()
+{
+    using namespace std::chrono_literals;
+    profiler::FrameHistory& history = profiler::frame_history();
+    const auto wait = [](auto time) {
+        const auto begin = profiler::FrameHistory::Clock::now();
+        while (profiler::FrameHistory::Clock::now() - begin < time) {}
+    };
+    history.skip_frame();
+    history.begin_frame();
+    wait(20ms);
+    history.begin_frame();
+    const std::uint32_t number = history.current_number();
+    profiler::ItemChain chain;
+    for (const auto& [time, name] : {std::pair{0ms, "first"}, {30ms, "slow"}, {15ms, "last"}})
+    {
+        wait(time);
+        chain.next(profiler::Item::Object, [name] { return name; });
+    }
+    history.begin_frame();
+    const profiler::SlowItems* const items = history.slow_items(number);
+    // Another program can make it longer, but not shorter.
+    Require(items && (*items)[0].ms > 25.f && std::string((*items)[0].name.data()) != "first",
+        "the slowest item in a row is wrong");
+    history.skip_frame();
+}
+
+// Two fast cores and one slow one, in a folder that stands for /sys.
+void CoresAreFastOrSlow()
+{
+#if defined(__linux__)
+    namespace fs = std::filesystem;
+    const fs::path sys = fs::temp_directory_path() / ("xray-cores-" + std::to_string(std::random_device{}()));
+    const auto write = [&](int core, const char* file, const char* value) {
+        const fs::path path = sys / "devices/system/cpu" / ("cpu" + std::to_string(core)) / file;
+        fs::create_directories(path.parent_path());
+        std::ofstream(path) << value << '\n';
+    };
+    const char* const maximum[] = {"4700000", "4400000", "3500000"};
+    for (int core = 0; core != 3; ++core)
+    {
+        write(core, "cpufreq/cpuinfo_max_freq", maximum[core]);
+        write(core, "cpufreq/scaling_cur_freq", "1234567");
+    }
+    const profiler::ProcessorCores by_clock(sys);
+    Require(by_clock.cores().size() == 3 && by_clock.cores()[1].maximum_mhz == 4400 && by_clock.cores()[0].fast &&
+            by_clock.cores()[1].fast && !by_clock.cores()[2].fast, "the cores are sorted wrongly by their clock");
+    Require(by_clock.clock_mhz(2) == 1234 && by_clock.clock_mhz(3) == 0, "wrong clock of a core");
+    // The system knows better than the clock.
+    write(0, "cpu_capacity", "600");
+    write(1, "cpu_capacity", "600");
+    write(2, "cpu_capacity", "1024");
+    const profiler::ProcessorCores by_capacity(sys);
+    Require(!by_capacity.cores()[0].fast && by_capacity.cores()[2].fast, "the capacity of the cores is not used");
+    fs::remove_all(sys);
+    Require(profiler::ProcessorCores(sys).cores().empty(), "cores without files");
+#endif
 }
 
 // The files of two cards of the i915 driver, in a folder that stands for /sys.
@@ -320,6 +436,9 @@ int R5FrameCaptureTests(int, char**)
     NamesOfThePlayerAreHidden();
     JsonIsValid();
     HistoryKeepsTheLastFrames();
+    LongFramesNameTheirSlowestThings();
+    ItemsInARowAreMeasured();
+    CoresAreFastOrSlow();
     GpuClockComesFromTheRightCard();
     FolderNamesAreSafe();
     return EXIT_SUCCESS;

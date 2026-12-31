@@ -9,6 +9,7 @@
 #include "client_spawn_manager.h"
 #include "../xrEngine/xr_object.h"
 #include "../xrEngine/IGame_Persistent.h"
+#include "../xrCore/profiler.h"
 
 void CLevel::cl_Process_Spawn(NET_Packet& P)
 {
@@ -106,6 +107,7 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
 	if (GameID() == eGameIDSingle) psNET_Flags.set(NETFLAG_MINIMIZEUPDATES,TRUE);
 	else psNET_Flags.set(NETFLAG_MINIMIZEUPDATES,FALSE);
 
+	PROF_ITEM(Spawn, *E->s_name)
 	// Client spawn
 	//	T.Start		();
 	CObject* O = Objects.Create(*E->s_name);
