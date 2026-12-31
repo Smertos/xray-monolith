@@ -26,7 +26,6 @@
 #include "lj_trace.h"
 #include "lj_vm.h"
 
-#define GCSTEPSIZE	1024u
 #define GCSWEEPMAX	40
 #define GCSWEEPCOST	10
 #define GCFINALIZECOST	100

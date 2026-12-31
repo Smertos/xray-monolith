@@ -40,6 +40,10 @@ public:
 			lua_gc(L, LUA_GCONESTEP, 0);
 		}
 
+		// The cycle has ended here, so what is alive can be much more than before.
+		if (phase() == LUA_GCPHASE_REST)
+			m_live = lua_gc(L, LUA_GCLIVE, 0);
+
 		// The scripts pay for what they allocate only when this thread cannot keep up.
 		lua_gc(L, LUA_GCRESTART, behind(lua_gc(L, LUA_GCCOUNT, 0), m_live) ? 0 : -1);
 		return steps;

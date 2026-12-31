@@ -389,6 +389,66 @@ void test_main_thread_waits()
         "the undivided part does not begin with the drawing");
     lua_close(L);
 }
+
+// The undivided part waits for the next drawing. Until then compiled code must not begin it
+// on the main thread, however often it leaves a trace.
+void test_traces_leave_the_undivided_part()
+{
+    lua_State* L = open_lua(
+        "keep = {} for i = 1, 40000 do keep[i] = { i } end\n"
+        "collectgarbage() collectgarbage('stop')\n"
+        "local function branches(n) local sum = 0 for i = 1, n do\n"
+        "  if i % 7 == 0 then sum = sum + 3 elseif i % 5 == 0 then sum = sum - 1 else sum = sum + i % 3 end end return sum end\n"
+        "function compiled() local sum = 0 for i = 1, 300 do sum = sum + branches(i) end return sum end\n"
+        "compiled() compiled()\n"
+        "assert(jit.status())\n");
+    CLuaCollector collector;
+    std::atomic_bool drawing = true;
+    for (int step = 0; lua_gc(L, LUA_GCPHASE, 0) != LUA_GCPHASE_ATOMIC; ++step)
+    {
+        require(step < 100000, "marking does not end");
+        lua_gc(L, LUA_GCONESTEP, 0);
+    }
+    drawing = false;
+    require(collector.collect(L, drawing, 1875) == 0, "the undivided part began while the main thread waits");
+    call(L, "compiled");
+    require(lua_gc(L, LUA_GCPHASE, 0) == LUA_GCPHASE_ATOMIC, "compiled code began the undivided part");
+
+    // When the scripts have to help, they still do.
+    lua_gc(L, LUA_GCRESTART, 0);
+    lua_register(L, "garbage", [](lua_State* state) { lua_newuserdata(state, 4096); return 0; });
+    require(luaL_dostring(L, "for i = 1, 5000 do garbage() compiled() if i > 50 then break end end") == 0, "the script fails");
+    require(lua_gc(L, LUA_GCPHASE, 0) != LUA_GCPHASE_ATOMIC, "the scripts do not help any more");
+    lua_close(L);
+}
+
+// Much more is alive than after the last cycle. When the cycle that finds this ends, the
+// collector rests, and the scripts do not begin the next one.
+void test_more_is_alive()
+{
+    lua_State* L = open_lua(
+        "jit.off() collectgarbage() keep = {}\n"
+        "function grow() for i = 1, 600000 do keep[#keep + 1] = { i } end end\n"
+        "function little() for i = 1, 20 do local t = { i } end end\n");
+    CLuaCollector collector;
+    const std::atomic_bool drawing = true;
+    while (lua_gc(L, LUA_GCPHASE, 0) != LUA_GCPHASE_REST)
+        lua_gc(L, LUA_GCONESTEP, 0);
+    collector.collect(L, drawing, 0); // It knows the small size now.
+    lua_gc(L, LUA_GCSTOP, 0);
+    call(L, "grow");
+    int frames = 0;
+    do
+        require(++frames < 1000, "the cycle does not end");
+    while (collector.collect(L, drawing, 100000) && lua_gc(L, LUA_GCPHASE, 0) != LUA_GCPHASE_REST);
+    for (int frame = 0; frame != 5; ++frame)
+    {
+        call(L, "little");
+        require(lua_gc(L, LUA_GCPHASE, 0) == LUA_GCPHASE_REST, "the scripts begin a cycle at once");
+        require(collector.collect(L, drawing, 1875) == 0, "the collector does not rest");
+    }
+    lua_close(L);
+}
 } // namespace lua_collector_tests
 
 int LuaCollectorTests(int, char**)
@@ -415,6 +475,8 @@ int LuaCollectorTests(int, char**)
     test_level_load();
     test_one_step_is_one_step();
     test_main_thread_waits();
+    test_more_is_alive();
+    test_traces_leave_the_undivided_part();
     std::puts("PASS");
     return 0;
 }
