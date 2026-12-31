@@ -8,7 +8,7 @@
 
 #pragma once
 
-IC CScriptBinderObject* CScriptBinder::object()
+IC CScriptBinderObject* CScriptBinder::object() const
 {
 	return (m_object);
 }

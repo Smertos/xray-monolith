@@ -15,6 +15,7 @@ public:
 	virtual ~CGrenadeLauncher(void);
 
 	virtual BOOL net_Spawn(CSE_Abstract* DC);
+	virtual bool updates_in_bag() const override { return CScriptBinder::object() != nullptr; }
 	virtual void Load(LPCSTR section);
 	virtual void net_Destroy();
 

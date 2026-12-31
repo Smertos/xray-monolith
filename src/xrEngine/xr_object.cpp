@@ -135,6 +135,7 @@ void CObject::processing_activate()
 	VERIFY3(255 != Props.bActiveCounter, "Invalid sequence of processing enable/disable calls: overflow", *cName());
 	Props.bActiveCounter++;
 	if (0 == (Props.bActiveCounter - 1)) g_pGameLevel->Objects.o_activate(this);
+	wake_up();
 }
 
 void CObject::processing_deactivate()
@@ -390,6 +391,27 @@ void CObject::UpdateCL()
 	}
 }
 
+float CObject::shedule_Scale()
+{
+	m_sleeps = can_sleep();
+	return m_sleeps ? 1.f : Device.vCameraPosition.distance_to(Position()) / 200.f;
+}
+
+bool CObject::can_sleep() const
+{
+	// The first updates in a bag still take over the position of the owner.
+	return Parent && !Props.bActiveCounter && !updates_in_bag() && !PositionStack.empty() &&
+		PositionStack.back().vPosition.similar(Position(), base_spu_epsP);
+}
+
+void CObject::wake_up()
+{
+	if (!m_sleeps)
+		return;
+	m_sleeps = false;
+	Engine.Sheduler.RunNext(this);
+}
+
 void CObject::shedule_Update(u32 T)
 {
 	// consistency check
@@ -453,6 +475,7 @@ CObject* CObject::H_SetParent(CObject* new_parent, bool just_before_destroy)
 	if (0 == old_parent) OnH_A_Chield(); // after attach
 	else OnH_A_Independent(); // after detach
 	// if (Parent) Parent->H_ChildAdd (this);
+	wake_up();
 	MakeMeCrow();
 	return old_parent;
 }

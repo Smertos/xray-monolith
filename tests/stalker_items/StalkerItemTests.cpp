@@ -6,6 +6,8 @@
 
 #include "Inventory.h"
 #include "Level.h"
+#include "WeaponAmmo.h"
+#include "script_binder_object.h"
 #include "R5RenderDeviceRender.h"
 #include "R5RenderInterface.h"
 #include "ai/monsters/flesh/flesh.h"
@@ -74,6 +76,14 @@ struct RevealSpawned
 };
 void set_spawned(CGameObject& object, bool spawned);
 template struct RevealSpawned<&CGameObject::m_spawned, &CGameObject::m_lua_game_object>;
+
+template <auto Parent>
+struct RevealBag
+{
+    friend void set_parent(CObject& object, CObject* parent) { object.*Parent = parent; }
+};
+void set_parent(CObject& object, CObject* parent);
+template struct RevealBag<&CObject::Parent>;
 
 void require(bool condition, const char* message)
 {
@@ -257,6 +267,81 @@ void a_monster_does_not_follow_a_destroyed_target()
         "the action of the monster does not end");
 }
 
+struct CountedAmmo : CWeaponAmmo
+{
+    int updates = 0;
+    CObject* wakes = nullptr;
+    bool NeedToDestroyObject() const override { return false; } // The test has no game mode.
+    void shedule_Update(u32 time) override
+    {
+        ++updates;
+        CWeaponAmmo::shedule_Update(time);
+        if (wakes)
+            wakes->wake_up();
+    }
+};
+
+// Frames of 20 ms, two metres from the camera
+int updates_in(int milliseconds, CountedAmmo& ammo)
+{
+    ammo.updates = 0;
+    for (int time = 0; time < milliseconds; time += 20)
+    {
+        Device.dwTimeGlobal += 20;
+        ++Device.dwFrame;
+        Engine.Sheduler.Update();
+    }
+    return ammo.updates;
+}
+
+void things_in_a_bag_rest(CAI_Stalker& stalker)
+{
+    Device.Statistic = &zeroed<CStats>();
+    Device.dwTimeGlobal = 1000;
+    Device.vCameraPosition.set(2.f, 0.f, 0.f);
+    CountedAmmo& ammo = *create<CountedAmmo>();
+    Engine.Sheduler.Register(&ammo);
+    require(updates_in(4000, ammo) >= 60, "ammunition on the ground is updated too rarely");
+
+    set_parent(ammo, &stalker);
+    updates_in(2000, ammo);
+    const int in_bag = updates_in(10000, ammo);
+    require(in_bag >= 9 && in_bag <= 11, "ammunition in a bag does not rest");
+
+    updates_in(500, ammo);
+    set_parent(ammo, nullptr);
+    ammo.wake_up();
+    require(updates_in(20, ammo) == 1, "ammunition that leaves the bag is not updated at once");
+    require(updates_in(4000, ammo) >= 60, "ammunition that left the bag still rests");
+
+    // It can be woken in its own update, and after it in the update of another object.
+    set_parent(ammo, &stalker);
+    updates_in(2000, ammo);
+    ammo.wakes = &ammo;
+    ammo.wake_up();
+    require(updates_in(2000, ammo) == 100, "ammunition does not wake itself");
+    ammo.wakes = nullptr;
+    CountedAmmo& owner = *create<CountedAmmo>();
+    Engine.Sheduler.Register(&owner);
+    updates_in(2000, ammo);
+    owner.wakes = &ammo;
+    owner.updates = 0;
+    const int woken = updates_in(4000, ammo);
+    require(owner.updates >= 60 && woken >= owner.updates - 1, "a thing misses that another object wakes it");
+    owner.wakes = nullptr;
+
+    // Its script must notice nothing, also if it comes late.
+    updates_in(2500, ammo);
+    ammo.set_object(xr_new<CScriptBinderObject>(ammo.lua_game_object()));
+    require(updates_in(20, ammo) == 1, "a new script does not wake its thing");
+    require(updates_in(4000, ammo) >= 60, "a thing with a script rests");
+
+    Engine.Sheduler.Unregister(&owner);
+    Engine.Sheduler.Unregister(&ammo);
+    set_parent(ammo, nullptr);
+    updates_in(20, ammo);
+}
+
 void the_engine_finds_script_functions()
 {
     CScriptEngine& engine = ai().script_engine();
@@ -345,6 +430,7 @@ int StalkerItemTests(int, char**)
     a_destroyed_enemy_is_forgotten(stalker);
     a_script_action_ends_with_its_target(stalker);
     a_monster_does_not_follow_a_destroyed_target();
+    things_in_a_bag_rest(stalker);
 
     fs::current_path("/");
     std::error_code still_open; // Windows keeps the open log

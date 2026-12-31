@@ -72,7 +72,12 @@ protected:
 
 	// Geometric (transformation)
 	svector<SavedPosition, 4> PositionStack;
+
+	// In a bag and without anything to update, so it only gets the longest interval.
+	bool m_sleeps = false;
+	bool can_sleep() const;
 public:
+	void wake_up();
 #ifdef DEBUG
     u32 dbg_update_cl;
 #endif
@@ -100,7 +105,9 @@ public:
 	virtual BOOL Ready() { return Props.net_Ready; }
 	BOOL GetTmpPreDestroy() const { return Props.bPreDestroy; }
 	void SetTmpPreDestroy(BOOL b) { Props.bPreDestroy = b; }
-	virtual float shedule_Scale() { return Device.vCameraPosition.distance_to(Position()) / 200.f; }
+	virtual float shedule_Scale();
+	// False for a thing whose updates have no effect while it lies in a bag.
+	virtual bool updates_in_bag() const { return true; }
 	virtual bool shedule_Needed() { return processing_enabled(); };
 
 	// Parentness

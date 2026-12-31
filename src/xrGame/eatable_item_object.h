@@ -64,6 +64,7 @@ public:
 #endif
 	virtual void PH_A_CrPr(); // actions & operations after phisic correction-prediction steps
 	virtual bool NeedToDestroyObject() const;
+	virtual bool updates_in_bag() const override { return CScriptBinder::object() != nullptr; }
 
 protected:
 #ifdef DEBUG
