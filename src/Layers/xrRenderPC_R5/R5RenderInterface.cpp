@@ -1582,9 +1582,10 @@ struct R5RenderInterface::Impl
         {
             std::lock_guard lock(dds_mutex);
             ready.swap(dds_results);
-            dds_ready_bytes = 0;
+            // Only a worker without room for its result waits for this.
+            if (std::exchange(dds_ready_bytes, 0) != 0)
+                dds_wake.notify_all();
         }
-        dds_wake.notify_all();
         std::uint64_t ready_bytes = 0;
         for (const auto& result : ready)
             ready_bytes += result.image.data.size();

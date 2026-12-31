@@ -25,6 +25,7 @@ xray_add_test_group(xray_engine_tests
         xray.collision_tree ../collision_tree/CollisionTreeTests.cpp
         xray.main_menu_escape ../main_menu_escape/MainMenuEscapeTests.cpp
         xray.loading_frames ../loading_frames/LoadingFrameTests.cpp
+        xray.frame_limiter ../frame_limiter/FrameLimiterTests.cpp
         xray.space_restrictions ../space_restrictions/SpaceRestrictionTests.cpp
         xray.r5_model_lifetime ../r5_model_lifetime/R5ModelLifetimeTests.cpp
         xray.r5_skeleton ../r5_skeleton/R5SkeletonTests.cpp
