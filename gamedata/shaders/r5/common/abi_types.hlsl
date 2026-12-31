@@ -500,7 +500,7 @@ struct R5LocalShadowRecord
     // Whether the map is out of date: 1 for its second image, and 3 for both. See
     // R5ShadowViewState.
     uint redraw;
-    // Along the axis. Nothing behind it casts a shadow.
+    // The range of the light in its map. Nothing farther away casts a shadow.
     float farDistance;
     // Element of the shadow view states. It stays while the map stays.
     uint stateIndex;

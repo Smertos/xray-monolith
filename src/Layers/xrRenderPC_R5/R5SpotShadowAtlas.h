@@ -83,10 +83,14 @@ struct R5SpotProjection
     // The lights read only this part of the width and the height, around the middle. What
     // lies beside it is not cleared and gets no casters.
     float read_share = 1.f;
+    // The lamp lights nothing farther away, and what lies there casts no shadow for it. In
+    // the corners, the view reaches farther.
+    float range = 0.f;
 };
 R5SpotProjection r4_spot_projection(const FrameLight& light) noexcept;
 // For a map of this many texels.
 float r5_read_share(const R5SpotProjection& projection, std::uint32_t size) noexcept;
+float r5_caster_range(const R5SpotProjection& projection, std::uint32_t size) noexcept;
 
 // Whether the view can see a part of the sphere. A negative radius is unknown
 // and counts as visible. Mirrors the test of cs_cull_local.

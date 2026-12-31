@@ -4899,6 +4899,118 @@ void BordersOfLampMapsAreNotRead()
     Require(shaded > 400'000, "the lamps light too little");
 }
 
+// In the corners of their maps, lamps need nothing beyond their range. The light must be the
+// same with all of it, also from things right at the end of the range.
+void LampsNeedNothingBeyondTheirRange()
+{
+    ColorDevice device;
+    constexpr int Width = 960;
+    constexpr int Height = 540;
+    device.window.pixel_extent = {Width, Height};
+    RequireStatus(device.core.begin_frame(device.window), Status::SwapchainRecreated, "no new swapchain");
+    device.publish_graph();
+    device.set_environment(DaylightScene());
+    look_along_z(device.frame, 1.6f, .9f);
+    device.frame.resolution_and_inverse = {Width, Height, 1.f / Width, 1.f / Height};
+    const TextureHandle texture = device.create_solid({.5f, .5f, .5f});
+    const auto material = device.core.create_sampled_opaque_material(texture);
+    const std::uint32_t beam = device.core.create_sampled_opaque_material(
+        device.create_solid({1.f, 1.f, 1.f})).slot;
+    std::mt19937 random(29);
+    const auto between = [&random](float low, float high) {
+        return std::uniform_real_distribution<float>(low, high)(random);
+    };
+    for (int frame = 0; frame != 500 && (frame < 4 || device.core.sampled_images_loading()); ++frame)
+        device.render_image();
+    const auto add_thing = [&](const std::array<float, 3>& center, float size, std::uint32_t flags) {
+        device.add_draw(material, 1.f, 0xff000000u | random() % 0x1000000u,
+            R5GameplayShaderFamily::RigidOpaque, flags);
+        for (auto& vertex : device.triangles.back())
+        {
+            for (std::size_t axis = 0; axis != 3; ++axis)
+                vertex.position[axis] = center[axis] + between(-size, size);
+        }
+        device.draws.back().bounding_sphere = {center[0], center[1], center[2], size * 1.7321f};
+    };
+    std::size_t shaded = 0, shadowed = 0;
+    int smaller = 0;
+    for (int scene = 0; scene != 16; ++scene)
+    {
+        const std::string name = "scene " + std::to_string(scene);
+        FrameLight lamp;
+        lamp.type = scene % 4 == 3 ? FrameLightType::Spot : FrameLightType::Point;
+        lamp.cone = 1.9f;
+        lamp.range = between(2.f, 9.f);
+        const std::array<float, 3> place = {between(-1.5f, 1.5f), between(-1.f, 1.f), between(3.f, 6.f)};
+        std::ranges::copy(place, lamp.position);
+        // A campfire changes its range in each frame, and its maps keep a larger one.
+        FrameLight view = lamp;
+        view.range *= scene % 2 == 0 ? 1.f : between(1.f, 1.5f);
+        const auto light = [&](bool all_casters) {
+            device.lights.clear();
+            device.local_shadows.clear();
+            device.shadow_maps = 0;
+            if (view.type == FrameLightType::Spot)
+                AddShadowedLight(device, lamp, std::span(&view, 1), 0, beam);
+            else
+                AddShadowedLight(device, lamp, r4_point_shadow_faces(view), 0);
+            // Without the distance, the far plane of each view alone decides.
+            for (R5GpuLocalShadowRecord& map : device.local_shadows)
+                map.far_distance = all_casters ? 1e6f : map.far_distance;
+        };
+        device.draws.clear();
+        device.triangles.clear();
+        for (int thing = 0; thing != 30; ++thing)
+        {
+            // One after the other: compilers evaluate the arguments of a call in different orders.
+            const std::array<float, 3> center = {between(-6.f, 6.f), between(-4.f, 4.f), between(2.f, 12.f)};
+            const float size = between(1.f, 6.f);
+            add_thing(center, size, 0);
+        }
+        for (int thing = 0; thing != 900; ++thing)
+        {
+            // In all directions: inside the range, and right at its end or at that of the maps.
+            std::array<float, 3> away = {between(-1.f, 1.f), between(-1.f, 1.f), between(-1.f, 1.f)};
+            const float length = std::hypot(away[0], away[1], away[2]) + 1e-3f;
+            const float size = between(.01f, .08f) * lamp.range;
+            const float distance = thing % 3 == 0 ? between(.2f, 2.f) * lamp.range :
+                (thing % 3 == 1 ? lamp.range : view.range) + between(-2.f, 2.f) * size;
+            for (std::size_t axis = 0; axis != 3; ++axis)
+                away[axis] = place[axis] + away[axis] / length * distance;
+            add_thing(away, size, R5GameplayDrawShadowOnly);
+        }
+        light(false);
+        const std::vector<CapturedImage> near = CaptureFrame(device);
+        light(true);
+        const std::vector<CapturedImage> all = CaptureFrame(device);
+        const std::vector<std::byte>& left = ImageOf(near, "gameplay_lighting.sceneColor").bytes;
+        const std::vector<std::byte>& right = ImageOf(all, "gameplay_lighting.sceneColor").bytes;
+        Require(left == right, name + ": something beyond the range of a lamp darkens its light");
+        smaller += ImageOf(near, "gameplay_local_shadow_clear.depth").bytes !=
+            ImageOf(all, "gameplay_local_shadow_clear.depth").bytes;
+        // The lamp lights something, and the small things cast shadows.
+        device.draws.resize(30);
+        const std::vector<CapturedImage> bare = CaptureFrame(device);
+        const std::vector<std::byte>& open = ImageOf(bare, "gameplay_lighting.sceneColor").bytes;
+        device.lights.clear();
+        device.local_shadows.clear();
+        device.shadow_maps = 0;
+        device.frame.renderer_settings0[0] = 0;
+        const std::vector<CapturedImage> dark = CaptureFrame(device);
+        const std::vector<std::byte>& unlit = ImageOf(dark, "gameplay_lighting.sceneColor").bytes;
+        for (std::size_t byte = 0; byte != left.size(); byte += left.size() / (std::size_t{Width} * Height))
+        {
+            shaded += left[byte] != unlit[byte];
+            shadowed += left[byte] != open[byte];
+        }
+    }
+    Log.write("range of lamps: " + std::to_string(shaded) + " pixels with light, " +
+        std::to_string(shadowed) + " in the shadow of small things, " + std::to_string(smaller) +
+        " of 16 scenes with fewer casters");
+    Require(shaded > 400'000 && shadowed > 10'000, "the lamps light or darken too little");
+    Require(smaller >= 12, "the maps hold what lies beyond the range");
+}
+
 // What the G-buffer holds of a pixel; see surface.hlsl.
 struct StoredSurface
 {
@@ -11204,6 +11316,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("WetSurfacesMatchR4", WetSurfacesMatchR4);
     Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
     Run("BordersOfLampMapsAreNotRead", BordersOfLampMapsAreNotRead);
+    Run("LampsNeedNothingBeyondTheirRange", LampsNeedNothingBeyondTheirRange);
     Run("ShadowsWorkBesideSmaaAndLitObjects", ShadowsWorkBesideSmaaAndLitObjects);
     Run("PointLightsCastShadowsToAllSides", PointLightsCastShadowsToAllSides);
     Run("LightsReachTheHandsLikeR4", LightsReachTheHandsLikeR4);
