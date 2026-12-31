@@ -239,6 +239,8 @@ private:
     {
         const CFrustum* frustum = nullptr;
         u32 mask = 0;
+        // Only what touches it, if there is one.
+        const Fsphere* reach = nullptr;
         bool occlusion = false;
         LevelParts parts = LevelParts::All;
     };
@@ -258,9 +260,9 @@ private:
     void plan_rain_maps();
     bool sun_in_view() noexcept;
     void collect_rain_blockers();
-    void collect_level_geometry(const CFrustum& frustum, LevelParts parts = LevelParts::All);
-    // Queues the level geometry of one light view, and notes its objects.
-    void collect_casters(const CFrustum& frustum, LevelParts parts = LevelParts::All);
+    void collect_level_geometry(const LevelView& view);
+    // Queues the level geometry in the view of the sun, and notes its objects.
+    void collect_casters(const CFrustum& frustum);
     void collect_sun_casters();
     // Starts the frame for the light that reaches moving objects.
     void begin_object_lights(const xr_vector<ISpatial*>& visible);

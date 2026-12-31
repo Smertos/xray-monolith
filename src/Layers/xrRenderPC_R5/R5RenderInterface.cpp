@@ -2425,7 +2425,6 @@ struct R5RenderInterface::Impl
     // While the camera collects the level.
     xr_vector<ISpatial*> spatial_results_scratch;
     xr_vector<ISpatial*> caster_spatials_scratch;
-    std::vector<CFrustum> caster_frusta_scratch;
     // Objects in the views of the shadow maps, with duplicates.
     xr_vector<ISpatial*> light_view_spatials;
     // Level draws that the running traversal reaches, also those of an earlier one.
@@ -6313,7 +6312,7 @@ void R5RenderInterface::Calculate()
         }
         m_impl->static_collection_active = true;
         collect_level_nodes(sector.first_node, m_impl->level_nodes[sector.first_node].end,
-            {&visible.frustum, visible.frustum.getMask(), true});
+            {.frustum = &visible.frustum, .mask = visible.frustum.getMask(), .occlusion = true});
     }
     m_impl->static_collection_active = false;
     static_submission_count = m_impl->world_queue.size();
@@ -6662,41 +6661,78 @@ std::size_t R5RenderInterface::collect_unseen_casters()
     collect_rain_blockers();
     // Geometry outside the camera view still blocks lights that shine into it.
     // The GPU discards these draws for the camera.
-    auto& caster_frusta = m_impl->caster_frusta_scratch;
-    caster_frusta.clear();
     // A stream of the GPU holds 65,536 draws. Its bounds are looser than these
-    // frusta, so that the maps of the last lights give way at half of that.
+    // views, so that the last lights give way at half of that.
     constexpr std::size_t maximum_caster_draws = xray::render::r5::R5GameplayMaxDraws / 2;
     m_impl->level_draw_visits = 0;
-    for (Impl::LocalLightView& view : m_impl->local_light_views)
+    for (const Impl::LocalLight& local : m_impl->local_lights)
     {
-        if (!view.tile)
+        const auto views = std::span(m_impl->local_light_views).subspan(local.first_view, local.view_count);
+        Fsphere reach;
+        reach.set(Fvector{local.light.position[0], local.light.position[1], local.light.position[2]}, 0.f);
+        for (const Impl::LocalLightView& view : views)
+            reach.R = view.tile ? std::max(reach.R, view.projection.range) : reach.R;
+        if (reach.R == 0.f)
             continue;
         if (m_impl->level_draw_visits + m_impl->light_view_spatials.size() >=
             maximum_caster_draws)
         {
-            view.tile.reset();
+            for (Impl::LocalLightView& view : views)
+                view.tile.reset();
             m_impl->report_omission_once("local shadow beyond the draw limit of the frame");
             continue;
         }
-        Fmatrix transform;
-        for (std::size_t row = 0; row != 4; ++row)
-        {
-            for (std::size_t column = 0; column != 4; ++column)
-            {
-                transform.m[column][row] = view.projection.view_projection[row * 4 + column] /
-                    (row < 2 ? view.projection.read_share : 1.f);
-            }
-        }
-        CFrustum& frustum = caster_frusta.emplace_back();
-        frustum.CreateFromMatrix(transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
         // The sun and the rain have what they need by now.
         const Impl::WorldQueue::UseScope only_lamps(m_impl->world_queue, {.sun = false});
         // What can move is needed in any case: the GPU may draw a map that waited until now.
-        collect_casters(frustum, LevelParts::Moving);
-        // The map keeps the shadows of the walls, so it needs them only if those are outdated.
-        if (m_impl->shadow_map_cache.level_outdated(*view.tile, view.projection))
-            collect_level_geometry(frustum, LevelParts::Kept);
+        // The six views of a point light share one walk. The GPU sorts out which one sees what.
+        if (local.light.type == xray::render::r5::FrameLightType::Point)
+            collect_level_geometry({.reach = &reach, .parts = LevelParts::Moving});
+        for (const Impl::LocalLightView& view : views)
+        {
+            if (!view.tile)
+                continue;
+            // The map keeps the shadows of the walls, so it needs them only if those are outdated.
+            const bool level_outdated =
+                m_impl->shadow_map_cache.level_outdated(*view.tile, view.projection);
+            const bool spot = local.light.type != xray::render::r5::FrameLightType::Point;
+            if (!level_outdated && !spot)
+                continue;
+            Fmatrix transform;
+            for (std::size_t row = 0; row != 4; ++row)
+            {
+                for (std::size_t column = 0; column != 4; ++column)
+                {
+                    transform.m[column][row] = view.projection.view_projection[row * 4 + column] /
+                        (row < 2 ? view.projection.read_share : 1.f);
+                }
+            }
+            CFrustum frustum;
+            frustum.CreateFromMatrix(transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+            LevelView walk = {.frustum = &frustum, .mask = frustum.getMask(), .reach = &reach};
+            if (spot)
+            {
+                walk.parts = LevelParts::Moving;
+                collect_level_geometry(walk);
+            }
+            if (level_outdated)
+            {
+                walk.parts = LevelParts::Kept;
+                collect_level_geometry(walk);
+            }
+        }
+        if (!g_SpatialSpace)
+            continue;
+        auto& near = m_impl->caster_spatials_scratch;
+        g_SpatialSpace->q_sphere(near, 0, STYPE_RENDERABLE, reach.P, reach.R);
+        std::ranges::copy_if(near, std::back_inserter(m_impl->light_view_spatials),
+            [&views](const ISpatial* spatial) {
+                const Fsphere& sphere = spatial->spatial.sphere;
+                return std::ranges::any_of(views, [&sphere](const Impl::LocalLightView& view) {
+                    return view.tile && xray::render::r5::r5_sphere_visible(
+                        view.projection, {sphere.P.x, sphere.P.y, sphere.P.z, sphere.R});
+                });
+            });
     }
     m_impl->static_collection_active = false;
 
@@ -6813,7 +6849,7 @@ void R5RenderInterface::collect_rain_blockers()
             transform.m[element % 4][element / 4] = rain.view_projection[element];
         CFrustum frustum;
         frustum.CreateFromMatrix(transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
-        collect_level_geometry(frustum);
+        collect_level_geometry({.frustum = &frustum, .mask = frustum.getMask()});
     }
     if (rain.wet_cell)
     {
@@ -6831,25 +6867,24 @@ void R5RenderInterface::collect_rain_blockers()
         sides[3].d = -(z + extent);
         CFrustum column;
         column.CreateFromPlanes(sides.data(), static_cast<int>(sides.size()));
-        collect_level_geometry(column);
+        collect_level_geometry({.frustum = &column, .mask = column.getMask()});
     }
 }
 
-void R5RenderInterface::collect_level_geometry(const CFrustum& frustum, LevelParts parts)
+void R5RenderInterface::collect_level_geometry(const LevelView& view)
 {
     m_impl->static_collection_active = true;
     for (const auto& sector : m_impl->level_sectors)
     {
         if (!sector || !sector->root)
             continue;
-        collect_level_nodes(sector->first_node, m_impl->level_nodes[sector->first_node].end,
-            {&frustum, frustum.getMask(), false, parts});
+        collect_level_nodes(sector->first_node, m_impl->level_nodes[sector->first_node].end, view);
     }
 }
 
-void R5RenderInterface::collect_casters(const CFrustum& frustum, LevelParts parts)
+void R5RenderInterface::collect_casters(const CFrustum& frustum)
 {
-    collect_level_geometry(frustum, parts);
+    collect_level_geometry({.frustum = &frustum, .mask = frustum.getMask()});
     if (!g_SpatialSpace)
         return;
     auto& casters = m_impl->caster_spatials_scratch;
@@ -9499,6 +9534,9 @@ bool R5RenderInterface::collect_level_node(std::size_t index, const LevelView& v
         return true;
     // The files have the bounds of trees without wind.
     const float room = node.sway * m_impl->tree_wind_strength;
+    if (view.reach && node.sphere.P.distance_to_sqr(view.reach->P) >
+            _sqr(node.sphere.R + room + view.reach->R))
+        return true;
     Fbox box = node.box;
     box.min.x -= room;
     box.min.z -= room;
