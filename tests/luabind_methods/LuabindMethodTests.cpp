@@ -461,6 +461,56 @@ const char* const pointer_script = R"(
     assert(collected(), 'a pointer does not release its dependency')
 )";
 
+int finalized_pointers = 0;
+int finalize_pointer(lua_State*) { ++finalized_pointers; return 0; }
+
+// A dying object leads to a dead one without a finalizer, brings it back and gives it
+// something to release. Then its finalizer has to run, and only once.
+bool a_pointer_can_come_back()
+{
+    bool ok = true;
+    for (const char* end : {"later", "at the end of the state", "held by its first finalizer"})
+    {
+        lua_State* L = luaL_newstate();
+        luaL_openlibs(L);
+        finalized_pointers = 0;
+        lua_register(L, "pointer", [](lua_State* state) {
+            lua_newuserdata(state, 8);
+            lua_newtable(state);
+            lua_pushcfunction(state, &finalize_pointer);
+            lua_setfield(state, -2, "__gc");
+            lua_setmetatable(state, -2);
+            lua_setfinalizer(state, -1, 0);
+            return 1;
+        });
+        lua_register(L, "needs_finalizer", [](lua_State* state) { lua_setfinalizer(state, 1, 1); return 0; });
+        lua_register(L, "object", [](lua_State* state) {
+            lua_newuserdata(state, 8);
+            lua_newtable(state);
+            lua_pushvalue(state, 1);
+            lua_setfield(state, -2, "__gc");
+            lua_setmetatable(state, -2);
+            return 1;
+        });
+        lua_pushstring(L, end);
+        lua_setglobal(L, "stage");
+        const char* const text = "collectgarbage() collectgarbage('stop')\n"
+            "weak = setmetatable({}, { __mode = 'v' })\n"
+            "do local p = pointer() weak[1] = p\n"
+            "   object(function() seen = weak[1] ~= nil needs_finalizer(p) kept = p end) end\n"
+            "if stage == 'at the end of the state' then return end\n"
+            "collectgarbage() assert(kept and not seen, 'the finalizer did not run, or a weak table kept a dead object')\n"
+            "collectgarbage() collectgarbage()\n"
+            "if stage == 'later' then kept = nil collectgarbage() collectgarbage() collectgarbage() end";
+        if (luaL_dostring(L, text))
+            ok &= check(false, lua_tostring(L, -1));
+        ok &= check(finalized_pointers == (std::strcmp(end, "later") == 0 ? 1 : 0), "the finalizer runs at the wrong time");
+        lua_close(L);
+        ok &= check(finalized_pointers == 1, end);
+    }
+    return ok;
+}
+
 // luabind remembers where it found a class. This must not outlive the state, and a
 // class can be registered after the first search for it.
 bool classes_belong_to_their_state()
@@ -613,5 +663,6 @@ int main()
     bool ok = functor_errors_are_reported_once(L);
     lua_close(L);
     ok &= classes_belong_to_their_state();
+    ok &= a_pointer_can_come_back();
     return ok ? 0 : 1;
 }
