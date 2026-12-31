@@ -200,6 +200,7 @@ struct Shape
     virtual int area(int scale, const Point& p) { return sides * scale + int(p.x); }
     virtual void rename(const char* value) { name = value; }
     int sides;
+    int width = 1; // scripts can write it
     std::string name;
 };
 struct ShapeWrapper : Shape, luabind::wrap_base
@@ -213,6 +214,10 @@ struct ShapeWrapper : Shape, luabind::wrap_base
 void store_sides(Shape* shape, int value)
 {
     if (const auto script = dynamic_cast<const luabind::wrap_base*>(shape)) script->store_member("sides", value);
+}
+void store_width(Shape* shape, int value)
+{
+    if (const auto script = dynamic_cast<const luabind::wrap_base*>(shape)) script->store_member("width", value);
 }
 void drop_sides(Shape* shape, int value)
 {
@@ -488,6 +493,12 @@ const char* const stored_number_script = R"(
     Square.sides = nil
     assert(a.sides == 4)
 
+    -- a property that scripts can write
+    store_width(a, 7)
+    assert(a.width == 1)
+    a.width = 2
+    assert(a.width == 2)
+
     local engine_object = Shape(5, "engine")
     store_sides(engine_object, 6)
     drop_sides(engine_object, 5)
@@ -680,7 +691,8 @@ int main()
             .def(constructor<int, const char*>())
             .def("area", &Shape::area, &ShapeWrapper::area_static)
             .def("rename", &Shape::rename, &ShapeWrapper::rename_static)
-            .def_readonly("sides", &Shape::sides),
+            .def_readonly("sides", &Shape::sides)
+            .def_readwrite("width", &Shape::width),
         def("items", &items),
         def("make_item", &make_item, adopt<result>()),
         def("pair", &pair),
@@ -692,6 +704,7 @@ int main()
         def("call_object", &call_object),
         def("area_of", &area_of),
         def("store_sides", &store_sides),
+        def("store_width", &store_width),
         def("drop_sides", &drop_sides)
     )];
     module(L)[
@@ -714,6 +727,12 @@ int main()
         }
     }
     bool ok = functor_errors_are_reported_once(L);
+    // an object that C++ has created and that scripts do not know
+    ShapeWrapper unknown(3, "unknown");
+    const int top = lua_gettop(L);
+    store_sides(&unknown, 6);
+    drop_sides(&unknown, 6);
+    ok &= check(lua_gettop(L) == top, "storing a number in an object without scripts changes the stack");
     lua_close(L);
     ok &= classes_belong_to_their_state();
     ok &= a_pointer_can_come_back();
