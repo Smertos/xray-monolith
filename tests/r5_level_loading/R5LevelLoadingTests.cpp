@@ -41,6 +41,7 @@
 #include <limits>
 #include <memory>
 #include <random>
+#include <map>
 #include <string>
 #include <thread>
 #include <string_view>
@@ -259,7 +260,7 @@ const std::vector<Visual>& visuals()
 {
     static const std::vector<Visual> list = {
         // Contains itself and a visual that does not exist.
-        {MT_HIERRARHY, None, Walls, 0, 0, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 99}},
+        {MT_HIERRARHY, None, Walls, 0, 0, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 21, 99}},
         {MT_NORMAL, Wall, Walls, 3, 0},
         {MT_NORMAL, Wall, Walls, 7, 3},
         {MT_TREE_ST, Tree, Trees, 3, 0},
@@ -283,6 +284,9 @@ const std::vector<Visual>& visuals()
         {MT_NORMAL, Leaves, Walls, 3, 12, {}, "", 1.f, xrOGF_FormatVersion, 6},
         {MT_NORMAL, Leaves, Walls, 3, 18, {}, "", 1.f, xrOGF_FormatVersion, 6},
         {MT_NORMAL, Wall, Walls, 3, 18},
+        // Far away, a picture replaces its wall.
+        {MT_LOD, Wall, Walls, 0, 0, {22}},
+        {MT_NORMAL, Wall, Walls, 3, 0},
     };
     return list;
 }
@@ -757,7 +761,8 @@ void animated_models_get_their_mesh_when_they_are_seen(Renderer& renderer)
 // What the camera draws from there.
 // Without "unseen", only what the camera sees.
 std::vector<xray::render::r5::R5CapturedDraws> look_from(
-    Renderer& renderer, float z, bool unseen = false, IGame_Persistent* persistent = nullptr)
+    Renderer& renderer, float z, bool unseen = false, IGame_Persistent* persistent = nullptr,
+    std::vector<xray::render::r5::R5CapturedShadowMap>* maps = nullptr)
 {
     TestObject object(renderer.render.getSector(0));
     // The bounds of the test model reach around the occluder.
@@ -773,7 +778,10 @@ std::vector<xray::render::r5::R5CapturedDraws> look_from(
     renderer.render.set_view_projection(view, projection);
     renderer.render.capture_draws();
     renderer.render.Calculate();
-    auto draws = renderer.render.take_captured_draws();
+    // The shadow maps are known when the frame is drawn.
+    std::vector<xray::render::r5::R5CapturedDraws> draws;
+    if (!maps)
+        draws = renderer.render.take_captured_draws();
     if (persistent)
     {
         // Draws the frame. Only this part of the renderer asks for the settings of the game.
@@ -781,6 +789,8 @@ std::vector<xray::render::r5::R5CapturedDraws> look_from(
         renderer.render.Render();
         g_pGamePersistent = nullptr;
     }
+    if (maps)
+        draws = renderer.render.take_captured_draws(maps);
     std::erase_if(draws, [unseen](const auto& draw) { return !unseen && !draw.camera; });
     renderer.device.End();
     return draws;
@@ -970,6 +980,55 @@ struct TestPersistent final : IGame_Persistent
     float MtlTransparent(u32) override { return 1.f; }
     void Statistics(CGameFont*) override {}
 };
+
+// The map stays while the camera comes closer. So it must not matter that small walls have no
+// shadow far away, nor that a picture replaces a distant thing.
+void a_lamp_keeps_the_same_walls_from_everywhere(Renderer& renderer)
+{
+    renderer.load("damaged");
+    IRender_Light* const lamp = renderer.render.light_create();
+    lamp->set_type(IRender_Light::POINT);
+    lamp->set_shadow(true);
+    lamp->set_position({.5f, .5f, 6.f});
+    lamp->set_range(20.f);
+    lamp->set_color(1.f, 1.f, 1.f);
+    lamp->set_active(true);
+    // R4 fades lamps by their size on the screen, and this window is tiny.
+    const float fade = ps_r2_slight_fade;
+    ps_r2_slight_fade = 1e6f;
+    auto* const persistent = xr_new<TestPersistent>(); // It stays: its end needs more of the game.
+    // The draws in all maps of the lamp that belong to what they keep.
+    const auto kept_from = [&](float z) {
+        // For each side with a map, the draws with what it keeps, and those of what moves alone.
+        std::map<std::string, std::array<std::uint32_t, 2>> draws;
+        // The textures arrive during the first frames, and the level is drawn every 64 frames.
+        for (int frame = 0; frame != 200; ++frame)
+        {
+            ++Device.dwFrame;
+            std::vector<xray::render::r5::R5CapturedShadowMap> maps;
+            look_from(renderer, z, true, persistent, &maps);
+            for (const auto& map : maps)
+            {
+                if (!map.drawn.empty())
+                    draws[map.view][map.with_level ? 0 : 1] = map.draws;
+            }
+        }
+        // The walls lie between the camera and the lamp.
+        const auto [whole, moving] = draws["south"];
+        std::printf("lamp: seen from %.0f m, it draws %u things, of which %u move\n", -z, whole, moving);
+        std::fflush(stdout);
+        return whole - moving;
+    };
+    const std::uint32_t near = kept_from(-3.f);
+    const std::uint32_t as_picture = kept_from(-20.f);
+    const std::uint32_t far = kept_from(-60.f);
+    ps_r2_slight_fade = fade;
+    lamp->set_active(false);
+    renderer.render.light_destroy(lamp);
+    renderer.render.level_Unload();
+    require(near != 0 && as_picture == near, "a lamp forgets the wall of a distant thing with a picture");
+    require(far == near, "a lamp forgets small walls that are far from the camera");
+}
 
 // The bounds in the level files are those without wind. The trees stand 4 m behind the camera.
 void the_wind_moves_trees_into_the_view(Renderer& renderer)
@@ -1455,6 +1514,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
         an_empty_cutout_is_not_drawn(renderer);
         a_lamp_asks_for_the_walls_once(renderer);
         the_wind_moves_trees_into_the_view(renderer);
+        a_lamp_keeps_the_same_walls_from_everywhere(renderer);
         grass_grows_beside_the_level(renderer);
         a_capture_is_a_complete_folder(renderer);
         the_interface_shows_old_textures();

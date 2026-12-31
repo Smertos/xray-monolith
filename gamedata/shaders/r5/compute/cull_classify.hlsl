@@ -100,6 +100,14 @@ bool r5_casts_light_shadow(R5DrawRecord draw)
             family == XRAY_R5_FAMILY_LOD);
 }
 
+// What only lamps have asked for. The sun must not see it, because it comes and goes with the
+// maps that are drawn.
+bool r5_only_for_lamps(R5DrawRecord draw)
+{
+    uint both = XRAY_R5_DRAW_SHADOW_ONLY | XRAY_R5_DRAW_CAMERA_ONLY;
+    return (draw.flags & both) == both;
+}
+
 bool r5_sphere_visible(float4x4 viewProjection, float4 sphere)
 {
     float4 clipCenter = mul(viewProjection,
@@ -338,7 +346,7 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
             (draw.flags & XRAY_R5_DRAW_DOMAIN_MASK) ==
                 XRAY_R5_DRAW_DOMAIN_WORLD &&
             (draw.flags & XRAY_R5_DRAW_LEVEL) != 0u &&
-            (draw.flags & XRAY_R5_DRAW_DYNAMIC_GEOMETRY) == 0u &&
+            (draw.flags & XRAY_R5_DRAW_DYNAMIC_GEOMETRY) == 0u && !r5_only_for_lamps(draw) &&
             (family == XRAY_R5_FAMILY_RIGID_OPAQUE ||
                 family == XRAY_R5_FAMILY_RIGID_ALPHA_TEST ||
                 family == XRAY_R5_FAMILY_TREE ||
@@ -431,7 +439,7 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 #endif
 
 #ifdef XRAY_R5_BINDING_localShadows
-// Swaying trees belong to the level as well, and distant ones turn with the camera.
+// Swaying trees belong to the level as well.
 bool r5_never_moves(R5DrawRecord draw)
 {
     uint family = r5_draw_family(draw);
@@ -469,7 +477,10 @@ void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
     if (drawIndex >= cullConstants.drawCount)
         return;
     R5DrawRecord draw = sourceDraws[drawIndex];
-    if (!r5_casts_light_shadow(draw))
+    if (r5_only_for_lamps(draw))
+        draw.flags &= ~XRAY_R5_DRAW_CAMERA_ONLY;
+    // The picture of a distant tree turns with the camera. Its real parts cast the shadow.
+    if (!r5_casts_light_shadow(draw) || r5_draw_family(draw) == XRAY_R5_FAMILY_LOD)
         return;
     draw.indexCount = r5_caster_index_count(draw);
     R5InstanceRecord instance = instances[r5_draw_instance(draw)];

@@ -2355,8 +2355,8 @@ struct R5RenderInterface::Impl
         xray::render::r5::R5GeometryReach reach;
         std::uint32_t end = 0; // Behind the last node inside this one.
         u32 type = 0;
-        // Whether it or a node inside sways in the wind or turns with the camera. All else
-        // stays in the level images of the shadow maps; see r5_never_moves.
+        // Whether it or a node inside sways in the wind. All else stays in the level images of
+        // the shadow maps; see r5_never_moves.
         bool can_move = false;
         // The largest sway of the trees inside; see r5_tree_sway.
         float sway = 0.f;
@@ -6688,10 +6688,13 @@ std::size_t R5RenderInterface::collect_unseen_casters()
         }
         CFrustum& frustum = caster_frusta.emplace_back();
         frustum.CreateFromMatrix(transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
-        // The map keeps the shadows of the walls, so it needs them only if those are outdated.
+        // The sun and the rain have what they need by now.
+        const Impl::WorldQueue::UseScope only_lamps(m_impl->world_queue, {.sun = false});
         // What can move is needed in any case: the GPU may draw a map that waited until now.
-        collect_casters(frustum,
-            !m_impl->shadow_map_cache.level_outdated(*view.tile, view.projection));
+        collect_casters(frustum, LevelParts::Moving);
+        // The map keeps the shadows of the walls, so it needs them only if those are outdated.
+        if (m_impl->shadow_map_cache.level_outdated(*view.tile, view.projection))
+            collect_level_geometry(frustum, LevelParts::Kept);
     }
     m_impl->static_collection_active = false;
 
@@ -6830,7 +6833,7 @@ void R5RenderInterface::collect_rain_blockers()
     }
 }
 
-void R5RenderInterface::collect_level_geometry(const CFrustum& frustum, bool only_moving)
+void R5RenderInterface::collect_level_geometry(const CFrustum& frustum, LevelParts parts)
 {
     m_impl->static_collection_active = true;
     for (const auto& sector : m_impl->level_sectors)
@@ -6838,13 +6841,13 @@ void R5RenderInterface::collect_level_geometry(const CFrustum& frustum, bool onl
         if (!sector || !sector->root)
             continue;
         collect_level_nodes(sector->first_node, m_impl->level_nodes[sector->first_node].end,
-            {&frustum, frustum.getMask(), false, only_moving});
+            {&frustum, frustum.getMask(), false, parts});
     }
 }
 
-void R5RenderInterface::collect_casters(const CFrustum& frustum, bool only_moving)
+void R5RenderInterface::collect_casters(const CFrustum& frustum, LevelParts parts)
 {
-    collect_level_geometry(frustum, only_moving);
+    collect_level_geometry(frustum, parts);
     if (!g_SpatialSpace)
         return;
     auto& casters = m_impl->caster_spatials_scratch;
@@ -7364,7 +7367,8 @@ void R5RenderInterface::Render()
         input.flags |= ordered_flags;
         if (draw.is_level || submission.flags == WorldSubmissionFlags::Tree)
             input.flags |= xray::render::r5::R5GameplayDrawLevel;
-        if (!casts_shadow)
+        // With both flags, only lamps use the draw.
+        if (!casts_shadow || !draw.use.sun)
             input.flags |= xray::render::r5::R5GameplayDrawCameraOnly;
         if (unseen || m_impl->shadow_only_draws.contains(index))
         {
@@ -7934,8 +7938,10 @@ void R5RenderInterface::describe_shadow_map(const xray::render::r5::FrameLight& 
     for (const R5SceneDraw& draw : scene.draws)
     {
         const auto family = static_cast<R5GameplayShaderFamily>(draw.family_index);
-        if ((draw.flags & (R5GameplayDrawDomainMask | R5GameplayDrawCameraOnly)) != 0 ||
+        if ((draw.flags & R5GameplayDrawDomainMask) != 0 ||
+            (draw.flags & (R5GameplayDrawCameraOnly | R5GameplayDrawShadowOnly)) == R5GameplayDrawCameraOnly ||
             family == R5GameplayShaderFamily::Hud || family == R5GameplayShaderFamily::Detail ||
+            family == R5GameplayShaderFamily::Lod ||
             family == R5GameplayShaderFamily::Particle || r5_draw_stream(draw.flags) != R5OrderedStream::None ||
             (!with_level && r5_never_moves(draw)) ||
             !r5_sphere_visible(projection, scene.instances[draw.instance_index].bounding_sphere))
@@ -9438,9 +9444,9 @@ bool R5RenderInterface::add_level_nodes(R5RenderVisual& visual, u32 depth)
     const vis_data& visibility = visual.getVisData();
     m_impl->level_nodes.push_back({.sphere = visibility.sphere, .box = visibility.box,
         .reach = level_reach(m_impl->level_optimization, visibility.sphere, visual.visual_type()),
-        .type = visual.visual_type(), .can_move = visual.visual_type() == MT_LOD ||
-            ((visual.visual_type() == MT_TREE_ST || visual.visual_type() == MT_TREE_PM) &&
-                !visual.tree_static_), .sway = visual.tree_sway_, .visual = &visual});
+        .type = visual.visual_type(), .can_move =
+            (visual.visual_type() == MT_TREE_ST || visual.visual_type() == MT_TREE_PM) &&
+            !visual.tree_static_, .sway = visual.tree_sway_, .visual = &visual});
     if (visual.visual_type() == MT_HIERRARHY || visual.visual_type() == MT_LOD)
     {
         for (R5RenderVisual* child : visual.children_)
@@ -9485,7 +9491,9 @@ void R5RenderInterface::collect_level_nodes(
 bool R5RenderInterface::collect_level_node(std::size_t index, const LevelView& view) noexcept
 {
     const Impl::LevelNode& node = m_impl->level_nodes[index];
-    if (view.only_moving && !node.can_move)
+    const bool has_parts = node.type == MT_HIERRARHY || node.type == MT_LOD;
+    if (view.parts == LevelParts::Moving ? !node.can_move :
+            view.parts == LevelParts::Kept && node.can_move && !has_parts)
         return true;
     // The files have the bounds of trees without wind.
     const float room = node.sway * m_impl->tree_wind_strength;
@@ -9505,14 +9513,17 @@ bool R5RenderInterface::collect_level_node(std::size_t index, const LevelView& v
         if (visible == fcvFully)
             inside.frustum = nullptr;
     }
-    const Impl::WorldQueue::UseScope own_use(m_impl->world_queue, node.reach.at(
-        Device.vCameraPosition.distance_to(node.sphere.P) * m_impl->level_distance_scale));
+    const Impl::WorldQueue::UseScope own_use(m_impl->world_queue,
+        view.parts == LevelParts::Kept ? xray::render::r5::R5GeometryUse{} : node.reach.at(
+            Device.vCameraPosition.distance_to(node.sphere.P) * m_impl->level_distance_scale));
     if (!m_impl->world_queue.use().camera && !m_impl->world_queue.use().shadows)
         return true;
     if (view.occlusion && !m_impl->occlusion.box_visible(
             {box.min.x, box.min.y, box.min.z}, {box.max.x, box.max.y, box.max.z}))
         return true;
-    if (node.type == MT_HIERRARHY)
+    // As in R4, the shadow of a lamp comes from the real parts of a distant tree, never from
+    // its picture, which turns with the camera.
+    if (node.type == MT_HIERRARHY || (has_parts && view.parts != LevelParts::All))
     {
         collect_level_nodes(index + 1, node.end, inside);
         return true;
@@ -9698,7 +9709,7 @@ bool R5RenderInterface::collect_geometry(
     bool first_static_visit = true;
     ++m_impl->level_draw_visits;
     if (domain == RenderDomain::World && m_impl->static_collection_active &&
-        !m_impl->static_visits.mark(&visual, first_static_visit))
+        !m_impl->static_visits.mark(&visual, m_impl->world_queue.use().shadows, first_static_visit))
     {
         return false;
     }

@@ -5059,6 +5059,59 @@ void LevelShadowsStayWhileOthersMove()
     Require(atlas(0) == waiting && waiting != complete, "a hidden lamp draws its map");
     fill(.5f, Wall);
     Require(atlas(0) == complete, "a map that waited lost the level");
+
+    // The camera and the sun leave out the wall, but the lamp has asked for it.
+    fill(.5f);
+    const std::uint32_t before = device.draws[1].flags;
+    device.draws[1].flags = before | R5GameplayDrawCameraOnly;
+    Require(atlas(R5ShadowRedrawAll) != complete, "a wall without a shadow has one");
+    device.draws[1].flags = before | R5GameplayDrawCameraOnly | R5GameplayDrawShadowOnly;
+    Require(atlas(R5ShadowRedrawAll) == complete, "a wall is missing that only the lamp needs");
+    // The picture of a distant tree turns with the camera, and a map stays.
+    fill(.5f);
+    device.draws.push_back(device.draws.back());
+    device.draws.back().family = R5GameplayShaderFamily::Lod;
+    device.draws.back().world[12] += .2f;
+    Require(atlas(R5ShadowRedrawAll) == complete, "the picture of a tree casts the shadow of a lamp");
+}
+
+// What only lamps have asked for comes and goes with the maps that are drawn.
+void TheSunIgnoresWhatOnlyLampsNeed()
+{
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    device.set_environment(scene);
+    device.sun_shadow = SunShadow(scene, .66f, r5_sun_quality(R5SunQuality::High, 2048));
+    const auto material = device.core.create_sampled_opaque_material(device.create_solid(scene.albedo));
+    const auto maps = [&](std::optional<std::uint32_t> flags) {
+        device.draws.clear();
+        device.triangles.clear();
+        device.add_draw(material, scene.depth, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque, 0);
+        if (flags)
+        {
+            device.add_draw(material, scene.depth, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque, *flags);
+            for (auto& vertex : device.triangles.back())
+            {
+                for (std::size_t axis = 0; axis != 3; ++axis)
+                    vertex.position[axis] = vertex.position[axis] * .3f - scene.sun_direction[axis];
+            }
+        }
+        const std::vector<CapturedImage> images = CaptureFrame(device);
+        std::vector<std::byte> bytes;
+        for (int map = 0; map != 3; ++map)
+        {
+            const auto& image = ImageOf(images, "gameplay_sun_shadow_opaque" + std::to_string(map) + ".depth").bytes;
+            bytes.insert(bytes.end(), image.begin(), image.end());
+        }
+        return bytes;
+    };
+    for (int frame = 0; frame != 500 && (frame < 4 || device.core.sampled_images_loading()); ++frame)
+        maps({});
+    const std::vector<std::byte> alone = maps({});
+    Require(maps(R5GameplayDrawShadowOnly) != alone, "the caster is not in the maps of the sun");
+    Require(maps(R5GameplayDrawShadowOnly | R5GameplayDrawCameraOnly) == alone,
+        "the sun sees a caster that only lamps need");
 }
 
 // The search for the shadow maps that a frame needs leaves out most of the pixels. Here the
@@ -10959,6 +11012,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("LightTilesKeepTheImage", LightTilesKeepTheImage);
     Run("ShadowMapsKeepTheirContents", ShadowMapsKeepTheirContents);
     Run("LevelShadowsStayWhileOthersMove", LevelShadowsStayWhileOthersMove);
+    Run("TheSunIgnoresWhatOnlyLampsNeed", TheSunIgnoresWhatOnlyLampsNeed);
     Run("HiddenLampsDrawNoMaps", HiddenLampsDrawNoMaps);
     Run("ShadowViewsMatchTheirPixels", ShadowViewsMatchTheirPixels);
     Run("SurfacesLookTheSameInEveryOrder", SurfacesLookTheSameInEveryOrder);

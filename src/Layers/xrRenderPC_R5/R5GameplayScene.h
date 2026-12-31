@@ -31,6 +31,7 @@ inline constexpr std::uint32_t R5GameplayDrawDynamicGeometry = 4U;
 inline constexpr std::uint32_t R5GameplayDrawTreeStatic = 8U;
 // The camera, or the shadow maps, skip the draw.
 inline constexpr std::uint32_t R5GameplayDrawShadowOnly = 1U << 4U;
+// Not for shadows. Together with ShadowOnly: for the shadows of lamps, but not for the sun.
 inline constexpr std::uint32_t R5GameplayDrawCameraOnly = 1U << 5U;
 // Of a draw in the G-buffer: the second half of its triangles is the first one turned
 // around; see R5TriangleCopies.h. The ordered streams use bits 6 to 15 for the following.
@@ -546,8 +547,7 @@ struct R5SceneDraw
     std::uint32_t flags = 0;
 };
 
-// Mirrors cull_classify.hlsl. Swaying trees belong to the level as well, and distant ones
-// turn with the camera.
+// Mirrors cull_classify.hlsl. Swaying trees belong to the level as well.
 constexpr bool r5_never_moves(const R5SceneDraw& draw) noexcept
 {
     return (draw.flags & (R5GameplayDrawLevel | R5GameplayDrawDynamicGeometry)) == R5GameplayDrawLevel &&

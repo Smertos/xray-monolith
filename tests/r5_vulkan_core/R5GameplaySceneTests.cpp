@@ -703,7 +703,7 @@ bool lights_reach_the_unseen_part_of_an_lod()
                 for (const char& child : children)
                 {
                     bool first = false;
-                    if (view.find(child) != view.npos && visits.mark(&child, first) && first)
+                    if (view.find(child) != view.npos && visits.mark(&child, true, first) && first)
                         queued += child;
                 }
             });
