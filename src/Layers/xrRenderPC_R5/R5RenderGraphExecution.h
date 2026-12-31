@@ -25,7 +25,7 @@ struct R5RenderGraphExternalImage
 
 struct R5RenderGraphExternalBuffer
 {
-    std::string source;
+    std::string_view source;
     VkBuffer buffer = VK_NULL_HANDLE;
     VkDeviceSize offset = 0;
     VkDeviceSize size = 0;
@@ -123,6 +123,8 @@ struct R5RenderGraphFrameGraphicsNode
     std::uint32_t indirect_max_draw_count = 0;
     std::uint32_t vertex_count = 3;
     R5OrderedStream ordered_stream = R5OrderedStream::None;
+    // Only the shaders that write the swapchain have some.
+    bool has_push_constants = false;
 
     bool operator==(const R5RenderGraphFrameGraphicsNode& other) const;
 };

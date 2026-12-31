@@ -861,6 +861,19 @@ private:
     std::array<FrameSync, FramesInFlight> frames_ = {};
     // For each image of the swapchain.
     std::array<std::vector<R5RenderGraphExecutionCache>, FramesInFlight> resolved_graphs_;
+    // The images that the descriptors of a frame slot show.
+    struct WrittenImages
+    {
+        std::uint64_t graph = 0;
+        std::uint64_t textures = 0;
+        std::vector<VkImageView> views;
+
+        bool operator==(const WrittenImages&) const = default;
+    };
+    std::array<WrittenImages, FramesInFlight> written_images_;
+    // Counts the textures that got an image, because a new view can have the handle of an
+    // old one.
+    std::uint64_t texture_images_ = 0;
     std::array<FrameProfileSample, FramesInFlight> frame_profiles_ = {};
     std::array<FrameProfileMetric,
         static_cast<std::size_t>(FrameProfileStage::Count)>

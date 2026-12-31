@@ -207,7 +207,8 @@ bool R5RenderGraphFrameGraphicsNode::operator==(
         indirect_count_offset == other.indirect_count_offset &&
         indirect_max_draw_count == other.indirect_max_draw_count &&
         ordered_stream == other.ordered_stream &&
-        vertex_count == other.vertex_count;
+        vertex_count == other.vertex_count &&
+        has_push_constants == other.has_push_constants;
 }
 
 bool resolve_r5_render_graph_frame_execution(
@@ -333,6 +334,10 @@ bool resolve_r5_render_graph_frame_execution(
                     "' has inconsistent execution handles or ordering";
                 return false;
             }
+            const auto layout = std::ranges::find(generation.resolved_plan.nodes,
+                rendering->node_id, &R5RenderGraphNodeLayout::node_id);
+            node.has_push_constants = layout != generation.resolved_plan.nodes.end() &&
+                !layout->push_constants.empty();
             node.pipeline = handles->graphics_pipeline;
             node.pipeline_layout = handles->pipeline;
             node.descriptor_sets = {generation.frame_descriptors[frame_index],
