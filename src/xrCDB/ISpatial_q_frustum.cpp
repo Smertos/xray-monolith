@@ -20,11 +20,14 @@ public:
 
 	void walk(ISpatial_NODE* N, Fvector& n_C, float n_R, u32 fmask)
 	{
-		// box
-		float n_vR = 2 * n_R;
-		Fbox BB;
-		BB.set(n_C.x - n_vR, n_C.y - n_vR, n_C.z - n_vR, n_C.x + n_vR, n_C.y + n_vR, n_C.z + n_vR);
-		if (fcvNone == F->testAABB(BB.data(), fmask)) return;
+		// box. Without a plane left to test, the node and all in it is inside.
+		if (fmask)
+		{
+			float n_vR = 2 * n_R;
+			Fbox BB;
+			BB.set(n_C.x - n_vR, n_C.y - n_vR, n_C.z - n_vR, n_C.x + n_vR, n_C.y + n_vR, n_C.z + n_vR);
+			if (fcvNone == F->testAABB(BB.data(), fmask)) return;
+		}
 
 		// test items
 		xr_vector<ISpatial*>::iterator _it = N->items.begin();
@@ -34,10 +37,8 @@ public:
 			ISpatial* S = *_it;
 			if (0 == (S->spatial.type & mask)) continue;
 
-			Fvector& sC = S->spatial.sphere.P;
-			float sR = S->spatial.sphere.R;
 			u32 tmask = fmask;
-			if (fcvNone == F->testSphere(sC, sR, tmask)) continue;
+			if (fmask && fcvNone == F->testSphere(S->spatial.sphere.P, S->spatial.sphere.R, tmask)) continue;
 
 			space->q_result->push_back(S);
 		}

@@ -12,6 +12,7 @@ xray_add_test_group(xray_core_tests TESTS
     xray.shared_strings ../shared_strings/SharedStringTests.cpp
     xray.frustum_clip ../frustum_clip/FrustumClipTests.cpp
     xray.smart_cast ../smart_cast/SmartCastTests.cpp
+    xray.frustum_culling ../frustum_culling/FrustumCullingTests.cpp
     xray.ppmd ../ppmd/PpmdTests.cpp
     xray.r5_particles ../r5_particles/R5ParticleTests.cpp
     xray.r5_material_recipes ../r5_material_recipes/R5MaterialRecipeTests.cpp
