@@ -980,6 +980,12 @@ bool R5SkeletalVisual::load_motions(LPCSTR name, IReader& reader)
 void R5SkeletalVisual::build_bone_matrix(const CBoneData& bone, CBoneInstance& instance,
     const Fmatrix& parent, u8 channel_mask)
 {
+    // In C++26, GCC fills local variables with zeros. For this table of 2.3 KB that took
+    // about 1 % of the main thread, once per bone. Only the counted entries are ever read,
+    // and the constructor sets the counts.
+#if __has_cpp_attribute(indeterminate)
+    [[indeterminate]]
+#endif
     SKeyTable keys;
     if (!collect_keys(bone.GetSelfID(), channel_mask, keys))
     {
