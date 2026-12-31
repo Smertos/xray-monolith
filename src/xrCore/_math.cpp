@@ -10,10 +10,10 @@
 #define MMNOJOY
 #include <mmsystem.h>
 #else
-#include <chrono>
 #include <cfenv>
 #include <thread>
 #endif
+#include <chrono>
 
 #include "profiler.h"
 #if defined(__GNUC__) && !defined(_MSC_VER)
@@ -419,7 +419,7 @@ void __cdecl thread_entry(void* _params)
 	thread_t* entry = startup->entry;
 	void* arglist = startup->args;
 	_initialize_cpu_thread();
-	::Random.seed(s32(CPU::QPC()));
+	::Random.seed(s32(std::chrono::steady_clock::now().time_since_epoch().count()));
 
 	// emit profiler thread
 	PROF_THREAD(startup->name);
