@@ -660,6 +660,22 @@ bool builds_transient_hud_geometry_transactionally()
             "failed transient publication must retain the prior snapshot");
 }
 
+bool draws_near_grass_first()
+{
+    // Three kinds of grass, each from near to far already.
+    std::vector<R5GpuGrassBlade> blades;
+    for (const float z : {12.f, 40.f, 11.f, 30.f, -10.5f})
+        blades.push_back({.position = {3.f, 1.f, z}});
+    std::vector<R5GpuGrassRun> runs;
+    for (std::uint32_t blade = 0; blade != blades.size(); ++blade)
+        runs.push_back({.first_blade = blade, .blade_count = 1, .index_count = blade});
+    sort_r5_grass_runs(runs, blades, {3.f, 1.f, 10.f, 0.f});
+    const auto order = [&runs](std::size_t place) { return runs[place].first_blade; };
+    return expect(order(0) == 2 && order(1) == 0 && order(2) == 3 && order(3) == 4 && order(4) == 1 &&
+                   runs[4].index_count == 1,
+        "the runs of all grass must come from near to far");
+}
+
 bool clamps_draws_to_the_gpu_limit()
 {
     constexpr std::size_t limit = R5GameplayMaxDraws;
@@ -1099,6 +1115,7 @@ int R5GameplaySceneTests(int, char**)
             preserves_r4_tree_vertex_and_instance_semantics() &&
             preserves_detail_wind_bucket_parameters() &&
             builds_transient_hud_geometry_transactionally() &&
+            draws_near_grass_first() &&
             clamps_draws_to_the_gpu_limit() &&
             lights_reach_the_unseen_part_of_an_lod() &&
             packs_draws_for_the_gpu() &&

@@ -656,6 +656,16 @@ bool append_r5_gameplay_draws(
 }
 } // namespace
 
+void sort_r5_grass_runs(std::span<R5GpuGrassRun> runs, std::span<const R5GpuGrassBlade> blades,
+    const std::array<float, 4>& camera_position)
+{
+    std::ranges::stable_sort(runs, {}, [&](const R5GpuGrassRun& run) {
+        const std::array<float, 3>& place = blades[run.first_blade].position;
+        return std::hypot(place[0] - camera_position[0], place[1] - camera_position[1],
+            place[2] - camera_position[2]);
+    });
+}
+
 float r5_tree_sway(std::span<const std::byte> vertices, const float (&up)[3]) noexcept
 {
     float sway = 0.f;

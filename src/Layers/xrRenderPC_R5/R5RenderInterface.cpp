@@ -7561,6 +7561,7 @@ void R5RenderInterface::Render()
         gameplay_inputs, gameplay_scene, gameplay_diagnostics);
     std::swap(gameplay_scene.grass_blades, m_impl->grass_blades);
     std::swap(gameplay_scene.grass_batches, m_impl->grass_batches);
+    gameplay_scene.grass_near_first = m_impl->grass_near_first;
     gameplay_scene.skins.swap(m_impl->skin_matrices);
     gameplay_scene.water_boxes = m_impl->water_boxes_scratch;
     if (gameplay_built && gameplay_scene.omitted_draws != 0 && !m_impl->snapshot_omission_reported)

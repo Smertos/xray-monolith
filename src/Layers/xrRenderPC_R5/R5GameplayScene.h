@@ -542,6 +542,9 @@ struct R5GpuGrassRun
 inline constexpr std::uint32_t R5GrassRunBlades = 128;
 inline constexpr std::size_t R5MaxGrassRuns =
     R5MaxGrassBlades / R5GrassRunBlades + R5MaxGrassBatches;
+// By the distance of their first blades. Near grass then hides that of all other kinds.
+void sort_r5_grass_runs(std::span<R5GpuGrassRun> runs, std::span<const R5GpuGrassBlade> blades,
+    const std::array<float, 4>& camera_position);
 
 // The axes are the first two rows of a rotation; the third is their cross product.
 inline R5GpuGrassBlade r5_grass_blade(const std::array<float, 3>& position, float scale,
@@ -695,6 +698,8 @@ struct R5GameplaySceneSnapshot
     // Ordered by batch.
     std::vector<R5GpuGrassBlade> grass_blades;
     std::vector<R5SceneGrassBatch> grass_batches;
+    // Whether the runs of all batches come from near to far, not only the blades of each.
+    bool grass_near_first = true;
     std::vector<R5GpuGeometryRecord> dynamic_geometries;
     std::vector<R5CanonicalVertex> dynamic_vertices;
     std::vector<std::uint16_t> dynamic_indices;

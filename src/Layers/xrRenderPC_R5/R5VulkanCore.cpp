@@ -5018,6 +5018,8 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         }
         first_blade += batch.blade_count;
     }
+    if (gameplay_scene_.grass_near_first)
+        sort_r5_grass_runs(grass_runs_, gameplay_scene_.grass_blades, gameplay_scene_.frame.camera_position);
     append(frame_segments, frame_capacity, "builtin.scene.grassBatches", gpu_grass_batches_.data(),
            gpu_grass_batches_.size() * sizeof(R5GpuGrassBatch));
     append(frame_segments, frame_capacity, "builtin.scene.grassRuns", grass_runs_.data(),

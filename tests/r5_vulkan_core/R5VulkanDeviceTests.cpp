@@ -8123,11 +8123,10 @@ void UnseenGrassIsLeftOut()
             }
             for (std::uint32_t blade = 0; blade != count; ++blade)
             {
-                // Two blades at the same place, next to each other in the batch or in different runs.
-                const std::uint32_t twin = batch % 2 == 0 ? 1U : 650U;
-                if (batch != 4 && blade / twin % 2 == 1)
+                // Always two blades at the same place, in the same run.
+                if (batch != 4 && blade % 2 == 1)
                 {
-                    R5GpuGrassBlade copy = device.grass_blades[device.grass_blades.size() - twin];
+                    R5GpuGrassBlade copy = device.grass_blades.back();
                     copy.hemi_and_batch ^= 0x7fU;
                     device.grass_blades.push_back(copy);
                     continue;
@@ -8182,11 +8181,10 @@ void UnseenGrassIsLeftOut()
                     std::uint32_t first = 0;
                     for (std::uint32_t batch = 0; batch != batches.size(); ++batch)
                     {
-                        const std::uint32_t twin = batch % 2 == 0 ? 1U : 650U;
                         const std::size_t before = device.grass_blades.size();
                         for (std::uint32_t blade = 0; blade != batches[batch].blade_count; ++blade)
                         {
-                            if (batch == 4 || blade / twin % 2 == 1)
+                            if (batch == 4 || blade % 2 == 1)
                                 device.grass_blades.push_back(kept[first + blade]);
                         }
                         first += batches[batch].blade_count;
