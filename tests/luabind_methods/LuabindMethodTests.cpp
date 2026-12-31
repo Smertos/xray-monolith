@@ -508,6 +508,24 @@ bool a_pointer_can_come_back()
         lua_close(L);
         ok &= check(finalized_pointers == 1, end);
     }
+
+    // Switching it off and on again must not let a finalizer run twice.
+    lua_State* L = luaL_newstate();
+    finalized_pointers = 0;
+    lua_newuserdata(L, 8);
+    lua_newtable(L);
+    lua_pushcfunction(L, [](lua_State* state) {
+        lua_setfinalizer(state, 1, 0);
+        lua_setfinalizer(state, 1, 1);
+        return finalize_pointer(state);
+    });
+    lua_setfield(L, -2, "__gc");
+    lua_setmetatable(L, -2);
+    lua_pop(L, 1);
+    for (int collection = 0; collection != 3; ++collection)
+        lua_gc(L, LUA_GCCOLLECT, 0);
+    lua_close(L);
+    ok &= check(finalized_pointers == 1, "a finalizer that was switched off and on runs twice");
     return ok;
 }
 
