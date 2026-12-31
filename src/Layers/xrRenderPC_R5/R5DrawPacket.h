@@ -918,7 +918,6 @@ enum class DrawPacketValidation : std::uint8_t
     InvalidWorldPipelineHandle,
     InvalidMaterialHandle,
     InvalidUiPipelineHandle,
-    InvalidWorldSubmissionFlags,
     InvalidWorldDrawKind,
     InvalidRenderDomain,
     MissingSampledMaterial,
@@ -1245,35 +1244,6 @@ inline DrawPacketValidation validate_indexed_draw(const IndexedDraw& draw,
     }
 
     for (float element : draw.mvp.elements)
-    {
-        if (!std::isfinite(element))
-            return DrawPacketValidation::NonFiniteMatrix;
-    }
-    return DrawPacketValidation::Valid;
-}
-
-inline DrawPacketValidation validate_world_submission(const WorldSubmission& submission) noexcept
-{
-    if (!valid_handle_value(submission.mesh))
-        return DrawPacketValidation::InvalidMeshHandle;
-    if (!valid_handle_value(submission.pipeline))
-        return DrawPacketValidation::InvalidWorldPipelineHandle;
-    const DrawPacketValidation material =
-        validate_world_material_contract(submission.draw_kind, submission.topology, submission.material);
-    if (!valid(material))
-        return material;
-    if (submission.flags != WorldSubmissionFlags::None)
-        return DrawPacketValidation::InvalidWorldSubmissionFlags;
-    if (static_cast<std::uint8_t>(submission.domain) >
-        static_cast<std::uint8_t>(RenderDomain::CameraAttachedHud))
-    {
-        return DrawPacketValidation::InvalidRenderDomain;
-    }
-    if (submission.index_count == 0)
-        return DrawPacketValidation::EmptyDraw;
-    if (submission.first_index > std::numeric_limits<std::uint32_t>::max() - submission.index_count)
-        return DrawPacketValidation::DrawRangeOverflow;
-    for (float element : submission.model.elements)
     {
         if (!std::isfinite(element))
             return DrawPacketValidation::NonFiniteMatrix;

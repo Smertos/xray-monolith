@@ -694,17 +694,17 @@ bool lights_reach_the_unseen_part_of_an_lod()
 {
     R5StaticVisits visits;
     constexpr std::array<char, 2> children = {'t', 'c'};
-    const char lod = 'l';
+    std::array<R5StaticVisits::Mark, 2> marks;
+    R5StaticVisits::Mark lod;
     std::string queued;
     const auto pass = [&](std::string_view view, bool billboard = true) {
         return visits.visit_lod(&lod, billboard, true,
-            [&] { queued += lod; return true; },
+            [&] { queued += 'l'; return true; },
             [&] {
-                for (const char& child : children)
+                for (std::size_t child = 0; child != children.size(); ++child)
                 {
-                    bool first = false;
-                    if (view.find(child) != view.npos && visits.mark(&child, true, first) && first)
-                        queued += child;
+                    if (view.contains(children[child]) && visits.mark(marks[child], true))
+                        queued += children[child];
                 }
             });
     };
@@ -718,6 +718,20 @@ bool lights_reach_the_unseen_part_of_an_lod()
     queued.clear();
     return expect(pass("c", false) && queued == "c", "a near tree has no billboard") &&
         expect(pass("t") && queued == "clt", "each frame must start anew");
+}
+
+// A small thing far from the camera comes in without a shadow, and then a light needs it.
+bool a_shadow_still_counts_after_a_visit_without_one()
+{
+    R5StaticVisits visits;
+    R5StaticVisits::Mark mark;
+    const bool counts = visits.mark(mark, false) && !visits.mark(mark, false) &&
+        visits.mark(mark, true) && !visits.mark(mark, true) && !visits.mark(mark, false) &&
+        !visits.mark(mark, true);
+    visits.next_frame();
+    return expect(counts, "only the first visit and the first one with a shadow may count") &&
+        expect(visits.mark(mark, false) && visits.mark(mark, true),
+            "the shadow of the last frame must not count");
 }
 
 bool preserves_canonical_lod_geometry_transactionally()
@@ -1101,6 +1115,7 @@ int R5GameplaySceneTests(int, char**)
             builds_transient_hud_geometry_transactionally() &&
             clamps_draws_to_the_gpu_limit() &&
             lights_reach_the_unseen_part_of_an_lod() &&
+            a_shadow_still_counts_after_a_visit_without_one() &&
             packs_draws_for_the_gpu() &&
             packs_r4_lighting_inputs() &&
             eases_exposure_like_r4() &&

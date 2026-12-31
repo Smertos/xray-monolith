@@ -4,6 +4,7 @@
 #include "../../Include/xrRender/RenderVisual.h"
 #include "../../xrEngine/vis_common.h"
 #include "R5DrawPacket.h"
+#include "R5StaticVisits.h"
 
 #include <array>
 #include <cstdint>
@@ -195,6 +196,7 @@ private:
     float lod_factor_ = 0.f;
     std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord>
         lod_material_;
+    xray::render::r5::R5StaticVisits::Mark static_visit_;
     std::vector<R5RenderVisual*> children_;
     std::vector<u32> linked_child_ids_;
     shared_str shader_identity_;
