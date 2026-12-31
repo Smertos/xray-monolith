@@ -929,6 +929,7 @@ const R5LoadedRenderGraph& LoadGraph(
             {"builtin.environment.environment1", "texture_cube<environment>"},
             {"builtin.environment.materialCurves", "texture3d<environment>"},
             {"builtin.environment.rain", "texture2d<environment>"},
+            {"builtin.environment.rainSplash", "texture2d<environment>"},
             {"builtin.environment.waterNormal", "texture2d<environment>"},
             {"builtin.environment.waterDistortion", "texture2d<environment>"},
             {"builtin.environment.waterFoam", "texture2d<environment>"},
@@ -3032,7 +3033,8 @@ struct ColorDevice : Device
             }
             scene.frame = frame;
             scene.frame.rain_simulation = {1,
-                static_cast<std::uint32_t>(scene.draws.size()), R5GameplayInvalidIndex, 0};
+                static_cast<std::uint32_t>(scene.draws.size()), rain_splash.slot,
+                rain_splash_indices};
             scene.lights = lights;
             scene.sun_shadow = sun_shadow;
             scene.local_shadows = local_shadows;
@@ -3127,6 +3129,8 @@ struct ColorDevice : Device
     std::uint32_t shadow_maps = 0;
     // The rain on surfaces, around a camera at 0.
     std::optional<R5WetSurfaces> wet;
+    MeshHandle rain_splash = {.slot = R5GameplayInvalidIndex};
+    std::uint32_t rain_splash_indices = 0;
     R5WetMap wet_map;
     std::vector<R5GpuGrassBlade> grass_blades;
     std::vector<R5SceneGrassBatch> grass_batches;
@@ -8394,6 +8398,18 @@ void UnseenGrassIsLeftOut()
     Require(seen > 1'000'000 && left_out > 100'000, "the scenes do not test much");
 }
 
+// Drops that fall straight down, from 64 m above the camera to 64 m below.
+constexpr std::array<float, 16> StraightRain = {
+    1 / 40.f, 0, 0, 0,
+    0, 0, 1 / 40.f, 0,
+    0, -1 / 128.f, 0, .5f,
+    0, 0, 0, 1};
+constexpr std::array<float, 16> InverseStraightRain = {
+    40, 0, 0, 0,
+    0, 0, -128, 64,
+    0, 40, 0, 0,
+    0, 0, 0, 1};
+
 // R4 has 1% to 100% of its drops, by the density of the rain.
 void RainHasTheDropsOfR4()
 {
@@ -8434,22 +8450,83 @@ void RainHasTheDropsOfR4()
     Require(after > storm * .15, "drops vanish when the rain gets lighter");
 
     // No drop falls through the ground, whatever its texture has in the alpha.
-    device.frame.rain_view_projection = {
-        1 / 40.f, 0, 0, 0,
-        0, 0, 1 / 40.f, 0,
-        0, -1 / 128.f, 0, .5f,
-        0, 0, 0, 1};
-    device.frame.inverse_rain_view_projection = {
-        40, 0, 0, 0,
-        0, 0, -128, 64,
-        0, 40, 0, 0,
-        0, 0, 0, 1};
+    device.frame.rain_view_projection = StraightRain;
+    device.frame.inverse_rain_view_projection = InverseStraightRain;
     AddRoof(device, -60.f, 60.f, 3.f);
     device.draws.back().material_index = device.core.create_sampled_opaque_material(
         device.create_solid({.5f, .5f, .5f}, false, .2f)).slot;
     const double below = brightness(1, 1) - dry;
     Log.write("rain below the ground: " + std::to_string(below));
     Require(below < storm * .3, "rain falls through the ground");
+}
+
+// A splash has its own texture, and its color stays the same while it shrinks.
+void RainSplashesMatchR4()
+{
+    ColorDevice device;
+    device.set_environment(DaylightScene());
+    look_along_z(device.frame);
+    // The game turns the picture over like this. It decides what the front of a triangle is.
+    for (std::size_t element = 0; element != 4; ++element)
+    {
+        device.frame.view_projection[4 + element] *= -1;
+        device.frame.inverse_view_projection[element * 4 + 1] *= -1;
+    }
+    device.frame.time_and_frame[1] = .016f;
+    device.frame.weather_wind[2] = 1;
+    device.frame.rain_view_projection = StraightRain;
+    device.frame.inverse_rain_view_projection = InverseStraightRain;
+    // The streaks show nothing here.
+    device.images.rain_texture = device.create_solid({1, 1, 1}, false, 0.f);
+    device.images.rain_splash = device.create_solid({1, 1, 1}, false, .5f);
+    constexpr float Depth = 50, Ground = -2;
+    device.add_draw(device.core.create_sampled_opaque_material(device.create_solid({0, 0, 0})),
+        Depth, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque, 0,
+        {{{-Depth, -Depth}, {3 * Depth, -Depth}, {-Depth, 3 * Depth}}});
+    AddRoof(device, -60.f, 60.f, Ground);
+    // Flat, because each one is turned by another angle. Its upper side is the front.
+    constexpr float Size = .2f;
+    const std::array<VertexPositionTexcoord, 4> vertices = {{{{-Size, .1f, -Size}, {}},
+        {{Size, .1f, -Size}, {}}, {{-Size, .1f, Size}, {}}, {{Size, .1f, Size}, {}}}};
+    static constexpr std::array<std::uint32_t, 6> front = {0, 2, 3, 0, 3, 1};
+    static constexpr std::array<std::uint32_t, 6> back = {0, 3, 2, 0, 1, 3};
+    const auto lit = [&](const auto& indices, float density) {
+        device.rain_splash = device.core.create_static_mesh(make_static_mesh_data(
+            vertices.data(), vertices.size(), indices.data(), indices.size()));
+        device.rain_splash_indices = static_cast<std::uint32_t>(indices.size());
+        device.frame.rain_color_and_density = {1, 1, 1, density};
+        std::map<int, int> colors;
+        for (int frame = -80; frame != 20; ++frame)
+        {
+            const Image image = device.render_colors();
+            for (const auto& pixel : image.pixels)
+            {
+                const int color = static_cast<int>(std::lround(pixel[1] * 255));
+                if (frame >= 0 && color > 20)
+                    ++colors[color];
+            }
+        }
+        return colors;
+    };
+    const auto count = [](const std::map<int, int>& colors, int low, int high) {
+        int result = 0;
+        for (const auto& [color, pixels] : colors)
+            result += color >= low && color <= high ? pixels : 0;
+        return result;
+    };
+    for (const float density : {1.f, .5f})
+    {
+        const std::map<int, int> colors = lit(front, density);
+        const int all = count(colors, 0, 255);
+        // White with the alpha of the texture, by the visual density of R4.
+        const int alpha = static_cast<int>(std::lround(255 * .5f * (density * .5f + .5f)));
+        const int single = count(colors, alpha - 3, alpha + 6);
+        Log.write("splashes in rain " + std::to_string(density) + ": " + std::to_string(all) +
+            " pixels, " + std::to_string(single) + " with the color of one splash");
+        Require(all > 2000, "rain makes no splashes");
+        Require(single > all / 2, "a splash has another color than in R4");
+    }
+    Require(count(lit(back, 1), 0, 255) == 0, "R4 does not draw the back of a splash");
 }
 
 void WetSurfacesMatchR4()
@@ -11713,6 +11790,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("UnseenGrassIsLeftOut", UnseenGrassIsLeftOut);
     Run("AnimatedModelsMatchR4", AnimatedModelsMatchR4);
     Run("RainHasTheDropsOfR4", RainHasTheDropsOfR4);
+    Run("RainSplashesMatchR4", RainSplashesMatchR4);
     Run("WetSurfacesMatchR4", WetSurfacesMatchR4);
     Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
     Run("BordersOfLampMapsAreNotRead", BordersOfLampMapsAreNotRead);

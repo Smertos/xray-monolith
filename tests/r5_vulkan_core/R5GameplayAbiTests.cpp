@@ -781,6 +781,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
         {"builtin.environment.environment1", "texture_cube<environment>"},
         {"builtin.environment.materialCurves", "texture3d<environment>"},
         {"builtin.environment.rain", "texture2d<environment>"},
+        {"builtin.environment.rainSplash", "texture2d<environment>"},
         {"builtin.environment.waterNormal", "texture2d<environment>"},
         {"builtin.environment.waterDistortion", "texture2d<environment>"},
         {"builtin.environment.waterFoam", "texture2d<environment>"},
@@ -1154,7 +1155,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     {
         return false;
     }
-    return expect(resources.images.size() == 46U &&
+    return expect(resources.images.size() == 47U &&
                       depth != resources.images.end() &&
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
@@ -1496,6 +1497,7 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         {"builtin.environment.environment1", "texture_cube<environment>"},
         {"builtin.environment.materialCurves", "texture3d<environment>"},
         {"builtin.environment.rain", "texture2d<environment>"},
+        {"builtin.environment.rainSplash", "texture2d<environment>"},
         {"builtin.environment.waterNormal", "texture2d<environment>"},
         {"builtin.environment.waterDistortion", "texture2d<environment>"},
         {"builtin.environment.waterFoam", "texture2d<environment>"},

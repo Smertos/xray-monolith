@@ -6999,6 +6999,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             material_lut_image_, material_lut_view_, VK_FORMAT_R8G8_UNORM},
         environment_external("builtin.environment.rain",
             gameplay_environment_images_.rain_texture, false),
+        environment_external("builtin.environment.rainSplash",
+            gameplay_environment_images_.rain_splash, false),
         environment_external("builtin.environment.waterNormal",
             gameplay_environment_images_.water_normal, false),
         environment_external("builtin.environment.waterDistortion",

@@ -4,7 +4,7 @@
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_splashes StructuredBuffer<R5RainSplashRecord> splashes;
 XRAY_R5_BINDING_geometries StructuredBuffer<R5GeometryRecord> geometries;
-XRAY_R5_BINDING_rainTexture Texture2D<float4> rainTexture;
+XRAY_R5_BINDING_splashTexture Texture2D<float4> splashTexture;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 
 struct R5SplashVertex
@@ -45,8 +45,8 @@ R5SplashVertex vs_splash(uint vertexIndex : SV_VertexID,
         mul(frame.viewProjection, float4(world, 1.0)) :
         float4(2.0, 2.0, 2.0, 1.0);
     output.uv = uv;
-    output.alpha = (1.0 - life) *
-        (saturate(frame.rainColorAndDensity.a) * 0.5 + 0.5);
+    // R4 lets a splash shrink, but not fade.
+    output.alpha = saturate(frame.rainColorAndDensity.a) * 0.5 + 0.5;
     return output;
 }
 
@@ -57,7 +57,7 @@ struct R5SplashOutput
 
 R5SplashOutput ps_splash(R5SplashVertex input)
 {
-    float4 texel = rainTexture.Sample(materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.uv);
+    float4 texel = splashTexture.Sample(materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.uv);
     float alpha = texel.a * input.alpha;
     if (alpha <= 0.001)
         discard;

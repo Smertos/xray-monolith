@@ -163,6 +163,7 @@ struct R5GameplayEnvironmentImages
     // Low-resolution "#small" sky cubes that light the hemisphere.
     std::array<TextureHandle, 2> environment_textures = {};
     TextureHandle rain_texture = {};
+    TextureHandle rain_splash = {};
     TextureHandle water_normal = {};
     TextureHandle water_distortion = {};
     TextureHandle water_foam = {};
@@ -193,8 +194,11 @@ struct R5FixedEnvironmentImage
 
 // The renderer requests these with the level. Without one of them its effect
 // stays off and nothing else fails, so a test compares the list with the graph.
-inline constexpr std::array<R5FixedEnvironmentImage, 9> R5FixedEnvironmentImages = {{
+inline constexpr std::array<R5FixedEnvironmentImage, 10> R5FixedEnvironmentImages = {{
     {"builtin.environment.rain", "fx\\fx_rain", &R5GameplayEnvironmentImages::rain_texture},
+    // As dm\rain.dm says.
+    {"builtin.environment.rainSplash", "fx\\fx_rainsplash1",
+        &R5GameplayEnvironmentImages::rain_splash},
     {"builtin.environment.waterNormal", "water\\water_normal",
         &R5GameplayEnvironmentImages::water_normal},
     {"builtin.environment.waterDistortion", "water\\water_dudv",
