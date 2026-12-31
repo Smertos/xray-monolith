@@ -87,7 +87,11 @@ void open_lua()
         "function test_squad:update()\n"
         "  updates = updates + 1\n"
         "  cse_alife_online_offline_group.update(self)\n"
-        "end");
+        "end\n"
+        "class 'test_terrain' (cse_alife_smart_zone)\n"
+        "function test_terrain:__init(section) super(section)  self.first_id = self.id end\n"
+        "class 'named_terrain' (cse_alife_smart_zone)\n"
+        "function named_terrain:__init(section) super(section)  self.id = 'own' end");
 }
 
 // Every object holds its section name, so the references count living objects.
@@ -238,6 +242,8 @@ struct Simulator : CALifeUpdateManager, CALifeInteractionManager
         m_scheduled->remove(object);
     }
 
+    CALifeSmartTerrainRegistry& terrains() { return *m_smart_terrains; }
+
     bool in_game(u16 id)
     {
         const auto& point = const_cast<CALifeGraphRegistry::CGraphPointInfo&>(m_graph_objects->objects()[0]);
@@ -297,6 +303,51 @@ void objects_are_found_by_their_number()
         xr_delete(monster);
     CSE_ALifeMonsterZombie* last = next;
     xr_delete(last);
+}
+
+// A terrain keeps its number in the script object while it is in the game.
+void a_terrain_has_its_number()
+{
+    const Section section("test_terrain");
+    const char* const names[] = {"first", "second", "named"};
+    CSE_Abstract* objects[] = {create("test_terrain", "test_terrain"), create("test_terrain", "test_terrain"),
+        create("named_terrain", "test_terrain")};
+    CSE_ALifeDynamicObject* terrains[3];
+    for (int index = 0; index != 3; ++index)
+    {
+        terrains[index] = smart_cast<CSE_ALifeDynamicObject*>(objects[index]);
+        ::luabind::get_globals(L)[names[index]] = objects[index];
+        terrains[index]->ID = u16(50 + index);
+    }
+    run("assert(first.first_id == 65535 and first.id == 50 and second.id == 51 and named.id == 'own')");
+    for (int index = 0; index != 3; ++index)
+        simulator->add(terrains[index], u16(60 + index));
+    run("assert(first.id == 60 and second.id == 61 and named.id == 'own' and first.first_id == 65535)");
+
+    // The script reads its own copy, not the engine object.
+    terrains[1]->ID = 99;
+    run("assert(second.id == 61)");
+    terrains[1]->ID = 61;
+
+    // It leaves the game, gets another number and comes back.
+    const auto remove = [](CSE_ALifeDynamicObject* terrain) {
+        simulator->remove(terrain);
+        simulator->terrains().remove(terrain);
+    };
+    remove(terrains[0]);
+    terrains[0]->ID = 70;
+    run("assert(first.id == 70 and second.id == 61)");
+    simulator->add(terrains[0], 71);
+    run("assert(first.id == 71)");
+
+    for (int index = 0; index != 3; ++index)
+    {
+        remove(terrains[index]);
+        F_entity_Destroy(objects[index]);
+    }
+    run("assert(first.id == 71 and second.id == 61 and named.id == 'own')  first = nil  second = nil  named = nil");
+    next_frame();
+    require(section.living_objects() == 0, "a terrain outlived its last reference");
 }
 
 void a_released_squad_returns_its_members()
@@ -518,6 +569,7 @@ int LuaServerObjectTests(int, char**)
         "[test_squad]\r\nclass = ON_OFF_S\r\n"
         "[other_squad]\r\nclass = ON_OFF_S\r\n"
         "[test_restrictor]\r\nclass = SPACE_RS\r\n"
+        "[test_terrain]\r\nclass = SMRTTRRN\r\n"
         "[test_monster]\r\nclass = SM_ZOMBI\r\nef_creature_type = 1\r\ngoing_speed = 1\r\neye_range = 1\r\n"
         "terrain = 255,255,255,255\r\nMaxHealthValue = 100\r\nsmart_terrain_choose_interval = 00:15:00\r\n"
         "[monsters_common]\r\nstay_after_death_time_interval = 1\r\n"
@@ -543,6 +595,7 @@ int LuaServerObjectTests(int, char**)
     saved_data_can_hold_an_engine_object();
     a_released_squad_stays_harmless_for_scripts();
     objects_are_found_by_their_number();
+    a_terrain_has_its_number();
     a_released_squad_returns_its_members();
     a_released_object_does_not_return_to_the_game();
     an_object_that_lua_owns_is_not_deleted();

@@ -44,6 +44,7 @@ namespace luabind {
 		// other weak ref will return
 		int id() const;
 
+        bool is_valid() const { return m_impl != 0; }
         lua_State* state() const;
         void get(lua_State* L) const;
 

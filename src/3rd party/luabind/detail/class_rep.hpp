@@ -261,6 +261,7 @@ namespace luabind { namespace detail
 		};
 
 		const map_class<const char*, callback, ltstr>& properties() const;
+		bool has_setter(const char* name) const { return m_setters.find(name) != m_setters.end(); }
 		typedef map_class<const char*, callback, ltstr> property_map;
 
 		int holder_alignment() const

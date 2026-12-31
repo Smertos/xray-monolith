@@ -200,6 +200,7 @@ struct Shape
     virtual int area(int scale, const Point& p) { return sides * scale + int(p.x); }
     virtual void rename(const char* value) { name = value; }
     int sides;
+    int width = 1; // scripts can write it
     std::string name;
 };
 struct ShapeWrapper : Shape, luabind::wrap_base
@@ -210,6 +211,18 @@ struct ShapeWrapper : Shape, luabind::wrap_base
     void rename(const char* value) override { luabind::call_member<void>(this, "rename", value); }
     static void rename_static(Shape* self, const char* value) { self->Shape::rename(value); }
 };
+void store_sides(Shape* shape, int value)
+{
+    if (const auto script = dynamic_cast<const luabind::wrap_base*>(shape)) script->store_member("sides", value);
+}
+void store_width(Shape* shape, int value)
+{
+    if (const auto script = dynamic_cast<const luabind::wrap_base*>(shape)) script->store_member("width", value);
+}
+void drop_sides(Shape* shape, int value)
+{
+    if (const auto script = dynamic_cast<const luabind::wrap_base*>(shape)) script->drop_member("sides", value);
+}
 int area_of(Shape* shape) { shape->rename("renamed"); return shape->area(2, Point(5, 6)) + int(shape->name.size()); }
 
 // Covers each way of passing and returning a value, the choice between
@@ -461,6 +474,37 @@ const char* const pointer_script = R"(
     assert(collected(), 'a pointer does not release its dependency')
 )";
 
+// The engine can store a number in an object of a script class. Scripts find it before the
+// property of that name, but a value of the object or its class goes first.
+const char* const stored_number_script = R"(
+    class "Square" (Shape)
+    function Square:__init() super(4, "square") self.own = 1 end
+    local a, b = Square(), Square()
+    store_sides(a, 6)
+    assert(a.sides == 6 and a.own == 1 and b.sides == 4)
+    drop_sides(a, 5)
+    assert(a.sides == 6)
+    drop_sides(a, 6)
+    assert(a.sides == 4 and a.own == 1)
+
+    Square.sides = 9
+    store_sides(a, 6)
+    assert(a.sides == 9)
+    Square.sides = nil
+    assert(a.sides == 4)
+
+    -- a property that scripts can write
+    store_width(a, 7)
+    assert(a.width == 1)
+    a.width = 2
+    assert(a.width == 2)
+
+    local engine_object = Shape(5, "engine")
+    store_sides(engine_object, 6)
+    drop_sides(engine_object, 5)
+    assert(engine_object.sides == 5 and _G.sides == nil)
+)";
+
 int finalized_pointers = 0;
 int finalize_pointer(lua_State*) { ++finalized_pointers; return 0; }
 
@@ -647,7 +691,8 @@ int main()
             .def(constructor<int, const char*>())
             .def("area", &Shape::area, &ShapeWrapper::area_static)
             .def("rename", &Shape::rename, &ShapeWrapper::rename_static)
-            .def_readonly("sides", &Shape::sides),
+            .def_readonly("sides", &Shape::sides)
+            .def_readwrite("width", &Shape::width),
         def("items", &items),
         def("make_item", &make_item, adopt<result>()),
         def("pair", &pair),
@@ -657,7 +702,10 @@ int main()
         def("call_void", &call_void),
         def("call_global", &call_global, raw<1>()),
         def("call_object", &call_object),
-        def("area_of", &area_of)
+        def("area_of", &area_of),
+        def("store_sides", &store_sides),
+        def("store_width", &store_width),
+        def("drop_sides", &drop_sides)
     )];
     module(L)[
         class_<Lists>("Lists")
@@ -670,7 +718,7 @@ int main()
     ];
     set_error_callback_not_crash(&count_callback);
 
-    for (const char* text : {script, value_script, iterator_script, pointer_script})
+    for (const char* text : {script, value_script, stored_number_script, iterator_script, pointer_script})
     {
         if (luaL_loadbuffer(L, text, std::strlen(text), "@test.lua") || lua_pcall(L, 0, 0, 0))
         {
@@ -679,6 +727,12 @@ int main()
         }
     }
     bool ok = functor_errors_are_reported_once(L);
+    // an object that C++ has created and that scripts do not know
+    ShapeWrapper unknown(3, "unknown");
+    const int top = lua_gettop(L);
+    store_sides(&unknown, 6);
+    drop_sides(&unknown, 6);
+    ok &= check(lua_gettop(L) == top, "storing a number in an object without scripts changes the stack");
     lua_close(L);
     ok &= classes_belong_to_their_state();
     ok &= a_pointer_can_come_back();
