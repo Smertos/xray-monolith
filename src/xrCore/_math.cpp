@@ -23,7 +23,7 @@
 // Initialized on startup
 XRCORE_API Fmatrix Fidentity;
 XRCORE_API Dmatrix Didentity;
-XRCORE_API CRandom Random;
+XRCORE_API constinit thread_local CRandom Random;
 
 #if defined(XR_PLATFORM_POSIX)
 u16 getFPUsw() { return 0; }
@@ -419,6 +419,7 @@ void __cdecl thread_entry(void* _params)
 	thread_t* entry = startup->entry;
 	void* arglist = startup->args;
 	_initialize_cpu_thread();
+	::Random.seed(s32(CPU::QPC()));
 
 	// emit profiler thread
 	PROF_THREAD(startup->name);

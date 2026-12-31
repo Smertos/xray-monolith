@@ -23,11 +23,11 @@ class CRandom
 private:
 	s32 holdrand;
 public:
-	CRandom() : holdrand(1)
+	constexpr CRandom() : holdrand(1)
 	{
 	};
 
-	CRandom(s32 _seed) : holdrand(_seed)
+	constexpr CRandom(s32 _seed) : holdrand(_seed)
 	{
 	};
 
@@ -60,6 +60,8 @@ public:
 	IC float randFs(float range, float offs) { return offs + randFs(range); }
 };
 
-XRCORE_API extern CRandom Random;
+// Each thread has its own. The second thread uses it for bullets, sounds and new
+// objects while the main thread uses it for the picture.
+XRCORE_API extern constinit thread_local CRandom Random;
 
 #endif
