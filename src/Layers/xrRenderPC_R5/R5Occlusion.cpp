@@ -1,7 +1,9 @@
 #include "R5Occlusion.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <emmintrin.h>
 #include <limits>
 
 namespace xray::render::r5
@@ -56,11 +58,18 @@ R5Occlusion::Vertex R5Occlusion::project(const Point& point) const noexcept
 void R5Occlusion::draw(
     const std::array<float, 16>& view_projection, const Point& camera, float near_plane)
 {
+    if (drawn_ && view_projection_ == view_projection && camera_ == camera &&
+        near_plane_ == near_plane)
+        return;
     drawn_ = false;
     if (triangles_.empty())
         return;
     view_projection_ = view_projection;
+    camera_ = camera;
+    near_plane_ = near_plane;
     std::ranges::fill(pixels_, 0.f);
+    std::ranges::fill(blocks_, 0.f);
+    drawables_.clear();
     for (std::size_t index = 0; index != triangles_.size(); ++index)
     {
         const Triangle& triangle = triangles_[index];
@@ -94,38 +103,49 @@ void R5Occlusion::draw(
             }
         }
         for (std::size_t corner = 2; corner < count; ++corner)
-            draw_triangle({polygon[0], polygon[corner - 1], polygon[corner]});
+            add_drawable({polygon[0], polygon[corner - 1], polygon[corner]});
     }
-    for (int y = 0; y != Height / Block; ++y)
+    // The large ones first, near to far, so that most of the others have nothing to change
+    // any more. Each pixel keeps the nearest depth, so the order does not change the result.
+    order_.clear();
+    for (std::uint32_t index = 0; index != drawables_.size(); ++index)
     {
-        for (int x = 0; x != Width / Block; ++x)
-        {
-            float farthest = std::numeric_limits<float>::max();
-            for (int row = 0; row != Block; ++row)
-            {
-                const float* pixels = &pixels_[(y * Block + row) * Width + x * Block];
-                farthest = std::min(farthest, *std::min_element(pixels, pixels + Block));
-            }
-            blocks_[y * (Width / Block) + x] = farthest;
-        }
+        // Positive floats have the order of their bits.
+        const float nearest = static_cast<float>(drawables_[index].nearest);
+        if (drawables_[index].large)
+            order_.push_back(std::uint64_t{~std::bit_cast<std::uint32_t>(nearest)} << 32 | index);
+    }
+    std::ranges::sort(order_);
+    for (const std::uint64_t entry : order_)
+        draw_triangle(drawables_[static_cast<std::uint32_t>(entry)]);
+    for (const Drawable& triangle : drawables_)
+    {
+        if (!triangle.large)
+            draw_triangle(triangle);
     }
     drawn_ = true;
 }
 
-// Covers the pixels whose center is inside. Neighbors have the same edge, so that no
-// gap appears between them.
-void R5Occlusion::draw_triangle(const std::array<Vertex, 3>& corners) noexcept
+void R5Occlusion::add_drawable(const std::array<Vertex, 3>& corners)
 {
-    struct Corner
-    {
-        double x, y, depth;
-    };
-    std::array<Corner, 3> v;
-    std::ranges::transform(corners, v.begin(), [](const Vertex& corner) {
+    Drawable& triangle = drawables_.emplace_back();
+    std::ranges::transform(corners, triangle.corners.begin(), [](const Vertex& corner) {
         const double depth = 1. / corner.w;
         return Corner{(corner.x * depth * .5 + .5) * Width - .5,
             (.5 - corner.y * depth * .5) * Height - .5, depth};
     });
+    const auto& [a, b, c] = triangle.corners;
+    triangle.nearest = std::max({a.depth, b.depth, c.depth});
+    const auto [left, right] = std::minmax({a.x, b.x, c.x});
+    const auto [top, bottom] = std::minmax({a.y, b.y, c.y});
+    triangle.large = right - left >= Block - 1 && bottom - top >= Block - 1;
+}
+
+// Covers the pixels whose center is inside. Neighbors have the same edge, so that no
+// gap appears between them.
+void R5Occlusion::draw_triangle(const Drawable& triangle) noexcept
+{
+    std::array<Corner, 3> v = triangle.corners;
     double area = (v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[2].x - v[0].x) * (v[1].y - v[0].y);
     if (area < 0.)
     {
@@ -136,10 +156,15 @@ void R5Occlusion::draw_triangle(const std::array<Vertex, 3>& corners) noexcept
         return;
     const auto [left, right] = std::minmax({v[0].x, v[1].x, v[2].x});
     const auto [top, bottom] = std::minmax({v[0].y, v[1].y, v[2].y});
+    // Beside the screen, or not a number. Such a corner can be too far away for an int.
+    if (!(right >= 0. && left <= Width - 1. && bottom >= 0. && top <= Height - 1.))
+        return;
     const int first_x = static_cast<int>(std::ceil(std::max(left, 0.)));
     const int last_x = static_cast<int>(std::floor(std::min(right, Width - 1.)));
     const int first_y = static_cast<int>(std::ceil(std::max(top, 0.)));
     const int last_y = static_cast<int>(std::floor(std::min(bottom, Height - 1.)));
+    if (first_x > last_x || first_y > last_y)
+        return;
     const double farthest = std::min({v[0].depth, v[1].depth, v[2].depth});
     // 1/w is linear on the screen.
     const double du = ((v[1].depth - v[0].depth) * (v[2].y - v[0].y) -
@@ -147,31 +172,82 @@ void R5Occlusion::draw_triangle(const std::array<Vertex, 3>& corners) noexcept
     const double dv = ((v[2].depth - v[0].depth) * (v[1].x - v[0].x) -
         (v[1].depth - v[0].depth) * (v[2].x - v[0].x)) / area;
     const double corner_offset = .5 * (std::abs(du) + std::abs(dv));
-    for (int y = first_y; y <= last_y; ++y)
+    // A little more than any depth of this triangle, so that rounding cannot lose a pixel.
+    constexpr double Margin = 1. + 1e-5;
+    const float nearest = static_cast<float>(triangle.nearest * Margin);
+    for (int block_y = first_y / Block; block_y <= last_y / Block; ++block_y)
     {
-        // The part of the row between the edges.
-        double begin = first_x;
-        double end = last_x;
-        for (std::size_t edge = 0; edge != 3; ++edge)
+        float* const blocks = &blocks_[block_y * (Width / Block)];
+        // The blocks at both ends that something nearer covers already.
+        int first_block = first_x / Block;
+        int last_block = last_x / Block;
+        while (first_block <= last_block && blocks[first_block] >= nearest)
+            ++first_block;
+        while (first_block <= last_block && blocks[last_block] >= nearest)
+            --last_block;
+        if (first_block > last_block)
+            continue;
+        // The part of each row between the edges.
+        std::array<int, Block> begins;
+        std::array<int, Block> ends;
+        const int from_y = std::max(first_y, block_y * Block);
+        const int to_y = std::min(last_y, block_y * Block + Block - 1);
+        for (int y = from_y; y <= to_y; ++y)
         {
-            const Corner& a = v[edge];
-            const Corner& b = v[(edge + 1) % 3];
-            // Inside is where (b - a) x (p - a) is not negative.
-            const double slope = a.y - b.y;
-            const double value = (b.x - a.x) * (y - a.y) + slope * -a.x;
-            if (slope > 0.)
-                begin = std::max(begin, std::ceil(-value / slope));
-            else if (slope < 0.)
-                end = std::min(end, std::floor(-value / slope));
-            else if (value < 0.)
-                end = -1.;
+            double begin = std::max(first_x, first_block * Block);
+            double end = std::min(last_x, last_block * Block + Block - 1);
+            for (std::size_t edge = 0; edge != 3; ++edge)
+            {
+                const Corner& a = v[edge];
+                const Corner& b = v[(edge + 1) % 3];
+                // Inside is where (b - a) x (p - a) is not negative.
+                const double slope = a.y - b.y;
+                const double value = (b.x - a.x) * (y - a.y) + slope * -a.x;
+                if (slope > 0.)
+                    begin = std::max(begin, -value / slope);
+                else if (slope < 0.)
+                    end = std::min(end, -value / slope);
+                else if (value < 0.)
+                    end = -1.;
+            }
+            begins[y - from_y] = static_cast<int>(std::ceil(std::min(begin, double{Width})));
+            ends[y - from_y] = static_cast<int>(std::floor(std::max(end, -1.)));
         }
-        float* const row = &pixels_[y * Width];
-        for (int x = static_cast<int>(begin); x <= static_cast<int>(end); ++x)
+        for (int block = first_block; block <= last_block; ++block)
         {
-            const double depth = v[0].depth + du * (x - v[0].x) + dv * (y - v[0].y);
-            row[x] = std::max(row[x],
-                static_cast<float>(std::max(depth - corner_offset, farthest)));
+            const int first_column = block * Block;
+            // No depth in this block is above the one in its nearest corner.
+            const double bound = v[0].depth + du * (first_column + 3.5 - v[0].x) +
+                dv * (block_y * Block + 3.5 - v[0].y) + 3. * (std::abs(du) + std::abs(dv));
+            if (blocks[block] >= std::min(nearest,
+                    static_cast<float>(std::max(bound, farthest) * Margin)))
+                continue;
+            for (int y = from_y; y <= to_y; ++y)
+            {
+                const int begin = std::max(begins[y - from_y], first_column);
+                const int end = std::min(ends[y - from_y], first_column + Block - 1);
+                for (int x = begin; x <= end; ++x)
+                {
+                    const double depth = v[0].depth + du * (x - v[0].x) + dv * (y - v[0].y);
+                    float& pixel = pixels_[y * Width + x];
+                    pixel = std::max(pixel,
+                        static_cast<float>(std::max(depth - corner_offset, farthest)));
+                }
+            }
+            // A small one covers no block, so the smallest pixel would seldom be another one.
+            if (!triangle.large)
+                continue;
+            __m128 smallest = _mm_set1_ps(std::numeric_limits<float>::max());
+            for (int row = 0; row != Block; ++row)
+            {
+                const float* const pixels =
+                    &pixels_[(block_y * Block + row) * Width + first_column];
+                smallest = _mm_min_ps(
+                    smallest, _mm_min_ps(_mm_loadu_ps(pixels), _mm_loadu_ps(pixels + 4)));
+            }
+            smallest = _mm_min_ps(smallest, _mm_movehl_ps(smallest, smallest));
+            blocks[block] =
+                _mm_cvtss_f32(_mm_min_ss(smallest, _mm_shuffle_ps(smallest, smallest, 1)));
         }
     }
 }
