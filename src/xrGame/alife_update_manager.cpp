@@ -137,9 +137,8 @@ void CALifeUpdateManager::shedule_Update(u32 dt)
 
 	m_first_time = false;
 
-	START_PROFILE("ALife/update")
-		update();
-	STOP_PROFILE
+	PROF_PHASE(Alife, "ALife/update")
+	update();
 }
 
 void CALifeUpdateManager::set_process_time(int microseconds)

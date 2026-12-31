@@ -77,6 +77,10 @@
 #	define PROF_PHASE(PhaseName, Name) \
 		PROF_EVENT(Name) \
 		const xray::profiler::PhaseTimer prof_phase_##PhaseName(xray::profiler::Phase::PhaseName);
+	// Something that can take long. A capture names the slowest of a long frame.
+#	define PROF_ITEM(Kind, Name) \
+		const xray::profiler::ItemTimer prof_item_##Kind(xray::profiler::Item::Kind, Name);
 #else
 #	define PROF_PHASE(PhaseName, Name) PROF_EVENT(Name)
+#	define PROF_ITEM(Kind, Name)
 #endif

@@ -258,8 +258,8 @@ void CaptureJson::member(std::string_view key)
     first_ = false;
     if (!key.empty())
     {
-        append_text(key);
-        result_ += ": ";
+        // Our own word, also if it is the name of the player.
+        ((result_ += '"') += key) += "\": ";
     }
 }
 

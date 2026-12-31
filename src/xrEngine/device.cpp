@@ -670,18 +670,24 @@ void CRenderDevice::on_idle()
 	Statistic->RenderTOTAL_Real.FrameStart();
 	Statistic->RenderTOTAL_Real.Begin();
 
-	if (b_is_Active && Begin())
+	const auto begin = [this] {
+		PROF_PHASE(BeginFrame, "Begin frame")
+		return Begin();
+	};
+	if (b_is_Active && begin())
 	{
-		START_PROFILE("Process seqRender");
-		seqRender.Process(rp_Render);
-		STOP_PROFILE;
+		{
+			PROF_PHASE(Draw, "Process seqRender")
+			seqRender.Process(rp_Render);
+		}
 
 		if (psDeviceFlags.test(rsCameraPos) || psDeviceFlags.test(rsStatistic) || Statistic->errors.size())
 		{
-			PROF_EVENT("Draw statistics");
+			PROF_PHASE(ScreenStatistics, "Draw statistics")
 			Statistic->Show();
 		}
 
+		PROF_PHASE(EndFrame, "End frame")
 		End();
 	}
 	Statistic->RenderTOTAL_Real.End();
@@ -727,7 +733,7 @@ void CRenderDevice::on_idle()
 	// Ensure, that second thread gets chance to execute anyway
 	if (dwFrame != mt_Thread_marker)
 	{
-		PROF_EVENT("Execute second thread");
+		PROF_PHASE(SecondThreadWork, "Execute second thread")
 		for (u32 pit = 0; pit < Device.seqParallel.size(); pit++)
 			Device.seqParallel[pit]();
 		Device.seqParallel.clear_not_free();
@@ -809,6 +815,7 @@ void CRenderDevice::message_loop()
 
 void CRenderDevice::process_platform_events()
 {
+	PROF_PHASE(PlatformEvents, "Platform events")
 	if (pInput)
 	{
 		pInput->BeginInputFrame();

@@ -14,7 +14,9 @@
 #include "script_binder_object.h"
 #include "script_game_object.h"
 #include "GameObject.h"
+#include "Actor.h"
 #include "Level.h"
+#include "../xrCore/profiler.h"
 
 // comment next string when commiting
 //#define DBG_DISABLE_SCRIPTS
@@ -219,6 +221,8 @@ void CScriptBinder::shedule_Update(u32 time_delta)
 	}
 #if defined(XRAY_FRAME_HISTORY)
 	const std::chrono::duration<double, std::milli> time = xray::profiler::FrameHistory::Clock::now() - begin;
+	if (g_actor && this == static_cast<const CScriptBinder*>(g_actor))
+		xray::profiler::frame_history().add(xray::profiler::Phase::PlayerScript, time.count());
 	xray::profiler::frame_history().add_script(time.count(), [this] {
 		const auto* const object = smart_cast<const CGameObject*>(this);
 		return object ? *object->cName() : nullptr;
