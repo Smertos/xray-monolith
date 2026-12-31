@@ -744,6 +744,7 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(
         table.binding = binding.binding;
         table.kind = binding.kind;
         table.states.resize(binding.descriptor_count);
+        table.written.resize(binding.descriptor_count);
         table.retire_after.resize(binding.descriptor_count);
         generation.bindless_tables.push_back(std::move(table));
     }
@@ -1849,9 +1850,10 @@ bool R5RenderGraphVulkanLayoutOwner::write(
 {
     diagnostics.clear();
     std::vector<VkWriteDescriptorSet> updates;
-    std::vector<std::pair<R5RenderGraphVulkanBindlessTable*, std::uint32_t>> pending_claims;
+    std::vector<std::pair<R5RenderGraphVulkanBindlessTable*, std::uint32_t>> claims;
     updates.reserve(writes.size());
-    pending_claims.reserve(writes.size());
+    auto node_layout = generation.resolved_plan.nodes.end();
+    auto node_handles = generation.nodes.end();
     for (const auto& write : writes)
     {
         const R5RenderGraphDescriptorSetLayout* layout = nullptr;
@@ -1878,10 +1880,15 @@ bool R5RenderGraphVulkanLayoutOwner::write(
         }
         else if (write.descriptor_set == 2)
         {
-            const auto node_layout = std::ranges::find_if(generation.resolved_plan.nodes,
-                [&](const auto& node) { return node.node_id == write.node_id; });
-            const auto node_handles = std::ranges::find_if(generation.nodes,
-                [&](const auto& node) { return node.node_id == write.node_id; });
+            // The writes of a node mostly follow each other.
+            if (node_layout == generation.resolved_plan.nodes.end() ||
+                node_layout->node_id != write.node_id)
+            {
+                node_layout = std::ranges::find(generation.resolved_plan.nodes, write.node_id,
+                    &R5RenderGraphNodeLayout::node_id);
+                node_handles = std::ranges::find(generation.nodes, write.node_id,
+                    &R5RenderGraphVulkanNodeLayouts::node_id);
+            }
             if (node_layout == generation.resolved_plan.nodes.end() ||
                 node_handles == generation.nodes.end() ||
                 write.frame_index >= node_handles->frame_descriptors.size())
@@ -1925,6 +1932,12 @@ bool R5RenderGraphVulkanLayoutOwner::write(
                 diagnostics = "Active descriptor write does not target an allocated material slot";
                 return false;
             }
+            if (table->written[write.array_element] != 0)
+            {
+                diagnostics = "Active descriptor update targets an occupied slot";
+                return false;
+            }
+            claims.emplace_back(&*table, write.array_element);
         }
         else if (write.descriptor_set == 1)
         {
@@ -1939,7 +1952,7 @@ bool R5RenderGraphVulkanLayoutOwner::write(
                     diagnostics = "Pending descriptor write targets a slot awaiting retirement";
                     return false;
                 }
-                pending_claims.emplace_back(&*table, write.array_element);
+                claims.emplace_back(&*table, write.array_element);
             }
         }
         const bool image_valid =
@@ -1973,15 +1986,6 @@ bool R5RenderGraphVulkanLayoutOwner::write(
             diagnostics = "Descriptor batch writes the same destination slot more than once";
             return false;
         }
-        if (require_unused &&
-            std::ranges::any_of(generation.written_descriptors, [&](const auto& written) {
-                return written.descriptor_set == destination && written.binding == write.binding &&
-                    written.array_element == write.array_element;
-            }))
-        {
-            diagnostics = "Active descriptor update targets an occupied slot";
-            return false;
-        }
         VkWriteDescriptorSet update = {
             .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
             .dstSet = destination,
@@ -1996,29 +2000,16 @@ bool R5RenderGraphVulkanLayoutOwner::write(
             update.pImageInfo = &write.image;
         updates.push_back(update);
     }
-    generation.written_descriptors.reserve(
-        generation.written_descriptors.size() + updates.size());
     if (!updates.empty())
     {
         api_.update_descriptor_sets(device_, static_cast<std::uint32_t>(updates.size()),
             updates.data(), 0, nullptr);
     }
-    for (const auto& update : updates)
+    for (const auto& [table, index] : claims)
     {
-        const bool tracked = std::ranges::any_of(
-            generation.written_descriptors, [&](const auto& written) {
-                return written.descriptor_set == update.dstSet &&
-                    written.binding == update.dstBinding &&
-                    written.array_element == update.dstArrayElement;
-            });
-        if (!tracked)
-        {
-            generation.written_descriptors.push_back(
-                {update.dstSet, update.dstBinding, update.dstArrayElement});
-        }
-    }
-    for (const auto& [table, index] : pending_claims)
         table->states[index] = 1;
+        table->written[index] = 1;
+    }
     return true;
 }
 
@@ -2100,13 +2091,7 @@ void R5RenderGraphVulkanLayoutOwner::collect_material_slots(
             table.states[index] = 0;
             --table.retiring;
             table.retire_after[index] = 0;
-            const auto keep = std::remove_if(generation.written_descriptors.begin(),
-                generation.written_descriptors.end(), [&](const auto& written) {
-                    return written.descriptor_set == generation.material_descriptors &&
-                        written.binding == table.binding &&
-                        written.array_element == index;
-                });
-            generation.written_descriptors.erase(keep, generation.written_descriptors.end());
+            table.written[index] = 0;
         }
     }
 }

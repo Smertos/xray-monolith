@@ -103,18 +103,13 @@ struct R5RenderGraphVulkanNodeLayouts
     std::vector<VkDescriptorSet> frame_descriptors;
 };
 
-struct R5RenderGraphVulkanWrittenDescriptor
-{
-    VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
-    std::uint32_t binding = 0;
-    std::uint32_t array_element = 0;
-};
-
 struct R5RenderGraphVulkanBindlessTable
 {
     std::uint32_t binding = 0;
     R5SpirvDescriptorKind kind = R5SpirvDescriptorKind::Sampler;
     std::vector<std::uint8_t> states;
+    // Whether a slot has a descriptor.
+    std::vector<std::uint8_t> written;
     std::vector<std::uint64_t> retire_after;
     // Slots in state 2, which wait for the GPU.
     std::uint32_t retiring = 0;
@@ -189,7 +184,6 @@ struct R5RenderGraphVulkanLayoutGeneration
     std::vector<VkDescriptorSet> frame_descriptors;
     VkDescriptorSet material_descriptors = VK_NULL_HANDLE;
     std::vector<R5RenderGraphVulkanNodeLayouts> nodes;
-    std::vector<R5RenderGraphVulkanWrittenDescriptor> written_descriptors;
     std::vector<R5RenderGraphVulkanBindlessTable> bindless_tables;
     std::vector<R5RenderGraphVulkanImageResource> images;
     std::vector<R5RenderGraphVulkanBufferResource> buffers;
@@ -211,7 +205,7 @@ struct R5RenderGraphVulkanDescriptorWrite
 {
     std::uint32_t descriptor_set = 0;
     std::uint32_t frame_index = 0;
-    std::string node_id;
+    std::string_view node_id;
     std::uint32_t binding = 0;
     std::uint32_t array_element = 0;
     R5SpirvDescriptorKind kind = R5SpirvDescriptorKind::Sampler;

@@ -4949,7 +4949,7 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     std::array<std::byte, sizeof(R5GpuLightRecord)> neutral_light = {};
     struct Segment
     {
-        std::string source;
+        std::string_view source;
         const void* data = nullptr;
         VkDeviceSize offset = 0;
         VkDeviceSize size = 0;
@@ -4963,13 +4963,13 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     VkDeviceSize frame_capacity = 0;
     const auto append = [&](std::vector<Segment>& segments,
                             VkDeviceSize& required_capacity,
-                            std::string source, const void* data,
+                            std::string_view source, const void* data,
                             std::size_t data_size,
                             std::size_t static_size = 0) {
         const VkDeviceSize offset = align_up_saturated(required_capacity, alignment);
         const VkDeviceSize stored_size = std::max<VkDeviceSize>(data_size, 16);
         required_capacity = offset + stored_size;
-        segments.push_back({std::move(source), data, offset, stored_size, data_size, static_size});
+        segments.push_back({source, data, offset, stored_size, data_size, static_size});
     };
     append(frame_segments, frame_capacity, "builtin.frame.data",
            &gameplay_scene_.frame, sizeof(gameplay_scene_.frame));
@@ -5065,7 +5065,7 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         if (result == VK_SUCCESS)
             return true;
         diagnostics = "Failed to flush mapped gameplay segment " +
-            segment.source;
+            std::string(segment.source);
         return false;
     };
     for (const Segment& segment : frame_segments)
@@ -5980,6 +5980,7 @@ bool VulkanCore::publish_completed_sampled_image_uploads(
         texture.image = uploaded->image;
         texture.memory = uploaded->memory;
         texture.view = uploaded->view;
+        ++texture_images_;
         texture.owns_image = true;
         texture.resident = true;
         texture.loading = false;
@@ -7016,36 +7017,48 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             gameplay_environment_images_.visor_cracks, false),
     };
 
-    std::vector<R5RenderGraphVulkanDescriptorWrite> external_writes;
-    for (const R5RenderGraphImageDescriptorPlan& descriptor :
-        generation->resource_plan.image_descriptors)
-    {
-        const auto external = std::ranges::find(
-            external_images, descriptor.source,
-            &R5RenderGraphExternalImage::source);
-        if (external == external_images.end())
-            continue;
-        R5RenderGraphVulkanDescriptorWrite write;
-        write.descriptor_set = descriptor.descriptor_set;
-        write.frame_index = frame_index_;
-        write.node_id = descriptor.node_id;
-        write.binding = descriptor.binding;
-        write.kind = descriptor.kind;
-        write.image.imageView = external->view;
-        write.image.imageLayout =
-            descriptor.kind == R5SpirvDescriptorKind::StorageImage ?
-            VK_IMAGE_LAYOUT_GENERAL :
-            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        external_writes.push_back(std::move(write));
-    }
-
+    // Most frames show the same images as the last one of their slot.
+    WrittenImages images_to_write = {generation->generation, texture_images_, {}};
+    for (const R5RenderGraphExternalImage& image : std::span(external_images).subspan(1))
+        images_to_write.views.push_back(image.view);
     std::string diagnostics;
-    if (!render_graph_layouts_->write_active_frame(
-            frame_index_, external_writes, diagnostics))
+    if (written_images_[frame_index_] != images_to_write)
     {
-        emit(DiagnosticSeverity::Error, "record_render_graph descriptors",
-            VK_ERROR_INITIALIZATION_FAILED, "%s", diagnostics.c_str());
-        return false;
+        bool reads_swapchain = false;
+        std::vector<R5RenderGraphVulkanDescriptorWrite> external_writes;
+        for (const R5RenderGraphImageDescriptorPlan& descriptor :
+            generation->resource_plan.image_descriptors)
+        {
+            const auto external = std::ranges::find(
+                external_images, descriptor.source,
+                &R5RenderGraphExternalImage::source);
+            if (external == external_images.end())
+                continue;
+            reads_swapchain |= external == external_images.begin();
+            R5RenderGraphVulkanDescriptorWrite write;
+            write.descriptor_set = descriptor.descriptor_set;
+            write.frame_index = frame_index_;
+            write.node_id = descriptor.node_id;
+            write.binding = descriptor.binding;
+            write.kind = descriptor.kind;
+            write.image.imageView = external->view;
+            write.image.imageLayout =
+                descriptor.kind == R5SpirvDescriptorKind::StorageImage ?
+                VK_IMAGE_LAYOUT_GENERAL :
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            external_writes.push_back(write);
+        }
+        written_images_[frame_index_] = {};
+        if (!render_graph_layouts_->write_active_frame(
+                frame_index_, external_writes, diagnostics))
+        {
+            emit(DiagnosticSeverity::Error, "record_render_graph descriptors",
+                VK_ERROR_INITIALIZATION_FAILED, "%s", diagnostics.c_str());
+            return false;
+        }
+        // That image is another one in most frames.
+        if (!reads_swapchain)
+            written_images_[frame_index_] = std::move(images_to_write);
     }
     auto& resolved_graphs = resolved_graphs_[frame_index_];
     if (resolved_graphs.size() < present_images.size())
@@ -7257,6 +7270,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         }
     };
 
+    bool scene_indices_bound = false;
     for (const R5RenderGraphFrameStep& step : execution.steps)
     {
         const auto node_cpu_begin = std::chrono::steady_clock::now();
@@ -7455,6 +7469,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         vkCmdSetScissor(command, 0, 1, &area);
         if (node.operation == R5RenderGraphGraphicsOperation::DrawUi)
         {
+            // The interface binds indices of its own.
+            scene_indices_bound = false;
             if (!record_ui_packets(command, node.node_id == "gameplay_pda" ?
                         captured_ui_packets_[frame_index_] : ui_draw_packets_[frame_index_]))
                 return false;
@@ -7467,20 +7483,23 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 node.pipeline_layout, 0,
                 static_cast<std::uint32_t>(node.descriptor_sets.size()),
                 node.descriptor_sets.data(), 0, nullptr);
-            // Only the shaders that write the swapchain have some.
-            const auto layout = std::ranges::find(generation->resolved_plan.nodes,
-                node.node_id, &R5RenderGraphNodeLayout::node_id);
-            if (layout != generation->resolved_plan.nodes.end() && !layout->push_constants.empty())
+            if (node.has_push_constants)
             {
                 vkCmdPushConstants(command, node.pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT,
                     0, sizeof(output_correction_), &output_correction_);
             }
-            // The interface binds indices of its own in between.
-            if (canonical_geometry_arena_.index_buffer() != VK_NULL_HANDLE)
-                vkCmdBindIndexBuffer(command, canonical_geometry_arena_.index_buffer(), 0,
-                    VK_INDEX_TYPE_UINT16);
             const bool indexed = node.operation ==
                 R5RenderGraphGraphicsOperation::DrawIndexedIndirect;
+            const bool needs_indices = indexed ||
+                node.operation == R5RenderGraphGraphicsOperation::DrawInstanced ||
+                node.operation == R5RenderGraphGraphicsOperation::DrawOrdered;
+            if (needs_indices && !scene_indices_bound &&
+                canonical_geometry_arena_.index_buffer() != VK_NULL_HANDLE)
+            {
+                vkCmdBindIndexBuffer(command, canonical_geometry_arena_.index_buffer(), 0,
+                    VK_INDEX_TYPE_UINT16);
+                scene_indices_bound = true;
+            }
             if (indexed || node.operation ==
                     R5RenderGraphGraphicsOperation::DrawIndirect)
             {
