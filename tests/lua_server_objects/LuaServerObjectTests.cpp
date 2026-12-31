@@ -23,6 +23,7 @@
 #include <thread>
 
 extern void export_classes(lua_State* L);
+extern "C" int luaopen_marshal(lua_State* L);
 extern void setup_luabind_allocator();
 
 // Only the game itself sets the simulator, but an explicit instantiation may
@@ -432,6 +433,39 @@ void closing_lua_deletes_the_rest()
     close_lua(L);
     require(section.living_objects() == 0, "a squad outlived the script engine");
 }
+
+struct Thing
+{
+    int value = 7;
+};
+Thing thing;
+Thing* pointer_to_thing() { return &thing; }
+Thing copy_of_thing() { return thing; }
+
+// The stock scripts set __persist on the metatable of one object of the engine, and it has to
+// work for all of them. Without it, one such object in the data of a script stops the saving.
+void saved_data_can_hold_an_engine_object()
+{
+    lua_State* const game = L;
+    for (const char* first : {"pointer", "value"})
+    {
+        L = luaL_newstate();
+        luaL_openlibs(L);
+        ::luabind::open(L);
+        luaopen_marshal(L);
+        using namespace luabind;
+        module(L)[(class_<Thing>("thing"), def("pointer", &pointer_to_thing), def("value", &copy_of_thing))];
+        lua_getglobal(L, first);
+        lua_setglobal(L, "first");
+        run("local early = { pointer(), value() }\n"
+            "getmetatable(first()).__persist = function() return function() return 'saved' end end\n"
+            "local data = marshal.decode(marshal.encode({ early, pointer(), value(), 5 }))\n"
+            "assert(data[1][1] == 'saved' and data[1][2] == 'saved')\n"
+            "assert(data[2] == 'saved' and data[3] == 'saved' and data[4] == 5)");
+        lua_close(L);
+    }
+    L = game;
+}
 } // namespace lua_server_object_tests
 
 int LuaServerObjectTests(int, char**)
@@ -466,6 +500,7 @@ int LuaServerObjectTests(int, char**)
     simulator = xr_new<Simulator>();
     g_ai_space->*simulator_of_the_game() = simulator->game();
 
+    saved_data_can_hold_an_engine_object();
     a_released_squad_stays_harmless_for_scripts();
     a_released_squad_returns_its_members();
     a_released_object_does_not_return_to_the_game();

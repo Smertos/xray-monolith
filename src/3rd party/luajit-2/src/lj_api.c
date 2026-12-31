@@ -701,6 +701,13 @@ LUA_API void *lua_newuserdata(lua_State *L, size_t size)
   return uddata(ud);
 }
 
+LUA_API void lua_setfinalizer(lua_State *L, int idx, int on)
+{
+  cTValue *o = index2adr(L, idx);
+  api_check(L, tvisudata(o));
+  udataV(o)->nofinalizer = !on;
+}
+
 LUA_API void lua_concat(lua_State *L, int n)
 {
   api_checknelems(L, n);

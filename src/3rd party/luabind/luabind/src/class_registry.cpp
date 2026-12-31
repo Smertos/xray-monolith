@@ -74,7 +74,7 @@ namespace luabind { namespace detail {
             return detail::ref(L);
         }
 
-        int create_cpp_instance_metatable(lua_State* L, bool with_finalizer)
+        int create_cpp_instance_metatable(lua_State* L)
         {
             lua_newtable(L);
 
@@ -95,12 +95,10 @@ namespace luabind { namespace detail {
             lua_pushcclosure(L, &class_rep::settable_dispatcher, 0);
             lua_rawset(L, -3);
 
-            if (with_finalizer)
-            {
-                lua_pushstring(L, "__gc");
-                lua_pushcclosure(L, detail::object_rep::garbage_collector, 0);
-                lua_rawset(L, -3);
-            }
+            lua_pushstring(L, "__gc");
+
+            lua_pushcclosure(L, detail::object_rep::garbage_collector, 0);
+            lua_rawset(L, -3);
 
             lua_pushstring(L, "__gettable");
             lua_pushcclosure(L, &class_rep::static_class_gettable, 0);
@@ -192,8 +190,7 @@ namespace luabind { namespace detail {
     static std::atomic<unsigned> closed_registries;
 
     class_registry::class_registry(lua_State* L)
-        : m_cpp_instance_metatable(create_cpp_instance_metatable(L, true))
-        , m_cpp_pointer_metatable(create_cpp_instance_metatable(L, false))
+        : m_cpp_instance_metatable(create_cpp_instance_metatable(L))
         , m_cpp_class_metatable(create_cpp_class_metatable(L))
         , m_lua_instance_metatable(create_lua_instance_metatable(L))
         , m_lua_class_metatable(create_lua_class_metatable(L))

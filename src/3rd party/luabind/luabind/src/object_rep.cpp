@@ -126,8 +126,8 @@ namespace luabind { namespace detail
 
 	void object_rep::set_finalizer(lua_State* L, int self)
 	{
-		detail::getref(L, m_classrep->metatable_ref());
-		lua_setmetatable(L, self < 0 ? self - 1 : self);
+		assert(lua_touserdata(L, self) == this);
+		lua_setfinalizer(L, self, 1);
 	}
 
 	int object_rep::garbage_collector(lua_State* L)

@@ -116,7 +116,6 @@ luabind::detail::class_rep::class_rep(LUABIND_TYPE_INFO type
 	m_self_ref.set(L);
 
 	m_instance_metatable = r->cpp_instance();
-	m_pointer_metatable = r->cpp_pointer();
 }
 
 luabind::detail::class_rep::class_rep(lua_State* L, const char* name)
@@ -154,7 +153,6 @@ luabind::detail::class_rep::class_rep(lua_State* L, const char* name)
 	m_self_ref.set(L);
 
 	m_instance_metatable = r->lua_instance();
-	m_pointer_metatable = m_instance_metatable;
 }
 
 // leaves object on lua stack

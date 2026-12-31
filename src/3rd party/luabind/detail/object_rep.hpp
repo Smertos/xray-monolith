@@ -66,8 +66,9 @@ namespace luabind { namespace detail
 
 		void add_dependency(lua_State* L, int index);
 
-		// A pointer has no finalizer. It needs one as soon as it holds a table.
-		// `self` is the place of this object on the stack.
+		// Most objects of the scripts only point to a C++ object. The collector does not call
+		// their finalizer, which costs much time, until they hold something that must be
+		// released. `self` is the place of this object on the stack.
 		void set_finalizer(lua_State* L, int self);
 
 		static int garbage_collector(lua_State* L);

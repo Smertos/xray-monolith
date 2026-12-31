@@ -412,16 +412,31 @@ bool functor_errors_are_reported_once(lua_State* L)
 #endif
 }
 
-// Most objects of the game scripts only point to an engine object. They have no
-// finalizer, until they hold something that must be released.
+// Most objects of the game scripts only point to an engine object. The collector does not
+// call their finalizer, until they hold something that must be released.
 const char* const pointer_script = R"(
     local v = Values()
-    local function has_finalizer(object) return getmetatable(object).__gc ~= nil end
-    assert(has_finalizer(v) and has_finalizer(v:return_value()) and has_finalizer(make_item(1)))
-    for _, pointer in ipairs{ v:return_pointer(), v:return_const_pointer(), v:return_reference(), v:return_const_reference() } do
-        assert(not has_finalizer(pointer))
-        assert(pointer.x and pointer == v:return_pointer() and (pointer + pointer).x == 2 * pointer.x)
+
+    -- One collection frees an object without a finalizer, and a finalizer delays that.
+    local function left_after_one_collection(make)
+        for i = 1, 5 do collectgarbage() end
+        local before = collectgarbage('count')
+        collectgarbage('stop')
+        for i = 1, 2000 do make() end
+        collectgarbage()
+        return collectgarbage('count') - before
     end
+    for _, name in ipairs{ 'return_pointer', 'return_const_pointer', 'return_reference', 'return_const_reference' } do
+        assert(left_after_one_collection(function() return v[name](v) end) < 20, name)
+    end
+    assert(left_after_one_collection(function() return v:return_value() end) > 100)
+    assert(left_after_one_collection(function() v:return_pointer().extra = 1 end) > 100)
+    local pointer = v:return_pointer()
+    assert(pointer.x and pointer == v:return_pointer() and (pointer + pointer).x == 2 * pointer.x)
+
+    -- The saved games of the stock scripts need this: a hook for one object is there for all.
+    getmetatable(Point()).__persist = 'hook'
+    assert(getmetatable(v:return_pointer()).__persist == 'hook' and getmetatable(v:return_const_reference()).__persist == 'hook')
 
     -- a member that only this object has
     local weak = setmetatable({}, { __mode = 'v' })
@@ -430,10 +445,9 @@ const char* const pointer_script = R"(
         local pointer = v:return_pointer()
         weak[1] = { 'member' }
         pointer.extra = weak[1]
-        assert(has_finalizer(pointer) and pointer.extra[1] == 'member')
-        assert(not has_finalizer(v:return_pointer()) and not collected())
-        assert(pointer.extra[1] == 'member')
+        assert(not collected() and pointer.extra[1] == 'member')
     end
+    pointer = nil
     assert(collected(), 'a pointer does not release its members')
 
     -- an object that must live as long as the pointer
@@ -442,8 +456,7 @@ const char* const pointer_script = R"(
         weak[1] = other
         local pointer = v:depend(other)
         other = nil
-        assert(has_finalizer(pointer) and not collected())
-        assert(pointer.x)
+        assert(not collected() and pointer.x)
     end
     assert(collected(), 'a pointer does not release its dependency')
 )";
