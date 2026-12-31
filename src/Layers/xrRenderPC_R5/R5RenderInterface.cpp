@@ -293,7 +293,6 @@ using xray::render::r5::valid_owner_token;
 using xray::render::r5::validate_geometry_bounds;
 using xray::render::r5::validate_main_pass_compatibility;
 using xray::render::r5::validate_world_material_contract;
-using xray::render::r5::validate_world_submission;
 using xray::render::r5::vertex_position_texcoord_layout;
 using xray::render::r5::vertex_tree_layout;
 using xray::render::r5::VertexDeferredStaticLmh;
@@ -3940,7 +3939,6 @@ void R5RenderInterface::level_Unload()
     m_impl->light_textures.clear();
     m_impl->static_collection_active = false;
     m_impl->level_nodes.clear();
-    m_impl->static_visits.clear();
     m_impl->wet_map.clear();
     m_impl->drop_map.clear();
     m_impl->visible_sectors.clear();
@@ -9873,7 +9871,7 @@ bool R5RenderInterface::collect_lod(R5RenderVisual& visual, const WalkChildren& 
         return true;
     };
     return m_impl->static_visits.visit_lod(
-        m_impl->static_collection_active ? &visual : nullptr,
+        m_impl->static_collection_active ? &visual.static_visit_ : nullptr,
         shows_billboard, ssa > ssa_lod_b, add_billboard, walk_children);
 }
 
@@ -9886,14 +9884,9 @@ bool R5RenderInterface::collect_geometry(
     {
         return false;
     }
-    bool first_static_visit = true;
     ++m_impl->level_draw_visits;
     if (domain == RenderDomain::World && m_impl->static_collection_active &&
-        !m_impl->static_visits.mark(&visual, m_impl->world_queue.use().shadows, first_static_visit))
-    {
-        return false;
-    }
-    if (!first_static_visit)
+        !m_impl->static_visits.mark(visual.static_visit_, m_impl->world_queue.use().shadows))
     {
         return true;
     }
@@ -10131,45 +10124,11 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
 {
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting)
         return false;
-    if (m_impl->world_queue.full() ||
-        !visual.belongs_to(*this, m_impl->owner_token))
-    {
-        return false;
-    }
-
+    // The record was checked when it was made and does not change. While a visual uses it, its
+    // mesh and its material stay.
     const auto& geometry = visual.geometry();
-    Impl::GeometryEntry* entry = nullptr;
-    if (geometry && geometry->registry_index() < m_impl->geometries.size())
-    {
-        Impl::GeometryEntry& candidate = m_impl->geometries[geometry->registry_index()];
-        if (candidate.record.get() == geometry.get())
-            entry = &candidate;
-    }
-    if (!entry || entry->pending_release || entry->mesh_index >= m_impl->meshes.size() ||
-        m_impl->meshes[entry->mesh_index].handle != geometry->mesh() ||
-        m_impl->meshes[entry->mesh_index].release_requested)
-    {
-        return false;
-    }
-    if (geometry->draw_kind() == WorldDrawKind::SampledOpaque)
-    {
-        const auto& material = geometry->material();
-        const std::size_t material_index =
-            material ? material->registry_index() : m_impl->materials.size();
-        if (material_index >= m_impl->materials.size() ||
-            m_impl->materials[material_index].record.get() != material.get() ||
-            material->owner() != m_impl->owner_token ||
-            material->handle().owner != material->texture().owner ||
-            material->pipeline().owner != material->texture().owner ||
-            material->handle() != geometry->material_handle() ||
-            material->pipeline() != geometry->pipeline() ||
-            !valid(validate_world_material_contract(geometry->draw_kind(), geometry->topology(),
-                geometry->material_handle())))
-        {
-            return false;
-        }
-    }
-    else if (geometry->material())
+    if (m_impl->world_queue.full() || !geometry ||
+        !std::ranges::all_of(model.elements, [](float element) { return std::isfinite(element); }))
     {
         return false;
     }
@@ -10186,12 +10145,6 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
         geometry->draw_kind(),
         geometry->topology(),
         geometry->material_handle()};
-    if (!valid(validate_world_submission(draw.submission)) ||
-        !valid(xray::render::r5::validate_geometry_bounds(geometry->bounds())))
-    {
-        return false;
-    }
-
     draw.geometry = geometry;
     draw.object = m_impl->object;
     draw.material = geometry->material();
