@@ -185,6 +185,7 @@ private:
     void describe_shadow_map(const xray::render::r5::FrameLight& light, std::size_t view,
         const xray::render::r5::R5SpotProjection& projection, std::uint32_t size,
         const char* drawn, bool with_level, const xray::render::r5::R5MovingCaster* moving);
+    bool light_reaches_picture(const Fsphere& light) const;
     void prepare_local_lights();
     void load_occluders();
     void find_visible_sectors(const Fmatrix& view_projection, const CFrustum& frustum);

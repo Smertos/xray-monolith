@@ -3805,6 +3805,24 @@ void R5RenderInterface::level_Load(IReader* level)
             sector->first_node = m_impl->level_nodes.size();
             if (sector->root && !add_level_nodes(*sector->root, 0))
                 sector->root = nullptr;
+            sector->bounds.invalidate();
+            for (const Impl::LevelNode& node :
+                std::span(m_impl->level_nodes).subspan(sector->first_node))
+            {
+                sector->bounds.merge(node.box);
+                sector->sway = std::max(sector->sway, node.sway);
+                if (node.type != MT_LOD)
+                    continue;
+                // collect_lod moves the picture toward the camera by half of the radius.
+                Fbox picture;
+                picture.invalidate();
+                for (const R5LodFacet& facet : node.visual->lod_facets_)
+                {
+                    for (const R5LodVertex& vertex : facet.vertices)
+                        picture.modify(vertex.position);
+                }
+                sector->bounds.merge(picture.grow(node.sphere.R * .5f));
+            }
         }
         m_impl->unseen_sun.forget();
         float largest = 0.f;
@@ -6076,11 +6094,46 @@ std::uint32_t R5RenderInterface::light_texture_material(const std::string& name)
         entry->second->handle().slot : xray::render::r5::R5GameplayInvalidIndex;
 }
 
+// Whether a light can reach something in the picture. "light" holds all that it lights.
+bool R5RenderInterface::light_reaches_picture(const Fsphere& light) const
+{
+    // The hands, and what else the player carries.
+    constexpr float carried = 3.f;
+    if (light.P.distance_to(Device.vCameraPosition) <= light.R + carried ||
+        xray::render::r5::r5_lights_visible_sector(light, m_impl->tree_wind_strength,
+            m_impl->level_sectors, m_impl->visible_sectors))
+        return true;
+    // Characters and things can stand half outside of their sector. Weapons and limbs can
+    // stick out of the sphere of an object.
+    constexpr float limbs = 1.f;
+    return std::ranges::any_of(m_impl->spatial_results_scratch, [&light](const ISpatial* seen) {
+        const Fsphere& object = seen->spatial.sphere;
+        return light.P.distance_to(object.P) <= light.R + object.R + limbs;
+    });
+}
+
 void R5RenderInterface::prepare_local_lights()
 {
     using namespace xray::render::r5;
     const float camera[3] = {
         Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
+    const Fvector4& wind = m_impl->tree_wind;
+    m_impl->shadow_map_cache.begin_frame(m_impl->device.gameplay_frames_drawn(),
+        xray::render::r5::r5_sway_turn(
+            static_cast<xray::render::r5::R5SwayingShadows>(ps_r5_swaying_lamp_shadows),
+            std::hypot(wind.x, wind.z), Device.fTimeDelta));
+    // A campfire has another range in each frame. Its maps have a larger one that stays.
+    const auto with_stable_range = [this](FrameLight light) {
+        if (light.shadow)
+            light.range = m_impl->shadow_map_cache.stable_range(light.identity, light.range);
+        return light;
+    };
+    const auto reaches_picture = [this](const FrameLight& light) {
+        const std::array<float, 4> sphere = r4_light_sphere(light);
+        Fsphere reach;
+        reach.set(Fvector{sphere[0], sphere[1], sphere[2]}, sphere[3]);
+        return light_reaches_picture(reach);
+    };
     auto& local_lights = m_impl->local_lights;
     local_lights.clear();
     for (const FrameLight& source : m_impl->frame_lights.lights())
@@ -6092,6 +6145,14 @@ void R5RenderInterface::prepare_local_lights()
             m_impl->tree_lod_start, m_impl->tree_lod_end);
         if (fade <= 0.f)
             continue;
+        if (!source.hud && !reaches_picture(with_stable_range(source)))
+        {
+            // Its light can come into the picture in the next frame, and its texture must be
+            // there by then.
+            if (source.type == FrameLightType::Spot)
+                light_texture_material(source.texture);
+            continue;
+        }
         Impl::LocalLight& local = local_lights.emplace_back();
         local.light = source;
         local.fade = fade;
@@ -6130,16 +6191,9 @@ void R5RenderInterface::prepare_local_lights()
                 static_cast<std::uint32_t>(ps_ssfx_shadows.y), .25f},
             cached != m_impl->spot_shadow_cached_sizes.end() ? cached->second : 0U)});
     };
-    const Fvector4& wind = m_impl->tree_wind;
-    m_impl->shadow_map_cache.begin_frame(m_impl->device.gameplay_frames_drawn(),
-        xray::render::r5::r5_sway_turn(
-            static_cast<xray::render::r5::R5SwayingShadows>(ps_r5_swaying_lamp_shadows),
-            std::hypot(wind.x, wind.z), Device.fTimeDelta));
     for (Impl::LocalLight& local : local_lights)
     {
-        FrameLight light = local.light;
-        if (light.shadow)
-            light.range = m_impl->shadow_map_cache.stable_range(light.identity, light.range);
+        const FrameLight light = with_stable_range(local.light);
         local.first_view = static_cast<std::uint32_t>(views.size());
         if (light.type == FrameLightType::Spot)
         {
@@ -6157,13 +6211,16 @@ void R5RenderInterface::prepare_local_lights()
             // Only faces that light something in view need a map.
             const std::array<FrameLight, 6> faces = r4_point_shadow_faces(light);
             std::array<bool, 6> visible;
-            std::ranges::transform(faces, visible.begin(), [this](const FrameLight& face) {
+            std::ranges::transform(faces, visible.begin(), [&](const FrameLight& face) {
                 // Encloses the light of the face, whose corners r4_light_sphere cuts.
                 const float radius = face.range * .8660254f;
                 Fvector center;
                 center.mad(Fvector{face.position[0], face.position[1], face.position[2]},
                     Fvector{face.direction[0], face.direction[1], face.direction[2]}, radius);
-                return ViewBase.testSphere_dirty(center, radius) != FALSE;
+                Fsphere reach;
+                reach.set(center, radius);
+                return ViewBase.testSphere_dirty(center, radius) != FALSE &&
+                    (light.hud || light_reaches_picture(reach));
             });
             const auto needed = static_cast<std::size_t>(std::ranges::count(visible, true));
             if (needed == 0)
@@ -6412,7 +6469,6 @@ void R5RenderInterface::Calculate()
         fail_world_collection();
         return;
     }
-    prepare_local_lights();
     m_impl->previous_tree_wind = m_impl->tree_wind;
     m_impl->previous_tree_wave = m_impl->tree_wave;
     const float tree_rotation_period = std::max(ps_r__Tree_w_rot, EPS_S);
@@ -6451,10 +6507,10 @@ void R5RenderInterface::Calculate()
     m_impl->world_queue_static_count = static_submission_count;
     static_ms = finish_phase();
     PROF_NEXT(calculate_part, "R5 dynamic submission");
+    auto& spatial_results = m_impl->spatial_results_scratch;
+    spatial_results.clear();
     if (!m_impl->world_collection_failed && g_SpatialSpace)
     {
-        auto& spatial_results = m_impl->spatial_results_scratch;
-        spatial_results.clear();
         g_SpatialSpace->q_frustum(spatial_results, 0, STYPE_RENDERABLE, world_frustum);
         // The others can still cast a shadow into the picture.
         std::erase_if(spatial_results, [this](ISpatial* spatial) { return !object_visible(spatial); });
@@ -6464,6 +6520,10 @@ void R5RenderInterface::Calculate()
         render_objects(spatial_results, true);
     }
     dynamic_ms = finish_phase();
+    PROF_NEXT(calculate_part, "R5 lamps");
+    // Now it is known what the picture shows.
+    prepare_local_lights();
+    setup_ms += finish_phase();
     m_impl->own_draws("weapon and hands");
     PROF_NEXT(calculate_part, "R5 HUD and displays");
 

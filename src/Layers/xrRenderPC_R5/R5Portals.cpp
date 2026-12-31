@@ -131,4 +131,25 @@ bool r5_visible_sectors(const R5PortalCamera& camera,
     }
     return true;
 }
+
+bool r5_lights_visible_sector(const Fsphere& light, float wind,
+    std::span<const std::unique_ptr<R5LevelSector>> sectors,
+    std::span<const R5VisibleSector> visible)
+{
+    // For grass and marks on the walls, which can stick out, and for portals that are a
+    // little smaller than their opening.
+    constexpr float Room = 1.f;
+    return std::ranges::any_of(visible, [&](const R5VisibleSector& view) {
+        const R5LevelSector& sector = *sectors[view.sector];
+        Fvector center = light.P;
+        if (!view.frustum.testSphere_dirty(center, light.R + Room))
+            return false;
+        const float reach = light.R + Room + sector.sway * wind;
+        const Fvector outside = {
+            std::max({sector.bounds.min.x - center.x, center.x - sector.bounds.max.x, 0.f}),
+            std::max({sector.bounds.min.y - center.y, center.y - sector.bounds.max.y, 0.f}),
+            std::max({sector.bounds.min.z - center.z, center.z - sector.bounds.max.z, 0.f})};
+        return outside.square_magnitude() <= reach * reach;
+    });
+}
 } // namespace xray::render::r5

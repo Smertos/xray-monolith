@@ -29,6 +29,10 @@ struct R5LevelSector final : IRender_Sector
     // The place of the root in the nodes of the level.
     std::size_t first_node = 0;
     std::vector<u16> portals;
+    // Holds all that belongs to it, also the pictures of distant trees.
+    Fbox bounds;
+    // How far the wind moves its trees; see r5_tree_sway.
+    float sway = 0.f;
     // Large enough to be the part of the level under the open sky.
     bool open_air = false;
 };
@@ -59,4 +63,11 @@ bool r5_visible_sectors(const R5PortalCamera& camera,
     std::span<const std::unique_ptr<R5LevelSector>> sectors,
     std::span<const R5LevelPortal> portals, std::span<const u16> portals_at_camera,
     const R5Occlusion& occlusion, std::vector<R5VisibleSector>& result);
+
+// Whether a light can reach a part of the level that the picture shows. "light" holds all
+// that it lights. The camera draws only what belongs to a visible sector, and only in the
+// view through the portals. Doors are no part of this: they move, and their portals stay.
+bool r5_lights_visible_sector(const Fsphere& light, float wind,
+    std::span<const std::unique_ptr<R5LevelSector>> sectors,
+    std::span<const R5VisibleSector> visible);
 } // namespace xray::render::r5

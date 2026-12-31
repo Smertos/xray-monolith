@@ -1064,6 +1064,51 @@ void a_lamp_keeps_the_same_walls_from_everywhere(Renderer& renderer)
     require(seen == near, "a lamp forgets small walls that the camera sees without a shadow");
 }
 
+// A lamp in view whose light reaches nothing that the picture shows costs nothing. The first
+// frame in which it does has all of its maps.
+void a_lamp_that_lights_nothing_has_no_maps(Renderer& renderer)
+{
+    renderer.load("damaged");
+    IRender_Light* const lamp = renderer.render.light_create();
+    lamp->set_type(IRender_Light::POINT);
+    lamp->set_shadow(true);
+    lamp->set_position({.5f, .5f, 40.f});
+    lamp->set_range(5.f);
+    lamp->set_color(1.f, 1.f, 1.f);
+    lamp->set_active(true);
+    // R4 fades lamps by their size on the screen, and this window is tiny.
+    const float fade = std::exchange(ps_r2_slight_fade, 1e6f);
+    auto* const persistent = xr_new<TestPersistent>(); // It stays: its end needs more of the game.
+    const auto new_maps = [&] {
+        ++Device.dwFrame;
+        std::vector<xray::render::r5::R5CapturedShadowMap> maps;
+        look_from(renderer, -20.f, true, persistent, &maps);
+        require(std::ranges::all_of(maps, [](const auto& map) { return map.size != 0; }), "a map has no size");
+        return std::ranges::count(maps, std::string("new"), &xray::render::r5::R5CapturedShadowMap::drawn);
+    };
+    const auto in_vain = new_maps() + new_maps() + new_maps();
+    std::ptrdiff_t for_visitor = 0;
+    {
+        // It stands beside all sectors, as a character in a door can.
+        TestObject visitor(renderer.render.getSector(0));
+        visitor.spatial.sphere.set({.5f, .5f, 44.f}, 1.f);
+        for_visitor = new_maps();
+    }
+    const auto after_visitor = new_maps();
+    lamp->set_position({.5f, .5f, 4.f});
+    const auto for_level = new_maps();
+    ps_r2_slight_fade = fade;
+    lamp->set_active(false);
+    renderer.render.light_destroy(lamp);
+    renderer.render.level_Unload();
+    std::printf("lamp: %td new maps in vain, %td for a character, %td for the level\n",
+        in_vain + after_visitor, for_visitor, for_level);
+    std::fflush(stdout);
+    require(in_vain == 0 && after_visitor == 0, "a lamp that lights nothing has maps");
+    require(for_visitor > 0, "the lamp of a character beside the level has no maps");
+    require(for_level > 0, "a lamp has no maps in the first frame that shows its light");
+}
+
 // The bounds in the level files are those without wind. The trees stand 4 m behind the camera.
 void the_wind_moves_trees_into_the_view(Renderer& renderer)
 {
@@ -1364,6 +1409,10 @@ struct Rooms
         {
             sectors.push_back(std::make_unique<xray::render::r5::R5LevelSector>());
             sectors.back()->id = room;
+            sectors.back()->bounds.set(-30.f, -15.f, 10.f * static_cast<float>(room),
+                30.f, 15.f, 10.f * static_cast<float>(room + 1));
+            sectors.back()->bounds.min.add(origin);
+            sectors.back()->bounds.max.add(origin);
         }
         for (u32 wall = 0; wall != walls.size(); ++wall)
         {
@@ -1484,7 +1533,7 @@ void portals_show_the_right_sectors()
     const auto between = [&random](float low, float high) {
         return std::uniform_real_distribution<float>(low, high)(random);
     };
-    int reached = 0;
+    int reached = 0, lamps = 0, useless = 0;
     for (int house = 0; house != 400; ++house)
     {
         std::vector<std::vector<Rooms::Opening>> walls(3);
@@ -1530,10 +1579,27 @@ void portals_show_the_right_sectors()
             require(std::ranges::any_of(rooms.visible, [&](const auto& view) {
                     return view.sector == room && view.frustum.testSphere_dirty(target, .001f); }),
                 "house " + std::to_string(house) + ": a visible point is in no view");
+            // A lamp anywhere, also behind the walls, that just reaches the point.
+            Fsphere light;
+            light.R = between(.1f, 12.f);
+            const Fvector away =
+                Fvector().set(between(-1.f, 1.f), between(-1.f, 1.f), between(-1.f, 1.f)).normalize_safe();
+            light.P.mad(target, away, light.R * between(0.f, 1.f));
+            require(xray::render::r5::r5_lights_visible_sector(light, 0.f, rooms.sectors, rooms.visible),
+                "house " + std::to_string(house) + ": a lamp is missing whose light is visible");
+        }
+        for (int lamp = 0; lamp != 20; ++lamp)
+        {
+            Fsphere light;
+            light.R = between(1.f, 6.f);
+            light.P.set(between(-30.f, 30.f), between(-15.f, 15.f), between(0.f, 40.f)).add(origin);
+            ++lamps;
+            useless += !xray::render::r5::r5_lights_visible_sector(light, 0.f, rooms.sectors, rooms.visible);
         }
     }
-    std::printf("portals: %d visible points\n", reached);
+    std::printf("portals: %d visible points, %d of %d lamps light nothing visible\n", reached, useless, lamps);
     require(reached > 5000, "the houses show too little");
+    require(useless * 2 > lamps, "too few lamps are left out");
 }
 } // namespace r5_level_loading_tests
 
@@ -1589,6 +1655,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
         a_lamp_asks_for_the_walls_once(renderer);
         the_wind_moves_trees_into_the_view(renderer);
         a_lamp_keeps_the_same_walls_from_everywhere(renderer);
+        a_lamp_that_lights_nothing_has_no_maps(renderer);
         grass_grows_beside_the_level(renderer);
         a_capture_is_a_complete_folder(renderer);
         the_interface_shows_old_textures();
