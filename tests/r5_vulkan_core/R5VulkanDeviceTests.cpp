@@ -8304,6 +8304,24 @@ void RainHasTheDropsOfR4()
     // 11% of the drops, each half as long and half as bright.
     Require(light > storm * .01 && light < storm * .1, "light rain has a wrong number of drops");
     Require(after > storm * .15, "drops vanish when the rain gets lighter");
+
+    // No drop falls through the ground, whatever its texture has in the alpha.
+    device.frame.rain_view_projection = {
+        1 / 40.f, 0, 0, 0,
+        0, 0, 1 / 40.f, 0,
+        0, -1 / 128.f, 0, .5f,
+        0, 0, 0, 1};
+    device.frame.inverse_rain_view_projection = {
+        40, 0, 0, 0,
+        0, 0, -128, 64,
+        0, 40, 0, 0,
+        0, 0, 0, 1};
+    AddRoof(device, -60.f, 60.f, 3.f);
+    device.draws.back().material_index = device.core.create_sampled_opaque_material(
+        device.create_solid({.5f, .5f, .5f}, false, .2f)).slot;
+    const double below = brightness(1, 1) - dry;
+    Log.write("rain below the ground: " + std::to_string(below));
+    Require(below < storm * .3, "rain falls through the ground");
 }
 
 void WetSurfacesMatchR4()
@@ -8316,6 +8334,10 @@ void WetSurfacesMatchR4()
     device.set_environment(DaylightScene());
     device.set_surface(DaylightScene());
     SetRain(device, rain);
+    // The alpha of a solid texture is not a hole. Terrain has its sky light there.
+    const TextureHandle clear = device.create_solid({.5f, .5f, .5f}, false, .2f);
+    const auto hill = device.core.create_sampled_opaque_material(clear);
+    const auto net = device.core.create_sampled_opaque_material(clear, {}, R4MaterialRecipe::AlphaTest);
 
     const auto setup = [&](r4::Scene& scene, float depth, std::uint32_t packed_normal) {
         const auto axis = [&](int shift) {
@@ -8380,8 +8402,16 @@ void WetSurfacesMatchR4()
         rain.open = 0.f;
         check("ground below a roof" + name, 4.f, slope,
             [&] { AddRoof(device, -60.f, 60.f, 6.f); });
-        // R4 draws no objects into this map, only the level.
+        check("ground below a hill" + name, 4.f, slope, [&] {
+            AddRoof(device, -60.f, 60.f, 6.f);
+            device.draws.back().material_index = hill.slot;
+        });
         rain.open = 1.f;
+        check("ground below a net" + name, 4.f, slope, [&] {
+            AddRoof(device, -60.f, 60.f, 6.f);
+            device.draws.back().material_index = net.slot;
+        });
+        // R4 draws no objects into this map, only the level.
         check("ground below an object" + name, 4.f, slope, [&] {
             AddRoof(device, -60.f, 60.f, 6.f);
             device.draws.back().flags &= ~R5GameplayDrawLevel;
