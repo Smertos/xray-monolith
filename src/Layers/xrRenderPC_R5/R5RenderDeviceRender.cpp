@@ -579,6 +579,7 @@ struct R5RenderDeviceRender::Impl
             {"builtin.environment.environment1", "texture_cube<environment>"},
             {"builtin.environment.materialCurves", "texture3d<environment>"},
             {"builtin.environment.rain", "texture2d<environment>"},
+            {"builtin.environment.rainSplash", "texture2d<environment>"},
             {"builtin.environment.waterNormal", "texture2d<environment>"},
             {"builtin.environment.waterDistortion", "texture2d<environment>"},
             {"builtin.environment.waterFoam", "texture2d<environment>"},
