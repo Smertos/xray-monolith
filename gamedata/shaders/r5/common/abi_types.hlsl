@@ -357,6 +357,30 @@ struct R5GrassBatch
     float4 wave;
 };
 
+// Up to XRAY_R5_GRASS_RUN_BLADES neighbors of a batch, which are tested and drawn together.
+static const uint XRAY_R5_GRASS_RUN_BLADES = 128u;
+struct R5GrassRun
+{
+    uint firstBlade;
+    uint bladeCount;
+    uint firstIndex;
+    uint indexCount;
+    // The box of the model. If "low" is above "high", it is unknown.
+    float3 low;
+    float windX;
+    float3 high;
+    float windZ;
+};
+
+// The first two rows of the rotation of a blade. The third is their cross product.
+void r5_grass_axes(R5GrassBlade blade, out float3 axisX, out float3 axisY)
+{
+    int3 low = asint(blade.axes << 16) >> 16;
+    int3 high = asint(blade.axes) >> 16;
+    axisX = float3(low.x, high.x, low.y) / 32767.0;
+    axisY = float3(high.y, low.z, high.z) / 32767.0;
+}
+
 struct R5DrawRecord
 {
     // Of the first vertex.

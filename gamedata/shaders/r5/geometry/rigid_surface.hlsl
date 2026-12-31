@@ -143,10 +143,8 @@ R5GrassVertex vs_grass(uint vertexIndex : SV_VertexID, uint bladeIndex : SV_Inst
 {
     R5GrassBlade blade = grassBlades[bladeIndex];
     uint batchIndex = blade.hemiAndBatch >> 8u;
-    int3 low = asint(blade.axes << 16) >> 16;
-    int3 high = asint(blade.axes) >> 16;
-    float3 axisX = float3(low.x, high.x, low.y) / 32767.0;
-    float3 axisY = float3(high.y, low.z, high.z) / 32767.0;
+    float3 axisX, axisY;
+    r5_grass_axes(blade, axisX, axisY);
     R5GrassVertex output;
     R5_ONCE_FOR_EACH(batchIndex, first,
         R5GrassBatch batch = grassBatches[first];

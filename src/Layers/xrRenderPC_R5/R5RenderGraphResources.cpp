@@ -48,6 +48,8 @@ std::uint32_t graph_buffer_element_size(std::string_view type)
         return 32;
     if (type == "storage_buffer<uint>" || type == "storage_buffer<float>")
         return 4;
+    if (type == "storage_buffer<R5GrassBlade>")
+        return sizeof(R5GpuGrassBlade);
     if (type == "storage_buffer<R5RainDropRecord>")
         return sizeof(R5GpuRainDropRecord);
     if (type == "storage_buffer<R5RainSplashRecord>")
@@ -87,6 +89,10 @@ std::uint32_t graph_buffer_element_capacity(std::string_view type)
     {
         return 1U;
     }
+    if (type == "storage_buffer<R5GrassBlade>")
+        return R5MaxGrassBlades;
+    if (type == "draw_stream<grass>")
+        return R5MaxGrassRuns;
     if (type == "storage_buffer<R5RainDropRecord>")
         return 2500U;
     if (type == "storage_buffer<R5RainSplashRecord>")

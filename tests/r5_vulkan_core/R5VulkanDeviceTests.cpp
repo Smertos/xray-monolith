@@ -787,6 +787,10 @@ enum class Shaders
     WithAllLayers,
     // What lies beside a view is drawn, too.
     WithoutSphereTest,
+    // Grass that nobody can see is drawn, too.
+    WithoutGrassTest,
+    // Only the grass that is left out, and before everything else.
+    UnseenGrass,
     // The same files, with 32 bits for each value.
     WithoutHalfFloats,
 };
@@ -805,6 +809,12 @@ bool ReadChangedShaderFile(void* context, std::string_view path, std::vector<std
             "compute/cull_classify.hlsl", "NearSolidDistance = 40.0", "NearSolidDistance = -9e9"} :
         Variant == Shaders::WithoutSphereTest ? std::array<std::string_view, 3>{
             "compute/cull_classify.hlsl", "sphere.xyz, 1.0)) < -reach", "sphere.xyz, 1.0)) < -9e9  "} :
+        Variant == Shaders::WithoutGrassTest || Variant == Shaders::UnseenGrass ? std::array<std::string_view, 3>{
+            "compute/cull_grass.hlsl",
+            "{\n        blade = sourceBlades[run.firstBlade + member];\n        visible = !r5_box_unseen(r5_blade_box(run, blade));",
+            Variant == Shaders::UnseenGrass ?
+            "{blade=sourceBlades[run.firstBlade+member];visible=r5_box_unseen(r5_blade_box(run,blade));                          " :
+            "{blade=sourceBlades[run.firstBlade+member];visible=run.bladeCount<999u||!r5_box_unseen(r5_blade_box(run,blade));    "} :
         Variant == Shaders::WithoutHiddenTest ? std::array<std::string_view, 3>{
             "compute/cull_classify.hlsl",
             // No frame has so many draws. The test must still read the depths.
@@ -828,6 +838,15 @@ bool ReadChangedShaderFile(void* context, std::string_view path, std::vector<std
         static_assert(Old.size() == New.size());
         const auto found = std::ranges::search(bytes, std::as_bytes(std::span(Old)));
         Require(!found.empty(), std::string(path) + " has changed");
+        std::ranges::copy(std::as_bytes(std::span(New)), found.begin());
+    }
+    if (Variant == Shaders::UnseenGrass && path.ends_with("geometry/rigid_surface.hlsl"))
+    {
+        constexpr std::string_view Old = "output.position = mul(frameData[0].viewProjection, float4(worldPosition, 1.0));\n        output.normalAndHemi = float4(r5_grass_normal";
+        constexpr std::string_view New = "output.position=mul(frameData[0].viewProjection,float4(worldPosition,1))*float4(1,1,0,1); output.normalAndHemi=float4(r5_grass_normal";
+        static_assert(Old.size() == New.size());
+        const auto found = std::ranges::search(bytes, std::as_bytes(std::span(Old)));
+        Require(!found.empty(), "vs_grass has changed");
         std::ranges::copy(std::as_bytes(std::span(New)), found.begin());
     }
     return true;
@@ -861,6 +880,10 @@ const R5LoadedRenderGraph& LoadGraph(
         ReadChangedShaderFile<Shaders::WithAllLayers>, &root);
     static R5RenderGraphShaderCompiler without_sphere_test(
         ReadChangedShaderFile<Shaders::WithoutSphereTest>, &root);
+    static R5RenderGraphShaderCompiler without_grass_test(
+        ReadChangedShaderFile<Shaders::WithoutGrassTest>, &root);
+    static R5RenderGraphShaderCompiler unseen_grass(
+        ReadChangedShaderFile<Shaders::UnseenGrass>, &root);
     static std::map<std::tuple<std::string, Shaders, bool>, R5RenderGraphRuntime> runtimes;
     R5RenderGraphShaderCompiler& compiler = shaders == Shaders::WithoutLightTiles ? without_tiles :
         shaders == Shaders::WithoutNearLeaves ? without_near_leaves :
@@ -871,14 +894,15 @@ const R5LoadedRenderGraph& LoadGraph(
         shaders == Shaders::WithoutBlockerSearch ? without_blocker_search :
         shaders == Shaders::WithoutHiddenTest ? without_hidden_test :
         shaders == Shaders::WithAllLayers ? with_all_layers :
-        shaders == Shaders::WithoutSphereTest ? without_sphere_test : shipped;
+        shaders == Shaders::WithoutSphereTest ? without_sphere_test :
+        shaders == Shaders::WithoutGrassTest ? without_grass_test :
+        shaders == Shaders::UnseenGrass ? unseen_grass : shipped;
     compiler.use_half_floats(half_floats);
     R5RenderGraphRuntime& runtime = runtimes.try_emplace(
         {path, shaders, half_floats}, ReadShaderFile, &root,
         std::vector<R5RenderGraphBuiltin>{{"builtin.draw_stream.ui", "draw_stream<ui>"},
             {"builtin.draw_stream.captured_ui", "draw_stream<ui>"},
             {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
-            {"builtin.draw_stream.grass", "draw_stream<instanced>"},
             {"builtin.draw_stream.water", "draw_stream<ordered>"},
             {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
             {"builtin.draw_stream.distortion", "draw_stream<ordered>"},
@@ -926,6 +950,7 @@ const R5LoadedRenderGraph& LoadGraph(
             {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
             {"builtin.scene.grassBlades", "storage_buffer<R5GrassBlade>"},
             {"builtin.scene.grassBatches", "storage_buffer<R5GrassBatch>"},
+            {"builtin.scene.grassRuns", "storage_buffer<R5GrassRun>"},
             {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
             {"builtin.scene.localShadows", "storage_buffer<R5LocalShadowRecord>"},
             {"builtin.scene.materialSamplers", "sampler_array<16>"},
@@ -8058,6 +8083,189 @@ void GrassBladesMatchR4()
     Require(strongest(.5f, .5f) == 0, "the scene does not hide the grass behind it");
 }
 
+// Blades behind walls, beside the view and between the centers of the pixels are left out. The picture
+// must stay the same in the wind, and when the camera moves and jumps.
+void UnseenGrassIsLeftOut()
+{
+    ColorDevice device;
+    constexpr int Width = 960;
+    constexpr int Height = 540;
+    device.window.pixel_extent = {Width, Height};
+    RequireStatus(device.core.begin_frame(device.window), Status::SwapchainRecreated, "no new swapchain");
+    device.publish_graph();
+    device.set_environment(DaylightScene());
+    look_along_z(device.frame, 1.6f, .9f);
+    device.frame.resolution_and_inverse = {Width, Height, 1.f / Width, 1.f / Height};
+    const TextureHandle texture = device.create_solid({.5f, .5f, .5f});
+    const auto wall = device.core.create_sampled_opaque_material(texture);
+    const auto grass = device.core.create_sampled_opaque_material(texture, {}, R4MaterialRecipe::AlphaTest);
+    std::mt19937 random(29);
+    const auto between = [&random](float low, float high) {
+        return std::uniform_real_distribution<float>(low, high)(random);
+    };
+    // Reeds, a low leaf, and one that hangs below its root.
+    const std::array<std::array<r4::Color, 3>, 3> shapes = {{
+        {{{-.1f, 0.f, 0.f}, {.1f, 0.f, .05f}, {.05f, 2.4f, .1f}}},
+        {{{-.4f, 0.f, -.3f}, {.4f, .1f, .3f}, {0.f, .5f, 0.f}}},
+        {{{-.2f, -.4f, 0.f}, {.3f, -.1f, .2f}, {.1f, .7f, -.2f}}}}};
+    std::array<MeshHandle, 3> meshes;
+    for (std::size_t shape = 0; shape != shapes.size(); ++shape)
+        meshes[shape] = CreateGrass(device, shapes[shape], {.0f, .2f, 1.f});
+    for (int frame = 0; !device.core.sampled_image_ready(texture); ++frame)
+    {
+        Require(frame != 500, "the texture did not arrive");
+        device.render_image();
+    }
+    for (int frame = 0; frame != 8; ++frame)
+        device.render_image();
+    std::size_t left_out = 0, seen = 0;
+    for (int scene = 0; scene != 4; ++scene)
+    {
+        device.draws.clear();
+        device.triangles.clear();
+        for (int thing = 0; thing != 24; ++thing)
+        {
+            const float x = between(-16.f, 16.f), z = between(4.f, 30.f), width = between(.5f, 5.f),
+                top = between(-1.f, 2.5f);
+            device.add_draw(wall, 1.f, 0xff000000u | random() % 0x1000000u, R5GameplayShaderFamily::RigidOpaque);
+            const std::array<std::array<float, 3>, 3> corners = {
+                {{x - width, -2.5f, z}, {x + width, -2.5f, z + between(-1.f, 1.f)}, {x, top + 2.f, z}}};
+            for (std::size_t corner = 0; corner != 3; ++corner)
+                std::ranges::copy(corners[corner], device.triangles.back()[corner].position.begin());
+        }
+        device.grass_batches.clear();
+        device.grass_blades.clear();
+        for (std::uint32_t batch = 0; batch != 6; ++batch)
+        {
+            const std::size_t shape = batch % shapes.size();
+            // Not a multiple of the length of a run, and one batch with a few blades only.
+            const std::uint32_t count = batch == 4 ? 5U : 1300U;
+            R5SceneGrassBatch& added = device.grass_batches.emplace_back(meshes[shape].slot, grass.slot, 3U, count,
+                std::array{between(-.4f, .4f), 0.f, between(-.4f, .4f), 0.f},
+                std::array{between(.1f, 2.f), between(.1f, 2.f), between(.1f, 2.f), 0.f});
+            // The box of the model stays unknown once.
+            if (batch != 4)
+            {
+                for (std::size_t axis = 0; axis != 3; ++axis)
+                {
+                    const auto [low, high] = std::ranges::minmax(shapes[shape], {},
+                        [axis](const r4::Color& corner) { return corner[axis]; });
+                    added.box_low[axis] = low[axis];
+                    added.box_high[axis] = high[axis];
+                }
+            }
+            for (std::uint32_t blade = 0; blade != count; ++blade)
+            {
+                // Two blades at the same place, next to each other in the batch or in different runs.
+                const std::uint32_t twin = batch % 2 == 0 ? 1U : 650U;
+                if (batch != 4 && blade / twin % 2 == 1)
+                {
+                    R5GpuGrassBlade copy = device.grass_blades[device.grass_blades.size() - twin];
+                    copy.hemi_and_batch ^= 0x7fU;
+                    device.grass_blades.push_back(copy);
+                    continue;
+                }
+                const float distance = between(0.f, 1.f), z = -2.f + 70.f * distance * distance;
+                const float turn = between(0.f, 6.28f), lean = between(-.4f, .4f);
+                const r4::Color y_axis = r4::normalize({lean, 1.f, between(-.4f, .4f)});
+                r4::Color x_axis = {std::cos(turn), 0.f, std::sin(turn)};
+                const float along = r4::dot(x_axis, y_axis);
+                for (std::size_t axis = 0; axis != 3; ++axis)
+                    x_axis[axis] -= along * y_axis[axis];
+                device.grass_blades.push_back(r5_grass_blade({between(-2.f, 2.f) * (std::max(z, 0.f) + 3.f),
+                    -2.2f + between(-.2f, .4f), z}, between(.2f, 1.2f), r4::normalize(x_axis), y_axis,
+                    between(0.f, 1.f), batch));
+            }
+        }
+        std::array<float, 3> camera = {0.f, 0.f, 0.f};
+        for (int step = 0; step != 4; ++step)
+        {
+            for (float& axis : camera)
+                axis += step == 2 ? between(-4.f, 4.f) : between(-.2f, .2f);
+            for (R5SceneGrassBatch& batch : device.grass_batches)
+                batch.wave[3] = .3f * static_cast<float>(step);
+            // The camera moves by moving the scene.
+            const auto blades = device.grass_blades;
+            const auto walls = device.triangles;
+            for (R5GpuGrassBlade& blade : device.grass_blades)
+            {
+                for (std::size_t axis = 0; axis != 3; ++axis)
+                    blade.position[axis] -= camera[axis];
+            }
+            for (auto& triangle : device.triangles)
+            {
+                for (auto& vertex : triangle)
+                {
+                    for (std::size_t axis = 0; axis != 3; ++axis)
+                        vertex.position[axis] -= camera[axis];
+                }
+            }
+            std::array<std::vector<CapturedImage>, 4> frames;
+            for (std::size_t variant = 0; variant != frames.size(); ++variant)
+            {
+                device.publish_graph(std::array{Shaders::Shipped, Shaders::WithoutGrassTest, Shaders::UnseenGrass,
+                    Shaders::Shipped}[variant]);
+                const auto batches = device.grass_batches;
+                const auto kept = device.grass_blades;
+                // The later one of two blades at the same place is seen if all keep their order. So the
+                // picture must be the same without the earlier one.
+                if (variant == 1)
+                {
+                    device.grass_blades.clear();
+                    std::uint32_t first = 0;
+                    for (std::uint32_t batch = 0; batch != batches.size(); ++batch)
+                    {
+                        const std::uint32_t twin = batch % 2 == 0 ? 1U : 650U;
+                        const std::size_t before = device.grass_blades.size();
+                        for (std::uint32_t blade = 0; blade != batches[batch].blade_count; ++blade)
+                        {
+                            if (batch == 4 || blade / twin % 2 == 1)
+                                device.grass_blades.push_back(kept[first + blade]);
+                        }
+                        first += batches[batch].blade_count;
+                        device.grass_batches[batch].blade_count =
+                            static_cast<std::uint32_t>(device.grass_blades.size() - before);
+                    }
+                }
+                if (variant == 3)
+                {
+                    device.grass_batches.clear();
+                    device.grass_blades.clear();
+                }
+                // The walls are in the first part of the frame from the second one on.
+                device.render_image();
+                frames[variant] = CaptureFrame(device);
+                device.grass_batches = batches;
+                device.grass_blades = kept;
+            }
+            const std::string place = "scene " + std::to_string(scene) + ", step " + std::to_string(step);
+            const auto different = [&](std::size_t left, std::size_t right, const char* source) {
+                const std::vector<std::byte>& one = ImageOf(frames[left], source).bytes;
+                const std::vector<std::byte>& other = ImageOf(frames[right], source).bytes;
+                const std::size_t size = one.size() / (std::size_t{Width} * Height);
+                std::size_t count = 0;
+                for (std::size_t offset = 0; offset != one.size(); offset += size)
+                    count += std::memcmp(one.data() + offset, other.data() + offset, size) != 0;
+                return count;
+            };
+            for (const char* source : {"gameplay_near_solid_depth.depth", "gameplay_rigid.albedo",
+                     "gameplay_rigid.normal", "gameplay_rigid.material", "gameplay_lighting.sceneColor"})
+            {
+                const std::size_t count = different(0, 1, source);
+                Require(count == 0, place + ": " + std::to_string(count) + " pixels of " + source +
+                    " change when grass is left out");
+            }
+            left_out += different(2, 3, "gameplay_near_solid_depth.depth");
+            seen += different(0, 3, "gameplay_near_solid_depth.depth");
+            device.grass_blades = blades;
+            device.triangles = walls;
+        }
+    }
+    Log.write("grass: " + std::to_string(seen) + " pixels show some, " + std::to_string(left_out) +
+        " would show what is left out");
+    Require(seen > 1'000'000 && left_out > 100'000, "the scenes do not test much");
+}
+
 // R4 has 1% to 100% of its drops, by the density of the rain.
 void RainHasTheDropsOfR4()
 {
@@ -11344,6 +11552,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("CutoutsUseTheThresholdOfR4", CutoutsUseTheThresholdOfR4);
     Run("GrassMatchesR4", GrassMatchesR4);
     Run("GrassBladesMatchR4", GrassBladesMatchR4);
+    Run("UnseenGrassIsLeftOut", UnseenGrassIsLeftOut);
     Run("AnimatedModelsMatchR4", AnimatedModelsMatchR4);
     Run("RainHasTheDropsOfR4", RainHasTheDropsOfR4);
     Run("WetSurfacesMatchR4", WetSurfacesMatchR4);

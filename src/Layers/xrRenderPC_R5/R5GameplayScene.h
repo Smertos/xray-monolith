@@ -509,6 +509,9 @@ struct R5SceneGrassBatch
     std::uint32_t blade_count = 0;
     std::array<float, 4> wind = {};
     std::array<float, 4> wave = {};
+    // Of the model. If "low" is above "high", it is unknown.
+    std::array<float, 3> box_low = {1.f, 1.f, 1.f};
+    std::array<float, 3> box_high = {};
 };
 
 struct R5GpuGrassBatch
@@ -523,6 +526,22 @@ struct R5GpuGrassBatch
 // The stock preset "extreme" shows about 57,000 blades at once.
 inline constexpr std::size_t R5MaxGrassBlades = 131'072;
 inline constexpr std::size_t R5MaxGrassBatches = 4'096;
+
+// Neighbors of a batch that the GPU tests and draws together.
+struct R5GpuGrassRun
+{
+    std::uint32_t first_blade = 0;
+    std::uint32_t blade_count = 0;
+    std::uint32_t first_index = 0;
+    std::uint32_t index_count = 0;
+    std::array<float, 3> box_low = {};
+    float wind_x = 0.f;
+    std::array<float, 3> box_high = {};
+    float wind_z = 0.f;
+};
+inline constexpr std::uint32_t R5GrassRunBlades = 128;
+inline constexpr std::size_t R5MaxGrassRuns =
+    R5MaxGrassBlades / R5GrassRunBlades + R5MaxGrassBatches;
 
 // The axes are the first two rows of a rotation; the third is their cross product.
 inline R5GpuGrassBlade r5_grass_blade(const std::array<float, 3>& position, float scale,
@@ -950,6 +969,7 @@ static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 56);
 static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuGrassBlade) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuGrassBatch) == 48);
+static_assert(sizeof(xray::render::r5::R5GpuGrassRun) == 48);
 static_assert(sizeof(xray::render::r5::R5GpuIndirectDraw) == 16);
 static_assert(sizeof(xray::render::r5::R5GpuMaterialRecord) == 48);
 static_assert(sizeof(xray::render::r5::R5GpuLightRecord) == 64);

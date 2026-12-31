@@ -4995,6 +4995,8 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
            gameplay_scene_.grass_blades.data(),
            gameplay_scene_.grass_blades.size() * sizeof(R5GpuGrassBlade));
     gpu_grass_batches_.clear();
+    grass_runs_.clear();
+    std::uint32_t first_blade = 0;
     for (const R5SceneGrassBatch& batch : gameplay_scene_.grass_batches)
     {
         // Without indices, a batch draws nothing, and need not have a mesh.
@@ -5006,10 +5008,20 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
             gpu_grass_batches_.push_back({geometries[batch.geometry_index].vertex_address,
                 material.base_texture, static_cast<float>(material.flags >> 24U) / 255.f, batch.wind,
                 batch.wave});
+            for (std::uint32_t blade = 0; blade < batch.blade_count; blade += R5GrassRunBlades)
+            {
+                grass_runs_.push_back({first_blade + blade,
+                    std::min(batch.blade_count - blade, R5GrassRunBlades),
+                    meshes_[batch.geometry_index].canonical_addresses.first_index, batch.index_count,
+                    batch.box_low, batch.wind[0], batch.box_high, batch.wind[2]});
+            }
         }
+        first_blade += batch.blade_count;
     }
     append(frame_segments, frame_capacity, "builtin.scene.grassBatches", gpu_grass_batches_.data(),
            gpu_grass_batches_.size() * sizeof(R5GpuGrassBatch));
+    append(frame_segments, frame_capacity, "builtin.scene.grassRuns", grass_runs_.data(),
+           grass_runs_.size() * sizeof(R5GpuGrassRun));
     // record_pending() copies them to the index buffer.
     append(frame_segments, frame_capacity, "indices of the frame", dynamic_indices.data(),
            dynamic_indices.size() * sizeof(std::uint16_t));
@@ -7207,8 +7219,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         if (rain_map_stays(node.node_id) ||
             (!draws_level_shadows && node.node_id.starts_with("gameplay_level_shadow")))
             return false;
-        if (node.operation == R5RenderGraphGraphicsOperation::DrawInstanced)
-            return !gameplay_scene_.grass_batches.empty();
+        if (node.node_id == "gameplay_grass")
+            return !grass_runs_.empty();
         if (node.operation != R5RenderGraphGraphicsOperation::DrawProcedural ||
             node.ordered_stream == R5OrderedStream::None)
             return true;
@@ -7346,6 +7358,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             std::array<std::uint32_t, 2> groups = {(element_count + 63U) / 64U, 1U};
             if (node.work == R5RenderGraphComputeWork::SkinBatches)
                 groups[0] = static_cast<std::uint32_t>(skin_batches_.size());
+            else if (node.work == R5RenderGraphComputeWork::GrassRuns)
+                groups[0] = static_cast<std::uint32_t>(grass_runs_.size());
             else if (node.work == R5RenderGraphComputeWork::FrameTiles)
             {
                 for (std::size_t axis = 0; axis != 2; ++axis)
@@ -7497,7 +7511,6 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             const bool indexed = node.operation ==
                 R5RenderGraphGraphicsOperation::DrawIndexedIndirect;
             const bool needs_indices = indexed ||
-                node.operation == R5RenderGraphGraphicsOperation::DrawInstanced ||
                 node.operation == R5RenderGraphGraphicsOperation::DrawOrdered;
             if (needs_indices && !scene_indices_bound &&
                 canonical_geometry_arena_.index_buffer() != VK_NULL_HANDLE)
@@ -7511,29 +7524,13 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             {
                 // A stream can hold a scene draw once for each shadow map, so
                 // only its capacity limits the count that culling wrote.
-                if (!gameplay_scene_.draws.empty())
+                if (!gameplay_scene_.draws.empty() || !grass_runs_.empty())
                 {
                     (indexed ? vkCmdDrawIndexedIndirectCount : vkCmdDrawIndirectCount)(command,
                         node.indirect_buffer, node.indirect_offset, node.indirect_count_buffer,
                         node.indirect_count_offset, node.indirect_max_draw_count,
                         indexed ? sizeof(VkDrawIndexedIndirectCommand) :
                             sizeof(VkDrawIndirectCommand));
-                }
-            }
-            else if (node.operation ==
-                R5RenderGraphGraphicsOperation::DrawInstanced)
-            {
-                // SV_InstanceID is the index of the blade.
-                std::uint32_t first = 0;
-                for (const R5SceneGrassBatch& batch : gameplay_scene_.grass_batches)
-                {
-                    if (batch.index_count != 0)
-                    {
-                        vkCmdDrawIndexed(command, batch.index_count, batch.blade_count,
-                            meshes_[batch.geometry_index].canonical_addresses.first_index, 0,
-                            first);
-                    }
-                    first += batch.blade_count;
                 }
             }
             else if (node.operation ==

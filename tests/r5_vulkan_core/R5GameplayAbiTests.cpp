@@ -688,7 +688,6 @@ bool compiles_json_driven_gameplay_abi_matrix()
         {"builtin.draw_stream.ui", "draw_stream<ui>"},
         {"builtin.draw_stream.captured_ui", "draw_stream<ui>"},
         {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
-        {"builtin.draw_stream.grass", "draw_stream<instanced>"},
         {"builtin.draw_stream.water", "draw_stream<ordered>"},
         {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
         {"builtin.draw_stream.distortion", "draw_stream<ordered>"},
@@ -736,6 +735,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
         {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
         {"builtin.scene.grassBlades", "storage_buffer<R5GrassBlade>"},
         {"builtin.scene.grassBatches", "storage_buffer<R5GrassBatch>"},
+        {"builtin.scene.grassRuns", "storage_buffer<R5GrassRun>"},
         {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
         {"builtin.scene.localShadows", "storage_buffer<R5LocalShadowRecord>"},
         {"builtin.scene.materialSamplers", "sampler_array<16>"},
@@ -748,7 +748,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     R5CompiledRenderGraph compiled;
     if (!expect(compile_r5_render_graph(description, builtins, compiled, diagnostics),
                 "the typed gameplay ABI graph must dependency-compile") ||
-        !expect(compiled.nodes.size() == 72U,
+        !expect(compiled.nodes.size() == 73U,
                 "the validation outputs must keep every representative family live"))
     {
         std::cerr << diagnostics << '\n';
@@ -843,7 +843,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     {
         return false;
     }
-    if (!expect(stage_count == 103U,
+    if (!expect(stage_count == 104U,
                 "the JSON matrix must compile all of its compute and graphics programs"))
     {
         return false;
@@ -1080,7 +1080,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
                   "the gameplay graph must plan its G-buffer, lighting, and final images") &&
-           expect(resources.buffers.size() == 85U,
+           expect(resources.buffers.size() == 89U,
                   "the gameplay graph must retain scene and persistent rain buffers") &&
            expect(rain_depth != resources.images.end() &&
                       rain_depth->extent == R5RenderGraphExtent2D{512U, 512U} &&
@@ -1106,9 +1106,9 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       (indirect_count->usage &
                           R5RenderGraphBufferTransferDestination) != 0,
                   "the cull output must expose one clearable indirect count") &&
-           expect(resources.buffer_descriptors.size() == 151U,
+           expect(resources.buffer_descriptors.size() == 157U,
                   "all producer and consumer storage-buffer descriptors must be planned") &&
-           expect(rendering.compute_nodes.size() == 30U &&
+           expect(rendering.compute_nodes.size() == 31U &&
                       rain_compute != rendering.compute_nodes.end() &&
                       rain_compute->element_count == 2500U &&
                       rain_prepare != rendering.compute_nodes.end() &&
@@ -1225,7 +1225,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       rain_splash_node->depth_attachment->source ==
                           "gameplay_near_solid_depth.depth",
                   "rain must lower to blended indirect draws with read-only scene depth") &&
-           expect(synchronization.nodes.size() == 72U,
+           expect(synchronization.nodes.size() == 73U,
                   "the gameplay plan must synchronize host scene uploads, compute writes, and indirect reads") &&
            expect(cull_command_barrier &&
                       cull_command_barrier->source_stage_mask ==
@@ -1391,7 +1391,6 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         {"builtin.draw_stream.ui", "draw_stream<ui>"},
         {"builtin.draw_stream.captured_ui", "draw_stream<ui>"},
         {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
-        {"builtin.draw_stream.grass", "draw_stream<instanced>"},
         {"builtin.draw_stream.water", "draw_stream<ordered>"},
         {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
         {"builtin.draw_stream.distortion", "draw_stream<ordered>"},
@@ -1439,6 +1438,7 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
         {"builtin.scene.grassBlades", "storage_buffer<R5GrassBlade>"},
         {"builtin.scene.grassBatches", "storage_buffer<R5GrassBatch>"},
+        {"builtin.scene.grassRuns", "storage_buffer<R5GrassRun>"},
         {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
         {"builtin.scene.localShadows", "storage_buffer<R5LocalShadowRecord>"},
         {"builtin.scene.materialSamplers", "sampler_array<16>"},
@@ -1509,14 +1509,14 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
     if (!expect(pending && passes_off(calm) == 13 && passes_off(busy) == 0 && passes_off(cellar) == 13,
             "thirteen passes must stop when nothing needs them, and thirteen others without the sun"))
         return false;
-    return expect(pending && pending->compiled.nodes.size() == 72U &&
+    return expect(pending && pending->compiled.nodes.size() == 73U &&
                       has_clouds && has_cloud0 && has_cloud1 &&
                       has_sky0 && has_sky1 && has_rain &&
                       has_rain_image &&
                       pending->resource_plan && pending->layout_plan &&
                       pending->synchronization_plan &&
                       pending->rendering_plan &&
-                      pending->rendering_plan->compute_nodes.size() == 30U &&
+                      pending->rendering_plan->compute_nodes.size() == 31U &&
                       pending->rendering_plan->nodes.size() == 42U,
         "the runtime gameplay candidate must retain sky, clouds, and rain passes");
 }

@@ -20,8 +20,6 @@ enum class R5RenderGraphGraphicsOperation : std::uint8_t
     DrawIndirect,
     // With the index buffer of the scene, like the next two.
     DrawIndexedIndirect,
-    // The batches of grass.
-    DrawInstanced,
     DrawOrdered,
     DrawProcedural,
     DrawUi,
@@ -102,6 +100,8 @@ enum class R5RenderGraphComputeWork : std::uint8_t
     Elements,
     // One skin batch of the frame each.
     SkinBatches,
+    // One run of grass blades each.
+    GrassRuns,
     // A square of the scene each, R5RenderGraphTilePixels wide.
     FrameTiles
 };
