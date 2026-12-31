@@ -377,6 +377,66 @@ int R5SpotShadowAtlasTests(int, char**)
     assert(!r5_sphere_visible(view, {20.f, 0.f, 0.f, .5f}));
     assert(r5_sphere_visible(view, {-5.f, 0.f, 0.f, -1.f}));
 
+    // Views in all directions. A sphere with a point in the view is visible, and one that is
+    // clearly beside a side of it is not.
+    int inside = 0, beside = 0;
+    for (int index = 0; index != 40'000; ++index)
+    {
+        FrameLight turned = light;
+        float length = 0.f;
+        for (std::size_t axis = 0; axis != 3; ++axis)
+        {
+            turned.position[axis] = between(-900.f, 900.f);
+            turned.direction[axis] = between(-1.f, 1.f);
+            length += turned.direction[axis] * turned.direction[axis];
+        }
+        for (float& axis : turned.direction)
+            axis /= std::sqrt(length);
+        turned.cone = between(.3f, 2.f);
+        turned.range = between(3.f, 30.f);
+        const R5SpotProjection seen = r4_spot_projection(turned);
+        std::array<float, 4> sphere = {0.f, 0.f, 0.f, between(.05f, 6.f)};
+        std::array<float, 3> point;
+        float away = 0.f;
+        std::array<float, 3> offset;
+        for (std::size_t axis = 0; axis != 3; ++axis)
+        {
+            sphere[axis] = turned.position[axis] + between(-turned.range, turned.range);
+            offset[axis] = between(-1.f, 1.f);
+            away += offset[axis] * offset[axis];
+        }
+        const float radius = sphere[3] * between(0.f, 1.f) / std::sqrt(away);
+        for (std::size_t axis = 0; axis != 3; ++axis)
+            point[axis] = sphere[axis] + offset[axis] * radius;
+        std::array<double, 4> clip = {}, center = {};
+        for (std::size_t row = 0; row != 4; ++row)
+        {
+            const float* values = &seen.view_projection[row * 4];
+            for (std::size_t axis = 0; axis != 3; ++axis)
+            {
+                clip[row] += double(values[axis]) * point[axis];
+                center[row] += double(values[axis]) * sphere[axis];
+            }
+            clip[row] += values[3];
+            center[row] += values[3];
+        }
+        const bool visible = r5_sphere_visible(seen, sphere);
+        if (clip[3] > 0. && std::abs(clip[0]) < clip[3] && std::abs(clip[1]) < clip[3] &&
+            clip[2] > 0. && clip[2] < clip[3])
+        {
+            ++inside;
+            assert(visible);
+        }
+        // Across a side, one metre is this much of the clip space.
+        const double slope = std::hypot(1., 2. / seen.width_per_metre);
+        if (std::max(std::abs(center[0]), std::abs(center[1])) > center[3] + (sphere[3] + .1) * slope)
+        {
+            ++beside;
+            assert(!visible);
+        }
+    }
+    assert(inside > 3000 && beside > 10'000);
+
     // A map is drawn when it is new, changes, or shows something that moves,
     // and once more when that has left.
     R5ShadowMapCache cache;

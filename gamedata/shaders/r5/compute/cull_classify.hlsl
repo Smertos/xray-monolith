@@ -108,19 +108,22 @@ bool r5_only_for_lamps(R5DrawRecord draw)
     return (draw.flags & both) == both;
 }
 
+// Measures from each side of the view, so that no sphere counts as larger than it is.
 bool r5_sphere_visible(float4x4 viewProjection, float4 sphere)
 {
-    float4 clipCenter = mul(viewProjection,
-        float4(sphere.xyz, 1.0));
-    float4 clipExtent =
-        abs(mul(viewProjection, float4(sphere.w, 0.0, 0.0, 0.0))) +
-        abs(mul(viewProjection, float4(0.0, sphere.w, 0.0, 0.0))) +
-        abs(mul(viewProjection, float4(0.0, 0.0, sphere.w, 0.0)));
-    float3 homogeneousExtent = clipExtent.xyz + clipExtent.www;
-    return sphere.w < 0.0 ||
-        (clipCenter.w + clipExtent.w > 0.0 &&
-            all(abs(clipCenter.xyz) <=
-                clipCenter.www + homogeneousExtent));
+    if (sphere.w < 0.0)
+        return true;
+    [unroll]
+    for (uint side = 0u; side < 6u; ++side)
+    {
+        float4 plane = viewProjection[3] +
+            ((side & 1u) != 0u ? -1.0 : 1.0) * viewProjection[side >> 1u];
+        // One centimetre for rounding, and more at the far plane, which is the least exact.
+        float reach = (sphere.w + 0.01) * length(plane.xyz) + 0.001;
+        if (dot(plane, float4(sphere.xyz, 1.0)) < -reach)
+            return false;
+    }
+    return true;
 }
 
 #ifdef XRAY_R5_BINDING_opaqueDraws
@@ -386,18 +389,18 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     else if (cullConstants.viewIndex == 4u)
         viewProjection = sunShadowData[0].viewProjection2;
 #endif
+    // The sphere of grass belongs to its rest position; see r5_place_vertex. Its stiffness is
+    // at most 1. That of a tree has room for the wind.
+    if (sphere.w >= 0.0 && family == XRAY_R5_FAMILY_DETAIL)
+    {
+        sphere.w += length(instance.vegetationColorScale.xz) *
+            (abs(sphere.y - instance.worldRow1.w) + sphere.w);
+    }
     if (!r5_sphere_visible(viewProjection, sphere))
         return;
 #ifdef XRAY_R5_BINDING_sunShadowData
     if (!rainView)
     {
-        // The sphere of grass belongs to its rest position; see r5_place_vertex. Its stiffness
-        // is at most 1. That of a tree has room for the wind.
-        if (sphere.w >= 0.0 && family == XRAY_R5_FAMILY_DETAIL)
-        {
-            sphere.w += length(instance.vegetationColorScale.xz) *
-                (abs(sphere.y - instance.worldRow1.w) + sphere.w);
-        }
         if (!r5_reaches_sun_view(viewProjection, sphere,
                 r5_sun_view(sunViews, cullConstants.viewIndex - 2u)))
             return;

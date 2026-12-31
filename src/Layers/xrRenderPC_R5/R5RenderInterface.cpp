@@ -9637,7 +9637,6 @@ bool R5RenderInterface::collect_lod(R5RenderVisual& visual, const WalkChildren& 
         Impl::LodWorldSubmission submission;
         submission.material = visual.lod_material_;
         submission.sphere_center = visibility.sphere.P;
-        submission.sphere_radius = visibility.sphere.R;
         submission.use = m_impl->world_queue.use();
         const float facet_blend = static_cast<float>(facet_factor) / 255.f;
         for (std::size_t index = 0; index < submission.vertices.size(); ++index)
@@ -9670,6 +9669,10 @@ bool R5RenderInterface::collect_lod(R5RenderVisual& visual, const WalkChildren& 
                     position0[component] +
                     (position1[component] - position0[component]) * facet_blend;
             }
+            // The corners lie outside the sphere of the tree.
+            submission.sphere_radius = std::max(submission.sphere_radius,
+                submission.sphere_center.distance_to(Fvector().set(canonical.position[0],
+                    canonical.position[1], canonical.position[2])));
             canonical.uv0 = {facet0.vertices[source_index].texcoord.x,
                 facet0.vertices[source_index].texcoord.y};
             canonical.lod_uv1 = {facet1.vertices[source_index].texcoord.x,
