@@ -3055,7 +3055,7 @@ bool R5RenderInterface::ready_to_show() const
 }
 
 // The game stands still while the renderer collects a frame, and nothing else there
-// needs the grass. So another thread collects it, beside the level and its objects.
+// needs the grass. So another thread collects it, beside all that the main thread collects.
 void R5RenderInterface::begin_grass()
 {
     m_impl->grass_failed = false;
@@ -6240,12 +6240,14 @@ void R5RenderInterface::Calculate()
     m_impl->own_draws("level");
     struct CalculateGuard final
     {
-        bool& active;
+        Impl& impl;
         ~CalculateGuard()
         {
-            active = false;
+            // Also after an exception, the grass must not read what is unloaded next.
+            impl.grass_task.wait();
+            impl.calculate_active = false;
         }
-    } calculate_guard{m_impl->calculate_active};
+    } calculate_guard{*m_impl};
 
     if (!m_impl->created || !m_impl->device.recording_active())
     {
@@ -6318,6 +6320,19 @@ void R5RenderInterface::Calculate()
     find_visible_sectors(full_transform, world_frustum);
     portal_ms = finish_phase();
     PROF_NEXT(calculate_part, "R5 lights");
+    const float visibility_fov =
+        std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ? Device.fFOV : 83.f;
+    const float visibility_screen = static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) *
+                                    static_cast<float>(std::max<u32>(Device.dwHeight, 1u)) *
+                                    _sqr(90.f / visibility_fov) *
+                                    (EPS_S + ps_r__LOD);
+    r_ssaDISCARD = _sqr(ps_r__ssaDISCARD) / visibility_screen;
+    // r_dtex_range of R4. The console cannot change its 75.
+    m_impl->near_range = 75.f * visibility_screen / (1024.f * 768.f);
+    m_impl->tree_lod_start = _sqr(ps_r__GLOD_ssa_start / 3.f) / visibility_screen;
+    m_impl->tree_lod_end = _sqr(ps_r__GLOD_ssa_end / 3.f) / visibility_screen;
+    // It needs r_ssaDISCARD and the occluders, and runs beside all until finish_grass().
+    begin_grass();
     m_impl->visible_light_spatials.clear();
     if (g_SpatialSpace)
     {
@@ -6397,17 +6412,6 @@ void R5RenderInterface::Calculate()
         fail_world_collection();
         return;
     }
-    const float visibility_fov =
-        std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ? Device.fFOV : 83.f;
-    const float visibility_screen = static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) *
-                                    static_cast<float>(std::max<u32>(Device.dwHeight, 1u)) *
-                                    _sqr(90.f / visibility_fov) *
-                                    (EPS_S + ps_r__LOD);
-    r_ssaDISCARD = _sqr(ps_r__ssaDISCARD) / visibility_screen;
-    // r_dtex_range of R4. The console cannot change its 75.
-    m_impl->near_range = 75.f * visibility_screen / (1024.f * 768.f);
-    m_impl->tree_lod_start = _sqr(ps_r__GLOD_ssa_start / 3.f) / visibility_screen;
-    m_impl->tree_lod_end = _sqr(ps_r__GLOD_ssa_end / 3.f) / visibility_screen;
     prepare_local_lights();
     m_impl->previous_tree_wind = m_impl->tree_wind;
     m_impl->previous_tree_wave = m_impl->tree_wave;
@@ -6425,8 +6429,6 @@ void R5RenderInterface::Calculate()
     m_impl->tree_wave.set(ps_r__Tree_Wave.x, ps_r__Tree_Wave.y, ps_r__Tree_Wave.z,
         Device.fTimeGlobal * ps_r__Tree_w_speed);
     m_impl->tree_wave.div(PI_MUL_2);
-
-    begin_grass();
 
     setup_ms += finish_phase();
     PROF_NEXT(calculate_part, "R5 static submission");
@@ -6462,15 +6464,6 @@ void R5RenderInterface::Calculate()
         render_objects(spatial_results, true);
     }
     dynamic_ms = finish_phase();
-    PROF_NEXT(calculate_part, "R5 details");
-
-    // Also after a failure, because that discards the grass.
-    const std::size_t occupied = m_impl->world_queue.size() + m_impl->world_queue_lods.size();
-    if (!finish_grass(occupied < xray::render::r5::R5GameplayMaxDraws ?
-            xray::render::r5::R5GameplayMaxDraws - occupied : 0))
-        fail_world_collection();
-    detail_submission_count = m_impl->grass_blades.size();
-    details_ms = finish_phase();
     m_impl->own_draws("weapon and hands");
     PROF_NEXT(calculate_part, "R5 HUD and displays");
 
@@ -6514,6 +6507,15 @@ void R5RenderInterface::Calculate()
     if (!m_impl->world_collection_failed && m_impl->device.recording_active())
         caster_object_count = collect_unseen_casters();
     casters_ms = finish_phase();
+    PROF_NEXT(calculate_part, "R5 details");
+
+    // Also after a failure, because that discards the grass.
+    const std::size_t occupied = m_impl->world_queue.size() + m_impl->world_queue_lods.size();
+    if (!finish_grass(occupied < xray::render::r5::R5GameplayMaxDraws ?
+            xray::render::r5::R5GameplayMaxDraws - occupied : 0))
+        fail_world_collection();
+    detail_submission_count = m_impl->grass_blades.size();
+    details_ms = finish_phase();
     PROF_NEXT(calculate_part, "R5 seal queue");
 
     if (m_impl->world_collection_failed || !m_impl->device.recording_active())
