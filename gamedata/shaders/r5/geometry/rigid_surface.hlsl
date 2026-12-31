@@ -421,6 +421,9 @@ R5CasterVertex r5_occlusion_vertex(uint vertexIndex, uint drawIndex, float4x4 vi
         float3 position = r5_place_vertex(
             draw, instances[r5_draw_instance(draw)], vertex).worldPosition;
         output = r5_caster(draw, vertex, mul(viewProjection, float4(position, 1.0)));
+        // Solid things have other values in the alpha, such as the sky light of terrain.
+        if ((draw.surface & XRAY_R5_SURFACE_CUTOUT) == 0u)
+            output.baseTexture = XRAY_R5_NO_TEXTURE;
     )
     return output;
 }
@@ -456,6 +459,9 @@ void ps_cutout_depth(R5SurfaceVertex input)
 // What stops the rain.
 void ps_occlusion(R5CasterVertex input)
 {
+    [branch]
+    if (input.baseTexture == XRAY_R5_NO_TEXTURE)
+        return;
     float alpha = materialTextures[NonUniformResourceIndex(input.baseTexture)].Sample(
         materialSamplers[0], input.uv.xy).a;
     clip(alpha - (input.farTree.y >= 0.0 ? R5_FAR_TREE_ALPHA : R5_CUTOUT_ALPHA));
