@@ -5313,6 +5313,9 @@
     <ClInclude Include="Level.h">
       <Filter>Core\Client\Level</Filter>
     </ClInclude>
+    <ClInclude Include="lua_collector.h">
+      <Filter>Core\Client\Level</Filter>
+    </ClInclude>
     <ClInclude Include="Level_Bullet_Manager.h">
       <Filter>Core\Client\Level\Bullet Manager</Filter>
     </ClInclude>

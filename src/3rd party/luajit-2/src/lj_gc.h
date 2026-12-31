@@ -13,6 +13,11 @@ enum {
   GCSpause, GCSpropagate, GCSatomic, GCSsweepstring, GCSsweep, GCSfinalize
 };
 
+/* A step leaves the threshold at most this much above the total, except at the
+** end of a cycle.
+*/
+#define GCSTEPSIZE	1024u
+
 /* Bitmasks for marked field of GCobj. */
 #define LJ_GC_WHITE0	0x01
 #define LJ_GC_WHITE1	0x02

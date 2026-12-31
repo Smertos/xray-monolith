@@ -34,6 +34,7 @@
 #include "map_manager.h"
 #include "xrEngine/CameraManager.h"
 #include "level_sounds.h"
+#include "lua_collector.h"
 #include "Car.h"
 #include "trade_parameters.h"
 #include "game_cl_base_weapon_usage_statistic.h"
@@ -1271,6 +1272,8 @@ int psLUA_GCSTEP = 300;
 int psLua_ParallelGCStep = 75;
 extern BOOL psLua_ParallelGC;
 extern BOOL psLua_ParallelGC_debug;
+extern int psLua_ParallelGC_CallAmount;
+static CLuaCollector lua_collector;
 
 void CLevel::script_gc()
 {
@@ -1286,15 +1289,16 @@ bool CLevel::Load(u32 dwNum)
 {
     inherited::Load(dwNum);
     Msg("Device.LuaGC bind");
-    Device.LuaGC = fastdelegate::FastDelegate0<int>(&CLevel::LuaGC);
+    lua_collector = {};
+    Device.LuaGC = &CLevel::LuaGC;
     Device.LuaGCDebug = fastdelegate::FastDelegate0<void>(&CLevel::LuaGCDebug);
     return true;
 }
 
 // demonized: called from Device, via Device.LuaGC pointer
-int CLevel::LuaGC()
+int CLevel::LuaGC(const std::atomic_bool& drawing)
 {
-    return lua_gc(ai().script_engine().lua(), LUA_GCSTEP, psLua_ParallelGCStep);
+    return lua_collector.collect(ai().script_engine().lua(), drawing, psLua_ParallelGCStep * psLua_ParallelGC_CallAmount);
 }
 void CLevel::LuaGCDebug()
 {

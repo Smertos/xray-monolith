@@ -1189,6 +1189,17 @@ LUA_API int lua_gc(lua_State *L, int what, int data)
       }
     break;
   }
+  case LUA_GCONESTEP:
+    g->gc.threshold = g->gc.total;
+    res = lj_gc_step(L) > 0;
+    break;
+  case LUA_GCPHASE:
+    res = g->gc.state == GCSpause ? LUA_GCPHASE_REST :
+	  g->gc.state == GCSatomic ? LUA_GCPHASE_ATOMIC : LUA_GCPHASE_STEPS;
+    break;
+  case LUA_GCLIVE:
+    res = (int)(g->gc.estimate >> 10);
+    break;
   case LUA_GCSETPAUSE:
     res = (int)(g->gc.pause);
     g->gc.pause = (MSize)data;

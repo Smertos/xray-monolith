@@ -329,25 +329,12 @@ void mt_Thread(void* ptr)
 		device.seqFrameMT.Process(rp_Frame);
 		STOP_PROFILE;
 
-		// demonized: While Renderer prepares frame and GPU renders it, use time opportunity to repeatedly call Lua GC with small step value
+		// demonized: While Renderer prepares frame and GPU renders it, use time opportunity to collect the garbage of the scripts
 		// Reduces stutters since less work will be done in main GC step or no work at all
 		{
 			PROF_EVENT("seqLuaGC");
 			if (psLua_ParallelGC && Device.LuaGC)
-			{
-				// Do at least once
-				do
-				{
-					Device.LuaGCCount++;
-					if (Device.LuaGC() == 1) // 1 informs that GC cycle is complete
-					{
-						Device.LuaGCDone = true;
-						break;
-					}
-
-				} while (parallel_gc_rendering.load(std::memory_order_relaxed) &&
-					Device.LuaGCCount < psLua_ParallelGC_CallAmount);
-			}
+				Device.LuaGCCount = Device.LuaGC(parallel_gc_rendering);
 		}
 
 		START_PROFILE("Synchronization");
@@ -670,7 +657,6 @@ void CRenderDevice::on_idle()
 	Device.isRendering = true;
 	parallel_gc_rendering.store(true, std::memory_order_relaxed);
 	Device.LuaGCCount = 0;
-	Device.LuaGCDone = false;
 
 	// *** Resume threads
 	// Capture end point - thread must run only ONE cycle

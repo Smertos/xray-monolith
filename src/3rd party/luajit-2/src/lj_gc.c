@@ -26,7 +26,6 @@
 #include "lj_trace.h"
 #include "lj_vm.h"
 
-#define GCSTEPSIZE	1024u
 #define GCSWEEPMAX	40
 #define GCSWEEPCOST	10
 #define GCFINALIZECOST	100
@@ -93,6 +92,7 @@ static void gc_mark_start(global_State *g)
   gc_markobj(g, tabref(mainthread(g)->env));
   gc_marktv(g, &g->registrytv);
   gc_mark_gcroot(g);
+  g->gc.again = 0;
   g->gc.state = GCSpropagate;
 }
 
@@ -611,8 +611,17 @@ static size_t gc_onestep(lua_State *L)
   case GCSpropagate:
     if (gcref(g->gc.gray) != NULL)
       return propagatemark(g);  /* Propagate one gray object. */
+    /* Once more for all that has changed meanwhile. The atomic phase cannot be
+    ** divided, and so it only has to visit what changes during this second pass.
+    */
+    if (!g->gc.again) {
+      g->gc.again = 1;
+      setgcrefr(g->gc.gray, g->gc.grayagain);
+      setgcrefnull(g->gc.grayagain);
+      return 0;
+    }
     g->gc.state = GCSatomic;  /* End of mark phase. */
-    return 0;
+    return LJ_MAX_MEM;  /* The atomic phase gets a step of its own. */
   case GCSatomic:
     if (gcref(g->jit_L))  /* Don't run atomic phase on trace. */
       return LJ_MAX_MEM;

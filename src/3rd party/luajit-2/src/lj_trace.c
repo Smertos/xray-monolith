@@ -777,7 +777,11 @@ int LJ_FASTCALL lj_trace_exit(jit_State *J, void *exptr)
   pc = exd.pc;
   cf = cframe_raw(L->cframe);
   setcframe_pc(cf, pc);
-  if (G(L)->gc.state == GCSatomic || G(L)->gc.state == GCSfinalize) {
+  /* The collector can wait in these states, and then the trace has another reason
+  ** to exit. After lj_gc_step_jit() the threshold is near.
+  */
+  if ((G(L)->gc.state == GCSatomic || G(L)->gc.state == GCSfinalize) &&
+      G(L)->gc.total + GCSTEPSIZE >= G(L)->gc.threshold) {
     if (!(G(L)->hookmask & HOOK_GC))
       lj_gc_step(L);  /* Exited because of GC: drive GC forward. */
   } else {
