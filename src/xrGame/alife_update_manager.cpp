@@ -271,8 +271,8 @@ void CALifeUpdateManager::new_game(LPCSTR save_name)
 	spawn_new_objects();
 	can_register_objects(true);
 
-	CALifeObjectRegistry::OBJECT_REGISTRY::iterator I = objects().objects().begin();
-	CALifeObjectRegistry::OBJECT_REGISTRY::iterator E = objects().objects().end();
+	CALifeObjectRegistry::OBJECT_REGISTRY::const_iterator I = objects().objects().begin();
+	CALifeObjectRegistry::OBJECT_REGISTRY::const_iterator E = objects().objects().end();
 	for (; I != E; ++I)
 		(*I).second->on_register();
 

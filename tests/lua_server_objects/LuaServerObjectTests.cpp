@@ -258,6 +258,46 @@ CSE_ALifeMonsterZombie* create_monster(u16 id)
     return monster;
 }
 
+void objects_are_found_by_their_number()
+{
+    CALifeObjectRegistry& objects = *xr_new<CALifeObjectRegistry>("alife");
+    const u16 numbers[] = {0, 1, 4000, 65534, 65535};
+    CSE_ALifeMonsterZombie* monsters[std::size(numbers)];
+    for (std::size_t index = 0; index != std::size(numbers); ++index)
+    {
+        monsters[index] = xr_new<CSE_ALifeMonsterZombie>("test_monster");
+        monsters[index]->ID = numbers[index];
+        require(!objects.object(numbers[index], true), "an object exists before it is added");
+        objects.add(monsters[index]);
+    }
+    for (std::size_t index = 0; index != std::size(numbers); ++index)
+        require(objects.object(numbers[index], true) == monsters[index], "a number belongs to another object");
+
+    objects.remove(4000);
+    require(!objects.object(4000, true) && objects.objects().size() == 4, "a released object is still found");
+    CSE_ALifeMonsterZombie* const next = xr_new<CSE_ALifeMonsterZombie>("test_monster");
+    next->ID = 4000;
+    objects.add(next);
+    require(objects.object(4000, true) == next, "the next object with a used number is not found");
+    for (const auto& [number, object] : objects.objects())
+        require(objects.object(number, true) == object, "the list and the table differ");
+
+    CMemoryWriter saved;
+    saved.open_chunk(OBJECT_CHUNK_DATA);
+    saved.w_u32(0);
+    saved.close_chunk();
+    IReader reader(saved.pointer(), static_cast<int>(saved.size()));
+    objects.load(reader);
+    for (const u16 number : numbers)
+        require(!objects.object(number, true), "an object of the last game is found after loading");
+    CALifeObjectRegistry* registry = &objects;
+    xr_delete(registry);
+    for (CSE_ALifeMonsterZombie* monster : monsters)
+        xr_delete(monster);
+    CSE_ALifeMonsterZombie* last = next;
+    xr_delete(last);
+}
+
 void a_released_squad_returns_its_members()
 {
     const Section section("test_squad");
@@ -467,6 +507,7 @@ int LuaServerObjectTests(int, char**)
     g_ai_space->*simulator_of_the_game() = simulator->game();
 
     a_released_squad_stays_harmless_for_scripts();
+    objects_are_found_by_their_number();
     a_released_squad_returns_its_members();
     a_released_object_does_not_return_to_the_game();
     an_object_that_lua_owns_is_not_deleted();

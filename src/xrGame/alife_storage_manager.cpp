@@ -166,9 +166,9 @@ void CALifeStorageManager::load(void* buffer, const u32& buffer_size, LPCSTR fil
 
 	VERIFY(can_register_objects());
 	can_register_objects(false);
-	CALifeObjectRegistry::OBJECT_REGISTRY::iterator B = objects().objects().begin();
-	CALifeObjectRegistry::OBJECT_REGISTRY::iterator E = objects().objects().end();
-	CALifeObjectRegistry::OBJECT_REGISTRY::iterator I;
+	CALifeObjectRegistry::OBJECT_REGISTRY::const_iterator B = objects().objects().begin();
+	CALifeObjectRegistry::OBJECT_REGISTRY::const_iterator E = objects().objects().end();
+	CALifeObjectRegistry::OBJECT_REGISTRY::const_iterator I;
 	for (I = B; I != E; ++I)
 	{
 		ALife::_OBJECT_ID id = (*I).second->ID;
