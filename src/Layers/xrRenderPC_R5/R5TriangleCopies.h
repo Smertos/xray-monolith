@@ -18,10 +18,12 @@ namespace xray::render::r5
 
 // Numbers the triangles by their corners. The two windings of a triangle get an even
 // number and the next odd one. Vertices with the same number in "places" are the same.
-// Returns nothing if an index is outside of "places".
+// Returns nothing if an index is outside of "places", or if the last triangle is not whole.
 inline std::vector<std::uint32_t> r5_triangle_sides(
     std::span<const std::uint16_t> indices, std::span<const std::uint32_t> places)
 {
+    if (indices.size() % 3 != 0)
+        return {};
     std::vector<std::array<std::uint32_t, 3>> corners(indices.size() / 3);
     std::vector<std::uint32_t> sides(corners.size());
     for (std::size_t triangle = 0; triangle != corners.size(); ++triangle)

@@ -451,17 +451,23 @@ static const float R5_CUTOUT_ALPHA = 200.0 / 255.0;
 static const float R5_FAR_TREE_ALPHA = 96.0 / 255.0;
 
 #ifdef XRAY_R5_BINDING_materialTextures
-// The passes with leaves cull nothing. Only some leaves have a back.
-void r5_drop_back(R5SurfaceVertex input, bool front)
+// The passes with leaves cull nothing. Only some leaves have a back. A shader must return
+// right after the discard, because that only turns the pixels into helpers. Those would go on
+// into the loop of r5_shared_surface, which can run forever without a pixel that is no helper.
+bool r5_no_such_side(R5SurfaceVertex input, bool front)
 {
-    if (!front && (input.draw.y & XRAY_R5_DRAW_TWO_SIDED) == 0u)
-        discard;
+    return !front && (input.draw.y & XRAY_R5_DRAW_TWO_SIDED) == 0u;
 }
 
 // Only decides which pixels exist. ps_near_leaf must do the same for such a draw.
 void ps_cutout_depth(R5SurfaceVertex input, bool front : SV_IsFrontFace)
 {
-    r5_drop_back(input, front);
+    [branch]
+    if (r5_no_such_side(input, front))
+    {
+        discard;
+        return;
+    }
     clip(materialTextures[NonUniformResourceIndex(input.draw.z)].Sample(
         materialSamplers[XRAY_R5_SAMPLER_CUTOUT],
         float2(input.tangentAndU.w, input.binormalAndV.w)).a - R5_CUTOUT_ALPHA);
@@ -763,7 +769,6 @@ R5GBufferOutput ps_solid(R5SurfaceVertex input)
 
 R5SurfaceInput r5_unpack_side(R5SurfaceVertex input, bool front)
 {
-    r5_drop_back(input, front);
     R5SurfaceInput output = r5_unpack_surface(input);
     output.hemi = front ? output.hemi : input.uv1.x;
     return output;
@@ -771,11 +776,23 @@ R5SurfaceInput r5_unpack_side(R5SurfaceVertex input, bool front)
 
 R5GBufferOutput ps_cutout(R5SurfaceVertex input, bool front : SV_IsFrontFace)
 {
+    [branch]
+    if (r5_no_such_side(input, front))
+    {
+        discard;
+        return (R5GBufferOutput)0;
+    }
     return r5_shared_surface(r5_unpack_side(input, front), R5_CUTOUT);
 }
 
 R5GBufferOutput ps_near_leaf(R5SurfaceVertex input, bool front : SV_IsFrontFace)
 {
+    [branch]
+    if (r5_no_such_side(input, front))
+    {
+        discard;
+        return (R5GBufferOutput)0;
+    }
     return r5_shared_surface(r5_unpack_side(input, front), R5_NEAR_LEAF);
 }
 #endif

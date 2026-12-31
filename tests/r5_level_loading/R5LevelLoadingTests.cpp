@@ -187,7 +187,8 @@ void save_geometry(const std::string& path)
         geometry.w_u32(count);
         for (u32 vertex = 0; vertex != count; ++vertex)
         {
-            geometry.w_float(vertex % 3 == 1 ? 1.f : 0.f);
+            // The last vertices of the leaves have places of their own.
+            geometry.w_float((vertex % 3 == 1 ? 1.f : 0.f) + (vertex >= 9 ? .5f : 0.f));
             geometry.w_float(vertex % 3 == 2 ? 1.f : 0.f);
             // The last wall vertex, which nothing uses.
             geometry.w_float(vertex == 7 ? std::numeric_limits<float>::quiet_NaN() : 0.f);
@@ -213,7 +214,7 @@ void save_geometry(const std::string& path)
         lit_declaration();
         element(geometry, 0, 24, D3DDECLTYPE_SHORT4, D3DDECLUSAGE_TEXCOORD, 0);
         end();
-        vertices(6, 5, 200);
+        vertices(12, 5, 200);
     });
     chunk(geometry, fsL_IB, [&] {
         // The trees have only three vertices and use only the first triangle. Behind these
@@ -274,13 +275,14 @@ struct Visual
     u8 version = xrOGF_FormatVersion;
     u32 index_count = 3;
     u32 slide_windows = 0;
+    u32 first_vertex = 0;
 };
 
 const std::vector<Visual>& visuals()
 {
     static const std::vector<Visual> list = {
         // Contains itself and a visual that does not exist.
-        {MT_HIERRARHY, None, Walls, 0, 0, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 21, 23, 24, 25, 99}},
+        {MT_HIERRARHY, None, Walls, 0, 0, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 21, 23, 24, 25, 26, 27, 99}},
         {MT_NORMAL, Wall, Walls, 3, 0},
         {MT_NORMAL, Wall, Walls, 7, 3},
         {MT_TREE_ST, Tree, Trees, 3, 0},
@@ -310,6 +312,10 @@ const std::vector<Visual>& visuals()
         {MT_TREE_ST, Leaves, TwoSided, 6, 24, {}, "", 1.f, xrOGF_FormatVersion, 6},
         {MT_TREE_ST, Leaves, TwoSided, 6, 30, {}, "", 1.f, xrOGF_FormatVersion, 12},
         {MT_TREE_PM, Leaves, TwoSided, 6, 42, {}, "", 1.f, xrOGF_FormatVersion, 9, 1},
+        // The same triangles as the tree above: in something that does not sway, and with
+        // vertices that make no pairs.
+        {MT_NORMAL, Leaves, TwoSided, 6, 42, {}, "", 1.f, xrOGF_FormatVersion, 6},
+        {MT_TREE_PM, Leaves, TwoSided, 6, 42, {}, "", 1.f, xrOGF_FormatVersion, 9, 1, 6},
     };
     return list;
 }
@@ -334,7 +340,7 @@ void write_visual(CMemoryWriter& level, const Visual& visual)
     if (visual.vertex_count != 0)
     {
         chunk(level, OGF_GCONTAINER, [&] {
-            for (u32 value : {visual.vertex_buffer, 0u, visual.vertex_count, 0u,
+            for (u32 value : {visual.vertex_buffer, visual.first_vertex, visual.vertex_count, 0u,
                      visual.first_index, visual.index_count})
                 level.w_u32(value);
         });
@@ -835,7 +841,7 @@ void an_empty_cutout_is_not_drawn(Renderer& renderer)
             draws += draw.shader == shader && draw.texture == texture ? draw.count : 0;
         return draws;
     };
-    require(count("leaves\\test", "tree") == 4 && count("leaves\\test", "empty") == 0,
+    require(count("leaves\\test", "tree") == 6 && count("leaves\\test", "empty") == 0,
         "a tree without a visible leaf is drawn");
     IRenderVisual* wall = renderer.render.getVisual(1);
     wall->SetShaderTexture("leaves\\test", "empty");
@@ -1220,6 +1226,10 @@ void leaves_with_two_sides_are_found(Renderer& renderer)
     require(!has_copies(18), "a leaf without a back side would lose its shadow");
     require(!has_copies(19) && !has_copies(20), "a visual shares a part of these triangles");
     require(!has_copies(1), "a wall has two sides");
+    // It has the same triangles as a tree in the wind.
+    const auto& still = static_cast<R5RenderVisual&>(*renderer.render.getVisual(26)).geometry();
+    require(still && !still->slice().two_sided && still->slice().index_count == 6,
+        "a leaf that does not sway lost one of its copies");
     renderer.render.level_Unload();
 }
 
@@ -1244,12 +1254,12 @@ void leaves_in_the_wind_are_drawn_once(Renderer& renderer)
         }
         return count;
     };
-    // One side without a back, one of a leaf, one of a detail level, and all four of a leaf
-    // that has three lights.
-    require(leaves(0) == std::pair(4u, std::uint64_t{1 + 2 + 2 + 4}), "a tree does not have the triangles of its file");
+    // One side without a back, one of a leaf, one of a detail level, all four of a leaf that
+    // has three lights, and all two of what shares the triangles of the detail level.
+    require(leaves(0) == std::pair(6u, std::uint64_t{1 + 2 + 2 + 4 + 2 + 2}), "a tree does not have the triangles of its file");
     const auto [trees, triangles] = leaves(1);
-    require(trees == 4 && triangles == 1 + 1 + 1 + 4,
-        "four trees have " + std::to_string(triangles) + " triangles instead of 7");
+    require(trees == 6 && triangles == 1 + 1 + 1 + 4 + 2 + 2,
+        std::to_string(trees) + " leaves have " + std::to_string(triangles) + " triangles instead of 11");
     renderer.render.level_Unload();
 }
 

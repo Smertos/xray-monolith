@@ -330,6 +330,73 @@ bool can_discard(std::span<const std::byte> spirv)
     return false;
 }
 
+// Whether a pixel can reach a wave operation after a discard. A discard only turns it into a
+// helper, and wave operations leave helpers out. So a loop that waits for a wave operation can
+// then run forever.
+bool waves_follow_discard(std::span<const std::byte> spirv)
+{
+    std::vector<std::uint32_t> words(spirv.size() / sizeof(std::uint32_t));
+    std::memcpy(words.data(), spirv.data(), words.size() * sizeof(std::uint32_t));
+    struct Block
+    {
+        std::vector<std::uint32_t> next;
+        bool wave = false;
+        bool discards = false;
+        bool wave_after_discard = false;
+    };
+    std::map<std::uint32_t, Block> blocks;
+    Block* block = nullptr;
+    bool calls = false;
+    for (std::size_t index = 5; index < words.size() && words[index] >> 16U != 0;
+         index += words[index] >> 16U)
+    {
+        const std::uint32_t opcode = words[index] & 0xffffU;
+        const std::uint32_t word_count = words[index] >> 16U;
+        const auto word = [&](std::size_t place) { return words[index + place]; };
+        if (opcode == 248U) // OpLabel
+            block = &blocks[word(1)];
+        else if (opcode == 249U) // OpBranch
+            block->next = {word(1)};
+        else if (opcode == 250U) // OpBranchConditional
+            block->next = {word(2), word(3)};
+        else if (opcode == 251U) // OpSwitch with 32-bit cases
+        {
+            block->next = {word(2)};
+            for (std::uint32_t place = 4; place < word_count; place += 2)
+                block->next.push_back(word(place));
+        }
+        else if (opcode == 57U) // OpFunctionCall
+            calls = true;
+        else if (opcode == 5380U) // OpDemoteToHelperInvocation
+            block->discards = true;
+        else if (opcode >= 333U && opcode <= 366U) // OpGroupNonUniform*
+        {
+            block->wave = true;
+            block->wave_after_discard |= block->discards;
+        }
+    }
+    for (const auto& [label, start] : blocks)
+    {
+        if (!start.discards)
+            continue;
+        std::set<std::uint32_t> seen;
+        std::vector<std::uint32_t> open = start.next;
+        bool found = start.wave_after_discard || calls;
+        while (!open.empty() && !found)
+        {
+            const std::uint32_t next = open.back();
+            open.pop_back();
+            if (!seen.insert(next).second)
+                continue;
+            found = blocks[next].wave;
+            open.insert(open.end(), blocks[next].next.begin(), blocks[next].next.end());
+        }
+        if (found)
+            return true;
+    }
+    return false;
+}
+
 // Texture reads that take a texture or a sampler from a table at an index that is no
 // constant, and do not have the decoration for one that differs between the pixels of a
 // thread. Without it, a GPU may read all of them from the texture of one pixel.
@@ -918,6 +985,18 @@ bool compiles_json_driven_gameplay_abi_matrix()
             "both passes of the near solids must give the same positions"))
     {
         return false;
+    }
+    for (const R5RenderGraphShaderArtifact& artifact : artifacts)
+    {
+        for (const R5RenderGraphShaderStageArtifact& stage : artifact.stages)
+        {
+            if (!expect(stage.stage != R5ShaderStage::Fragment || !waves_follow_discard(stage.spirv),
+                    "a pixel must not reach a wave operation after a discard"))
+            {
+                std::cerr << artifact.node_id << '\n';
+                return false;
+            }
+        }
     }
     // With a discard in the shader, the GPU can write the depth only after it.
     const auto* far_leaves = artifact_for(artifacts, "gameplay_far_leaves");

@@ -51,6 +51,9 @@ void a_side_without_a_partner_has_no_pairs()
     refused(std::array<std::uint16_t, 9>{0, 1, 2, 6, 5, 4, 1, 2, 3}, places, "a triangle too many was ignored");
     refused(std::array<std::uint16_t, 6>{0, 1, 2, 9, 5, 4}, places, "a vertex outside the mesh was read");
     refused(std::array<std::uint16_t, 0>{}, places, "a mesh without triangles has copies");
+    // Two whole triangles, which are a pair, and a part of a third one.
+    refused(std::array<std::uint16_t, 7>{0, 1, 2, 6, 5, 4, 0}, places, "one index too many was ignored");
+    refused(std::array<std::uint16_t, 8>{0, 1, 2, 6, 5, 4, 0, 1}, places, "two indices too many were ignored");
     // The texture or the stiffness of one corner differs.
     constexpr std::array<std::uint32_t, 8> other = {0, 1, 2, 3, 0, 1, 4, 3};
     refused(std::array<std::uint16_t, 6>{0, 1, 2, 6, 5, 4}, other, "a partner that looks different was accepted");
