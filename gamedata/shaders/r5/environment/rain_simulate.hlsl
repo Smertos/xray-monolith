@@ -156,19 +156,20 @@ void cs_rain_simulate(uint3 dispatchThread : SV_DispatchThreadID)
 
     float deltaTime = min(max(frame.timeAndFrame.y, 0.0), 0.05);
     R5RainDropRecord drop = drops[index];
-    if (!rainActive)
+    bool validDrop = rainActive && drop.epoch == frame.rainSimulation.x &&
+        drop.positionAndLifetime.w > 0.0 &&
+        drop.positionAndLifetime.w <= 1.5 &&
+        drop.previousAndSpeed.w >= 20.0 &&
+        drop.previousAndSpeed.w <= 80.0 &&
+        all(abs(drop.positionAndLifetime.xyz - frame.cameraPosition.xyz) < 128.0);
+    // When the rain gets lighter, R4 lets the drops fall to their end.
+    if (!validDrop && index >= activeDrops)
     {
         drop.positionAndLifetime.w = 0.0;
         drop.directionAndState.w = 0.0;
         drops[index] = drop;
         return;
     }
-    bool validDrop = drop.epoch == frame.rainSimulation.x &&
-        drop.positionAndLifetime.w > 0.0 &&
-        drop.positionAndLifetime.w <= 1.0 &&
-        drop.previousAndSpeed.w >= 20.0 &&
-        drop.previousAndSpeed.w <= 80.0 &&
-        all(abs(drop.positionAndLifetime.xyz - frame.cameraPosition.xyz) < 128.0);
     if (!validDrop)
         r5_spawn_drop(index, frame, drop);
     drop.previousAndSpeed.xyz = drop.positionAndLifetime.xyz;
