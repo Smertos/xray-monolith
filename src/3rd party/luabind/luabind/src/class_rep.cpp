@@ -347,6 +347,7 @@ bool luabind::detail::class_rep::settable(lua_State* L)
 		lua_newtable(L);
 		lua_pushvalue(L, -1);
 		tbl.set(L);
+		obj->set_finalizer(L, 1);
 	}
 	else
 	{

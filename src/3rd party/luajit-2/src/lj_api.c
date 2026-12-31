@@ -701,6 +701,25 @@ LUA_API void *lua_newuserdata(lua_State *L, size_t size)
   return uddata(ud);
 }
 
+LUA_API void lua_setfinalizer(lua_State *L, int idx, int on)
+{
+  cTValue *o = index2adr(L, idx);
+  GCudata *ud;
+  api_check(L, tvisudata(o));
+  ud = udataV(o);
+  if (!on) {
+    /* If the finalizer has run or is about to, there is nothing to switch off. */
+    if (!(ud->marked & LJ_GC_FINALIZED))
+      ud->nofinalizer = 1;
+  } else if (ud->nofinalizer) {
+    /* Without a finalizer it can count as finalized already, and another finalizer
+    ** can bring it back. Its own one has not run yet.
+    */
+    ud->marked &= (uint8_t)~LJ_GC_FINALIZED;
+    ud->nofinalizer = 0;
+  }
+}
+
 LUA_API void lua_concat(lua_State *L, int n)
 {
   api_checknelems(L, n);

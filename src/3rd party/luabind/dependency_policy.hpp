@@ -41,6 +41,7 @@ namespace luabind { namespace detail
 			assert((nurse != 0) && "internal error, please report"); // internal error
 
 			nurse->add_dependency(L, patient);
+			nurse->set_finalizer(L, nurse_index);
 		}
 	};
 

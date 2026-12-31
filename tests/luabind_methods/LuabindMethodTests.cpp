@@ -3,6 +3,7 @@
 #include "lua.hpp"
 #include <luabind/luabind.hpp>
 #include <luabind/adopt_policy.hpp>
+#include <luabind/dependency_policy.hpp>
 #include <luabind/iterator_policy.hpp>
 #include <luabind/operator.hpp>
 #include <luabind/out_value_policy.hpp>
@@ -149,6 +150,7 @@ struct Values : Padding, Counter
     Point& return_reference() { return point; }
     const Point& return_const_reference() const { return point; }
     Point* return_pointer() { return &point; }
+    Point* depend(Counter*) { return &point; }
     const Point* return_const_pointer() const { return &point; }
     Point* return_null() { return nullptr; }
     Color return_color(Color c) const { return c == red ? green : red; }
@@ -410,6 +412,123 @@ bool functor_errors_are_reported_once(lua_State* L)
 #endif
 }
 
+// Most objects of the game scripts only point to an engine object. The collector does not
+// call their finalizer, until they hold something that must be released.
+const char* const pointer_script = R"(
+    local v = Values()
+
+    -- One collection frees an object without a finalizer, and a finalizer delays that.
+    local function left_after_one_collection(make)
+        for i = 1, 5 do collectgarbage() end
+        local before = collectgarbage('count')
+        collectgarbage('stop')
+        for i = 1, 2000 do make() end
+        collectgarbage()
+        return collectgarbage('count') - before
+    end
+    for _, name in ipairs{ 'return_pointer', 'return_const_pointer', 'return_reference', 'return_const_reference' } do
+        assert(left_after_one_collection(function() return v[name](v) end) < 20, name)
+    end
+    assert(left_after_one_collection(function() return v:return_value() end) > 100)
+    assert(left_after_one_collection(function() v:return_pointer().extra = 1 end) > 100)
+    local pointer = v:return_pointer()
+    assert(pointer.x and pointer == v:return_pointer() and (pointer + pointer).x == 2 * pointer.x)
+
+    -- The saved games of the stock scripts need this: a hook for one object is there for all.
+    getmetatable(Point()).__persist = 'hook'
+    assert(getmetatable(v:return_pointer()).__persist == 'hook' and getmetatable(v:return_const_reference()).__persist == 'hook')
+
+    -- a member that only this object has
+    local weak = setmetatable({}, { __mode = 'v' })
+    local function collected() for i = 1, 3 do collectgarbage() end return next(weak) == nil end
+    do
+        local pointer = v:return_pointer()
+        weak[1] = { 'member' }
+        pointer.extra = weak[1]
+        assert(not collected() and pointer.extra[1] == 'member')
+    end
+    pointer = nil
+    assert(collected(), 'a pointer does not release its members')
+
+    -- an object that must live as long as the pointer
+    do
+        local other = Counter()
+        weak[1] = other
+        local pointer = v:depend(other)
+        other = nil
+        assert(not collected() and pointer.x)
+    end
+    assert(collected(), 'a pointer does not release its dependency')
+)";
+
+int finalized_pointers = 0;
+int finalize_pointer(lua_State*) { ++finalized_pointers; return 0; }
+
+// A dying object leads to a dead one without a finalizer, brings it back and gives it
+// something to release. Then its finalizer has to run, and only once.
+bool a_pointer_can_come_back()
+{
+    bool ok = true;
+    for (const char* end : {"later", "at the end of the state", "held by its first finalizer"})
+    {
+        lua_State* L = luaL_newstate();
+        luaL_openlibs(L);
+        finalized_pointers = 0;
+        lua_register(L, "pointer", [](lua_State* state) {
+            lua_newuserdata(state, 8);
+            lua_newtable(state);
+            lua_pushcfunction(state, &finalize_pointer);
+            lua_setfield(state, -2, "__gc");
+            lua_setmetatable(state, -2);
+            lua_setfinalizer(state, -1, 0);
+            return 1;
+        });
+        lua_register(L, "needs_finalizer", [](lua_State* state) { lua_setfinalizer(state, 1, 1); return 0; });
+        lua_register(L, "object", [](lua_State* state) {
+            lua_newuserdata(state, 8);
+            lua_newtable(state);
+            lua_pushvalue(state, 1);
+            lua_setfield(state, -2, "__gc");
+            lua_setmetatable(state, -2);
+            return 1;
+        });
+        lua_pushstring(L, end);
+        lua_setglobal(L, "stage");
+        const char* const text = "collectgarbage() collectgarbage('stop')\n"
+            "weak = setmetatable({}, { __mode = 'v' })\n"
+            "do local p = pointer() weak[1] = p\n"
+            "   object(function() seen = weak[1] ~= nil needs_finalizer(p) kept = p end) end\n"
+            "if stage == 'at the end of the state' then return end\n"
+            "collectgarbage() assert(kept and not seen, 'the finalizer did not run, or a weak table kept a dead object')\n"
+            "collectgarbage() collectgarbage()\n"
+            "if stage == 'later' then kept = nil collectgarbage() collectgarbage() collectgarbage() end";
+        if (luaL_dostring(L, text))
+            ok &= check(false, lua_tostring(L, -1));
+        ok &= check(finalized_pointers == (std::strcmp(end, "later") == 0 ? 1 : 0), "the finalizer runs at the wrong time");
+        lua_close(L);
+        ok &= check(finalized_pointers == 1, end);
+    }
+
+    // Switching it off and on again must not let a finalizer run twice.
+    lua_State* L = luaL_newstate();
+    finalized_pointers = 0;
+    lua_newuserdata(L, 8);
+    lua_newtable(L);
+    lua_pushcfunction(L, [](lua_State* state) {
+        lua_setfinalizer(state, 1, 0);
+        lua_setfinalizer(state, 1, 1);
+        return finalize_pointer(state);
+    });
+    lua_setfield(L, -2, "__gc");
+    lua_setmetatable(L, -2);
+    lua_pop(L, 1);
+    for (int collection = 0; collection != 3; ++collection)
+        lua_gc(L, LUA_GCCOLLECT, 0);
+    lua_close(L);
+    ok &= check(finalized_pointers == 1, "a finalizer that was switched off and on runs twice");
+    return ok;
+}
+
 // luabind remembers where it found a class. This must not outlive the state, and a
 // class can be registered after the first search for it.
 bool classes_belong_to_their_state()
@@ -494,6 +613,7 @@ int main()
             .def("return_reference", &Values::return_reference)
             .def("return_const_reference", &Values::return_const_reference)
             .def("return_pointer", &Values::return_pointer)
+            .def("depend", &Values::depend, dependency<0, 2>())
             .def("return_const_pointer", &Values::return_const_pointer)
             .def("return_null", &Values::return_null)
             .def("return_color", &Values::return_color)
@@ -550,7 +670,7 @@ int main()
     ];
     set_error_callback_not_crash(&count_callback);
 
-    for (const char* text : {script, value_script, iterator_script})
+    for (const char* text : {script, value_script, iterator_script, pointer_script})
     {
         if (luaL_loadbuffer(L, text, std::strlen(text), "@test.lua") || lua_pcall(L, 0, 0, 0))
         {
@@ -561,5 +681,6 @@ int main()
     bool ok = functor_errors_are_reported_once(L);
     lua_close(L);
     ok &= classes_belong_to_their_state();
+    ok &= a_pointer_can_come_back();
     return ok ? 0 : 1;
 }

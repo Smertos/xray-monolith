@@ -124,6 +124,12 @@ namespace luabind { namespace detail
 		++m_dependency_cnt;
 	}
 
+	void object_rep::set_finalizer(lua_State* L, int self)
+	{
+		assert(lua_touserdata(L, self) == this);
+		lua_setfinalizer(L, self, 1);
+	}
+
 	int object_rep::garbage_collector(lua_State* L)
 	{
 		object_rep* obj = static_cast<object_rep*>(lua_touserdata(L, -1));

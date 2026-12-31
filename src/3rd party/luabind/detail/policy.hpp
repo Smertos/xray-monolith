@@ -658,6 +658,7 @@ namespace luabind { namespace detail
 			// set the meta table
 			detail::getref(L, crep->metatable_ref());
 			lua_setmetatable(L, -2);
+			lua_setfinalizer(L, -1, 0); // It owns nothing, see object_rep::set_finalizer.
 
 //			make_instance(L, ptr, (pointer_holder<T, T*>*)0);
 		}
@@ -900,6 +901,7 @@ namespace luabind { namespace detail
 			// set the meta table
 			detail::getref(L, crep->metatable_ref());
 			lua_setmetatable(L, -2);
+			lua_setfinalizer(L, -1, 0); // It owns nothing, see object_rep::set_finalizer.
 		}
 	};
 
@@ -968,6 +970,7 @@ namespace luabind { namespace detail
 			// set the meta table
 			detail::getref(L, crep->metatable_ref());
 			lua_setmetatable(L, -2);
+			lua_setfinalizer(L, -1, 0); // It owns nothing, see object_rep::set_finalizer.
 		}
 	};
 
@@ -1021,6 +1024,7 @@ namespace luabind { namespace detail
 			// set the meta table
 			detail::getref(L, crep->metatable_ref());
 			lua_setmetatable(L, -2);
+			lua_setfinalizer(L, -1, 0); // It owns nothing, see object_rep::set_finalizer.
 		}
 	};
 
