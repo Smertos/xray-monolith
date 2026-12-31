@@ -22,7 +22,50 @@ CSoundRender_Source* CSoundRender_Core::i_create_source(LPCSTR name)
 	CSoundRender_Source* S = xr_new<CSoundRender_Source>();
 	S->load(id);
 	s_sources.insert({id, S});
+	read_ahead(S);
 	return S;
+}
+
+void CSoundRender_Core::read_ahead(CSoundRender_Source* S)
+{
+	{
+		std::lock_guard lock(header_lock);
+		headers_to_read.push_back(S);
+		if (!header_thread.joinable())
+			header_thread = std::thread([this] { read_headers(); });
+	}
+	header_wake.notify_one();
+}
+
+void CSoundRender_Core::read_headers()
+{
+	thread_name("X-RAY Sound headers");
+	_initialize_cpu_thread();
+
+	std::unique_lock lock(header_lock);
+	for (;;)
+	{
+		header_wake.wait(lock, [this] { return header_stop || !headers_to_read.empty(); });
+		if (header_stop) return;
+		CSoundRender_Source* S = headers_to_read.front();
+		headers_to_read.pop_front();
+		lock.unlock();
+		S->need_header();
+		lock.lock();
+	}
+}
+
+void CSoundRender_Core::stop_reading_ahead()
+{
+	{
+		std::lock_guard lock(header_lock);
+		header_stop = true;
+		headers_to_read.clear();
+	}
+	header_wake.notify_one();
+	if (header_thread.joinable())
+		header_thread.join();
+	header_stop = false;
 }
 
 void CSoundRender_Core::i_destroy_source(CSoundRender_Source* S)
@@ -60,6 +103,7 @@ void CSoundRender_Core::i_create_all_sources()
 
 		CSoundRender_Source* S = new CSoundRender_Source();
 		S->load(id);
+		S->need_header();
 
 		lock.Enter();
 		s_sources.insert({ id, S });

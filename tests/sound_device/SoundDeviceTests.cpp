@@ -121,10 +121,11 @@ void require(bool condition, const char* message)
     std::_Exit(EXIT_FAILURE);
 }
 
-// Half a second of a tone
-void write_tone(const char* path)
+// Half a second of a tone, or a second at half the rate. With attributes, it carries
+// what the sound editor of the game writes into a file.
+void write_tone(const std::string& path, long rate = 44100, bool attributes = false)
 {
-    FILE* file = std::fopen(path, "wb");
+    FILE* file = std::fopen(path.c_str(), "wb");
     require(file != nullptr, "cannot write the sound");
     vorbis_info info;
     vorbis_comment comment;
@@ -134,8 +135,24 @@ void write_tone(const char* path)
     ogg_page page;
     ogg_packet packet, comment_packet, code_packet;
     vorbis_info_init(&info);
-    require(vorbis_encode_init_vbr(&info, 1, 44100, 0.1f) == 0, "cannot encode the sound");
+    require(vorbis_encode_init_vbr(&info, 1, rate, 0.1f) == 0, "cannot encode the sound");
     vorbis_comment_init(&comment);
+    struct
+    {
+        u32 version = 3;
+        float min_distance = 2.f, max_distance = 50.f, volume = 0.5f;
+        u32 type = 7;
+        float ai_distance = 33.f;
+    } values;
+    char* values_text = reinterpret_cast<char*>(&values);
+    int values_length = sizeof(values);
+    vorbis_comment written = comment;
+    if (attributes)
+    {
+        written.user_comments = &values_text;
+        written.comment_lengths = &values_length;
+        written.comments = 1;
+    }
     vorbis_analysis_init(&state, &info);
     vorbis_block_init(&state, &block);
     ogg_stream_init(&stream, 1);
@@ -144,7 +161,7 @@ void write_tone(const char* path)
         std::fwrite(page.body, 1, page.body_len, file);
     };
 
-    vorbis_analysis_headerout(&state, &comment, &packet, &comment_packet, &code_packet);
+    vorbis_analysis_headerout(&state, &written, &packet, &comment_packet, &code_packet);
     ogg_stream_packetin(&stream, &packet);
     ogg_stream_packetin(&stream, &comment_packet);
     ogg_stream_packetin(&stream, &code_packet);
@@ -255,6 +272,67 @@ void play_a_sound(ref_sound& tone)
     require(wait_for([&] { return !tone._feedback(); }, 2.f), "a sound did not end");
     require(heard > 0, "the AI did not hear a sound");
 }
+
+constexpr int many = 40;
+
+void write_sounds(const std::string& name)
+{
+    write_tone("./" + name + ".ogg");
+    write_tone("./$no_sound.ogg");
+    write_tone("./" + name + "_attributes.ogg", 44100, true);
+    write_tone("./" + name + "_rate.ogg", 22050);
+    for (int index = 0; index != many; ++index)
+        write_tone("./" + name + std::to_string(index) + ".ogg");
+}
+
+// A file is read when somebody needs what it says, or before that on another thread.
+void read_sounds(const std::string& name)
+{
+    const auto lasts = [](float seconds, float expected) { return seconds >= expected && seconds < expected + 0.2f; };
+    ref_sound all[many];
+    for (int index = 0; index != many; ++index)
+        all[index].create((name + std::to_string(index)).c_str(), st_Effect, 1);
+
+    // Nobody has read these when they are created, or the other thread is just doing it.
+    ref_sound sound, copy, played;
+    sound.create((name + "_attributes").c_str(), st_Effect, sg_SourceType);
+    copy.clone(sound, st_Effect, sg_SourceType);
+    played.clone(sound, st_Effect, 5);
+    played.play(nullptr);
+    require(played._feedback()->get_params()->max_ai_distance == 33.f, "the AI hears a sound at a wrong distance");
+    require(played._feedback()->get_params()->max_distance == 50.f, "a sound has a wrong distance");
+    require(played._g_type() == 5 && copy._g_type() == 7 && sound._g_type() == 7, "a sound has a wrong type");
+    require(lasts(copy.get_length_sec(), 0.5f), "a sound has a wrong length");
+    played.stop();
+    copy.clone(sound, st_Effect, sg_SourceType);
+    require(copy._g_type() == 7 && lasts(copy.get_length_sec(), 0.5f), "a copy differs from its sound");
+    copy.attach_tail((name + "0").c_str());
+    require(lasts(copy.get_length_sec(), 1.f), "a sound with a tail has a wrong length");
+    require(lasts(sound.get_length_sec(), 0.5f), "a tail changed another sound");
+
+    // Two threads need the same sounds, and a third one reads them.
+    float lengths[2][many];
+    const auto ask = [&](float* length) {
+        for (int index = 0; index != many; ++index)
+            length[index] = all[index]._handle()->length_sec();
+    };
+    std::thread other([&] { ask(lengths[0]); });
+    ask(lengths[1]);
+    other.join();
+    for (int index = 0; index != many; ++index)
+        require(lasts(lengths[0][index], 0.5f) && lengths[0][index] == lengths[1][index], "a thread got a wrong length");
+
+    const std::string missing = name + "_missing";
+    sound.create(missing.c_str(), st_Effect, 1);
+    require(log_lines(("! Can't find sound '" + missing).c_str()) == 1, "the log does not name a missing sound at once");
+    require(lasts(sound.get_length_sec(), 0.5f), "a missing sound has no substitute");
+
+    // The log tells that this file was read, though nobody asked for it.
+    const std::string rate = "! Warning: Invalid source rate";
+    sound.create((name + "_rate").c_str(), st_Effect, 1);
+    require(wait_for([&] { return log_lines(rate.c_str()) == 1; }, 5.f), "a sound was not read ahead");
+    require(sound.get_length_sec() == 0.f && log_lines(rate.c_str()) == 1, "a sound was read twice");
+}
 } // namespace sound_device_tests
 
 // SoundDeviceTests            devices come and go
@@ -268,7 +346,7 @@ int SoundDeviceTests(int argument_count, char** arguments)
     Core._initialize("sound_device", nullptr, FALSE);
     // The two tests may run at the same time.
     const std::string name = simulated ? "sound_device_tone" : "sound_no_driver_tone";
-    write_tone(("./" + name + ".ogg").c_str());
+    write_sounds(name);
     FS.append_path("$game_sounds$", "./", nullptr, FALSE);
     FS.append_path("$game_data$", "./sound_device_data/", nullptr, FALSE);
     FS.append_path("$level$", "./sound_device_level/", nullptr, FALSE);
@@ -281,6 +359,7 @@ int SoundDeviceTests(int argument_count, char** arguments)
     tone.create(name.c_str(), st_Effect, 1);
     play_a_sound(tone);
     require(log_lines("! SOUND: No usable sound device") == 1, "the log does not name the problem once");
+    read_sounds(name);
 
     if (simulated)
     {
@@ -385,6 +464,12 @@ int SoundDeviceTests(int argument_count, char** arguments)
     }
 
     tone.destroy();
+    // Quitting while sounds are being read
+    ref_sound late[many];
+    for (int index = 0; index != many; ++index)
+        late[index].create(("missing" + std::to_string(index)).c_str(), st_Effect, 1);
+    for (ref_sound& sound : late)
+        sound.destroy();
     CSound_manager_interface::_destroy();
     require(opened.empty(), "a device was not closed");
     std::puts("sound device: ok");

@@ -130,18 +130,27 @@ public:
 	CSound_source* handle; //!< Pointer to wave-source interface
 	CSound_emitter* feedback; //!< Pointer to emitter, automaticaly clears on emitter-stop
 	esound_type s_type;
-	int g_type; //!< Sound type, usually for AI
+	int g_type; //!< Sound type, usually for AI. sg_SourceType until take_header()
 	CObject* g_object; //!< Game object that emitts ref_sound
 	CSound_UserDataPtr g_userdata;
 	shared_str fn_attached [2];
 
+	// With the tails. Zero until take_header()
 	u32 dwBytesTotal;
 	float fTimeTotal;
+	bool has_header;
 public:
 	ref_sound_data();
 	ref_sound_data(LPCSTR fName, esound_type sound_type, int game_type);
 	virtual ~ref_sound_data();
-	float get_length_sec() const { return fTimeTotal; };
+	// A sound is created without reading its file. This takes what the file says and
+	// waits for the disk if nobody has read the file yet.
+	void take_header();
+	float get_length_sec()
+	{
+		take_header();
+		return fTimeTotal;
+	}
 };
 
 typedef resptr_core<ref_sound_data, resptr_base<ref_sound_data>> ref_sound_data_ptr;
@@ -176,6 +185,7 @@ public:
 	IC int _g_type()
 	{
 		VERIFY(_p);
+		_p->take_header();
 		return _p->g_type;
 	}
 
@@ -220,11 +230,12 @@ public:
 class XRSOUND_API CSound_source
 {
 public:
-	virtual float length_sec() const = 0;
-	virtual u32 game_type() const = 0;
+	// All but the name can wait for the disk.
+	virtual float length_sec() = 0;
+	virtual u32 game_type() = 0;
 	virtual LPCSTR file_name() const = 0;
-	virtual u16 channels_num() const = 0;
-	virtual u32 bytes_total() const = 0;
+	virtual u16 channels_num() = 0;
+	virtual u32 bytes_total() = 0;
 };
 
 /// definition (Sound Source)
@@ -436,6 +447,9 @@ IC ref_sound_data::ref_sound_data()
 	g_type = 0;
 	g_object = 0;
 	s_type = st_Effect;
+	dwBytesTotal = 0;
+	fTimeTotal = 0.f;
+	has_header = false;
 }
 
 IC ref_sound_data::ref_sound_data(LPCSTR fName, esound_type sound_type, int game_type)
@@ -444,6 +458,15 @@ IC ref_sound_data::ref_sound_data(LPCSTR fName, esound_type sound_type, int game
 }
 
 IC ref_sound_data::~ref_sound_data() { ::Sound->_destroy_data(*this); }
+
+IC void ref_sound_data::take_header()
+{
+	if (has_header || !handle) return;
+	dwBytesTotal = handle->bytes_total();
+	fTimeTotal = handle->length_sec();
+	if (g_type == sg_SourceType) g_type = handle->game_type();
+	has_header = true;
+}
 
 IC void ref_sound::create(LPCSTR name, esound_type sound_type, int game_type)
 {

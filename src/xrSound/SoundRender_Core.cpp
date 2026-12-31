@@ -93,6 +93,7 @@ extern xr_vector<u8> g_target_temp_data_16;
 void CSoundRender_Core::_clear()
 {
 	bReady = FALSE;
+	stop_reading_ahead();
 	cache.destroy();
 	env_unload();
 
@@ -287,6 +288,8 @@ void CSoundRender_Core::attach_tail(ref_sound& S, const char* fName)
 	S._p->fn_attached[idx] = fn;
 
 	CSoundRender_Source* s = SoundRender->i_create_source(fn);
+	s->prepare_to_play();
+	S._p->take_header();
 	S._p->dwBytesTotal += s->bytes_total();
 	S._p->fTimeTotal += s->length_sec();
 	if (S._feedback())
@@ -302,9 +305,10 @@ void CSoundRender_Core::clone(ref_sound& S, const ref_sound& from, esound_type s
 	S._p->handle = from._p->handle;
 	S._p->dwBytesTotal = from._p->dwBytesTotal;
 	S._p->fTimeTotal = from._p->fTimeTotal;
+	S._p->has_header = from._p->has_header;
 	S._p->fn_attached[0] = from._p->fn_attached[0];
 	S._p->fn_attached[1] = from._p->fn_attached[1];
-	S._p->g_type = (game_type == sg_SourceType) ? S._p->handle->game_type() : game_type;
+	S._p->g_type = (S._p->has_header && game_type == sg_SourceType) ? S._p->handle->game_type() : game_type;
 	S._p->s_type = sound_type;
 }
 
@@ -329,12 +333,14 @@ void CSoundRender_Core::play_no_feedback(ref_sound& S, CObject* O, u32 flags, fl
 {
 	if (!bPresent || (0 == S._handle())) return;
 	ref_sound_data_ptr orig = S._p;
+	orig->take_header();
 	S._p = xr_new<ref_sound_data>();
 	S._p->handle = orig->handle;
 	S._p->g_type = orig->g_type;
 	S._p->g_object = O;
 	S._p->dwBytesTotal = orig->dwBytesTotal;
 	S._p->fTimeTotal = orig->fTimeTotal;
+	S._p->has_header = true;
 	S._p->fn_attached[0] = orig->fn_attached[0];
 	S._p->fn_attached[1] = orig->fn_attached[1];
 
@@ -388,13 +394,14 @@ void CSoundRender_Core::_create_data(ref_sound_data& S, LPCSTR fName, esound_typ
 	xr_strcpy(fn, fName);
 	if (strext(fn)) *strext(fn) = 0;
 	S.handle = (CSound_source*)SoundRender->i_create_source(fn);
-	S.g_type = (game_type == sg_SourceType) ? S.handle->game_type() : game_type;
+	S.g_type = game_type;
 	S.s_type = sound_type;
 	S.feedback = 0;
 	S.g_object = 0;
 	S.g_userdata = 0;
-	S.dwBytesTotal = S.handle->bytes_total();
-	S.fTimeTotal = S.handle->length_sec();
+	S.dwBytesTotal = 0;
+	S.fTimeTotal = 0.f;
+	S.has_header = false;
 }
 
 void CSoundRender_Core::_destroy_data(ref_sound_data& S)
