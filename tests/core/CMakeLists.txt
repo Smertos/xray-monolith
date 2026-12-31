@@ -11,6 +11,7 @@ xray_add_test_group(xray_core_tests TESTS
     xray.freeze_detector ../freeze_detector/FreezeDetectorTests.cpp
     xray.shared_strings ../shared_strings/SharedStringTests.cpp
     xray.frustum_clip ../frustum_clip/FrustumClipTests.cpp
+    xray.random ../random/RandomTests.cpp
     xray.smart_cast ../smart_cast/SmartCastTests.cpp
     xray.frustum_culling ../frustum_culling/FrustumCullingTests.cpp
     xray.ppmd ../ppmd/PpmdTests.cpp
