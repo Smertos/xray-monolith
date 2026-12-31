@@ -8,7 +8,6 @@
 #include "R5RenderDeviceRender.h"
 #include "R5RenderInterface.h"
 #include "R5SkeletalVisual.h"
-#include "SkeletonMotions.h"
 #include "bone.h"
 #include "xrPhysics/xrPhysics.h"
 // Uses the export macro of xrPhysics.h.
@@ -360,12 +359,11 @@ void write_file(const fs::path& path, CMemoryWriter& content)
         .write(reinterpret_cast<const char*>(content.pointer()), content.size());
 }
 
-// The motions are the last part of a model that is read.
-void wait_for_motions(LPCSTR name)
+void wait_for_prepared(R5RenderInterface& render, LPCSTR name)
 {
-    for (int attempt = 0; attempt != 2000 && !g_pMotionsContainer->has(name); ++attempt)
+    for (int attempt = 0; attempt != 2000 && !render.has_prepared_model(name); ++attempt)
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    require(g_pMotionsContainer->has(name), "nobody prepared the model");
+    require(render.has_prepared_model(name), "nobody prepared the model");
 }
 
 void an_expected_model_needs_no_file_later()
@@ -376,11 +374,14 @@ void an_expected_model_needs_no_file_later()
     renderer.render.models_Expect("actors\\expected");
     renderer.render.models_Expect("actors\\missing");
     renderer.render.models_Expect("");
-    wait_for_motions("expected_motions.omf");
+    wait_for_prepared(renderer.render, "actors\\expected");
     // The engine stops if it cannot open a file that it knows.
     require(fs::remove("meshes/actors/expected.ogf"), "the model file does not exist");
+    require(fs::remove("meshes/expected_motions.omf"), "the motion file does not exist");
     IRenderVisual* const expected = renderer.render.model_Create("actors\\expected", nullptr);
     require(loaded && expected, "a model was not created");
+    require(!renderer.render.has_prepared_model("actors\\expected"),
+        "consumed model bytes were not freed");
     IKinematicsAnimated* const animated = expected->dcast_PKinematicsAnimated();
     require(animated && animated->ID_Cycle_Safe("rest").valid(), "the prepared model has no motions");
     require(animated->LL_PartID("body") == loaded->dcast_PKinematicsAnimated()->LL_PartID("body"),
@@ -402,9 +403,38 @@ void a_model_of_the_level_is_not_prepared()
     Renderer renderer;
     renderer.render.models_Expect("actors\\both");
     renderer.render.models_Expect("actors\\after");
-    wait_for_motions("after_motions.omf");
+    wait_for_prepared(renderer.render, "actors\\after");
+    require(!renderer.render.has_prepared_model("actors\\both"),
+        "a model of the level was prepared");
     IRenderVisual* const visual = renderer.render.model_Create("actors\\both", nullptr);
     require(visual && !visual->dcast_PKinematicsAnimated(), "the model of the level was not used");
+}
+
+void non_skeletal_and_broken_models_are_ignored_safely()
+{
+    Renderer renderer;
+    renderer.render.models_Expect("props\\static_box");
+    renderer.render.models_Expect("actors\\broken_mod");
+    renderer.render.models_Expect("actors\\after");
+    wait_for_prepared(renderer.render, "actors\\after");
+    require(!renderer.render.has_prepared_model("props\\static_box"),
+        "a non-skeletal model was kept in the prepared cache");
+}
+
+void level_unload_and_reset_clear_prepared_models()
+{
+    Renderer renderer;
+    renderer.render.models_Expect("actors\\after");
+    wait_for_prepared(renderer.render, "actors\\after");
+    renderer.render.level_Unload();
+    require(!renderer.render.has_prepared_model("actors\\after"),
+        "level_Unload did not clear prepared models");
+
+    renderer.render.models_Expect("actors\\after");
+    wait_for_prepared(renderer.render, "actors\\after");
+    renderer.render.reset_begin();
+    require(!renderer.render.has_prepared_model("actors\\after"),
+        "reset_begin did not clear prepared models");
 }
 
 void leaving_the_level_forgets_expected_models()
@@ -463,6 +493,28 @@ int R5ModelLifetimeTests(int, char**)
     write_model(level_model);
     write_file("level/actors/both.ogf", level_model);
 
+    // Non-skeletal model (MT_NORMAL) and a malformed mod model with broken nested
+    // #include + invalid .omf must never crash or linger in the prepared cache.
+    CMemoryWriter static_model;
+    const ogf_header static_header = model_header(MT_NORMAL);
+    static_model.open_chunk(OGF_HEADER);
+    static_model.w(&static_header, sizeof(static_header));
+    static_model.close_chunk();
+    write_file("meshes/props/static_box.ogf", static_model);
+
+    fs::create_directories("configs");
+    std::ofstream("configs/broken_outer.ltx", std::ios::binary) << "#include \"missing_nested.ltx\"\n";
+    std::ofstream("meshes/bad_motions.omf", std::ios::binary) << "BAD!";
+    CMemoryWriter broken_model;
+    write_model(broken_model, MT_SKELETON_ANIM);
+    broken_model.open_chunk(OGF_S_USERDATA);
+    broken_model.w_stringZ("#include \"broken_outer.ltx\"\n");
+    broken_model.close_chunk();
+    broken_model.open_chunk(OGF_S_MOTION_REFS);
+    broken_model.w_stringZ("bad_motions");
+    broken_model.close_chunk();
+    write_file("meshes/actors/broken_mod.ogf", broken_model);
+
     Core._initialize("r5_model_lifetime", nullptr, TRUE, "fsgame.ltx");
     a_physics_shell_may_outlive_its_model();
     a_reused_model_is_like_new();
@@ -473,6 +525,8 @@ int R5ModelLifetimeTests(int, char**)
     a_model_that_cannot_be_loaded_gets_a_replacement();
     an_expected_model_needs_no_file_later();
     a_model_of_the_level_is_not_prepared();
+    non_skeletal_and_broken_models_are_ignored_safely();
+    level_unload_and_reset_clear_prepared_models();
     leaving_the_level_forgets_expected_models();
     models_share_a_motion_file();
 

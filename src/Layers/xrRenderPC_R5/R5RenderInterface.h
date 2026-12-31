@@ -34,7 +34,6 @@ enum class WorldQueuePhase : std::uint8_t
 
 class ISpatial;
 
-class R5SkeletalVisual;
 class R5RenderInterface final : public IRender_interface
 {
 public:
@@ -91,6 +90,7 @@ public:
     void models_Expect(LPCSTR name) override;
     void models_Clear(BOOL) override;
     bool models_Exists(LPCSTR) override;
+    bool has_prepared_model(LPCSTR name) const;
     void TakeScreenshot(LPCSTR, Fvector2, DxEncoding) override;
     BOOL occ_visible(vis_data&) override;
     BOOL occ_visible(Fbox&) override;
@@ -177,7 +177,8 @@ protected:
 private:
     friend class R5ControlledRenderable;
     friend class R5RenderVisual;
-    struct PreparedModel;
+    friend class R5SkeletalVisual;
+    struct PreparedModelFiles;
 
     bool abort_world_queue() noexcept;
     void fail_world_collection() noexcept;
@@ -206,14 +207,10 @@ private:
     void collect_grass() noexcept;
     bool finish_grass(std::size_t maximum_shadows) noexcept;
     R5RenderVisual* load_visual(LPCSTR name, IReader& reader, bool level_visual) noexcept;
-    // Runs beside the main thread. Leaves unusual models to create_model.
-    PreparedModel prepare_model(const std::string& name,
-        xray::render::r5::GeometryOwnerToken owner_token) noexcept;
-    R5SkeletalVisual* publish_model(PreparedModel model);
-    // Takes over at most one model that was prepared, with its materials and meshes.
-    void connect_prepared_model();
-    bool add_model_prototype(const std::string& canonical_name, R5RenderVisual* prototype);
-    void load_surface(const xray::render::r5::SkeletalSourceGeometryRecord& source);
+    // Runs on a worker thread: reads and unpacks .ogf, .omf, and .thm bytes only.
+    PreparedModelFiles prepare_model_files(const std::string& name) noexcept;
+    std::vector<u8> take_prepared_motion(LPCSTR reference);
+    void clear_prepared_models();
     // Returns null if the model cannot be loaded.
     R5RenderVisual* create_model(LPCSTR name, IReader* data);
     // A model that the game can use instead of one that cannot be loaded.

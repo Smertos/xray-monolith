@@ -442,7 +442,7 @@ std::unique_ptr<R5SkeletalVisual> R5SkeletalVisual::Load(
         if (!visual->belongs_to(owner, owner_token))
             return {};
         reader.rewind();
-        if (visual->load(name, reader))
+        if (visual->load(owner, name, reader))
             return visual;
         if (type != MT_SKELETON_ANIM)
             return {};
@@ -452,7 +452,7 @@ std::unique_ptr<R5SkeletalVisual> R5SkeletalVisual::Load(
         visual = std::unique_ptr<R5SkeletalVisual>(
             new R5SkeletalVisual(owner, owner_token, MT_SKELETON_RIGID, bounds));
         reader.rewind();
-        if (!visual->load(name, reader))
+        if (!visual->load(owner, name, reader))
             return {};
         Msg("! R5 found no motions for the model '%s', so it does not move", name);
         return visual;
@@ -543,7 +543,7 @@ void R5SkeletalVisual::restore_spawn_state()
         reset_skeleton();
 }
 
-bool R5SkeletalVisual::load(LPCSTR name, IReader& reader)
+bool R5SkeletalVisual::load(R5RenderInterface& owner, LPCSTR name, IReader& reader)
 {
     model_name_ = name ? name : "<R5 skeletal visual>";
     has_skeleton_ = reader.find_chunk(OGF_S_BONE_NAMES) != 0;
@@ -564,7 +564,7 @@ bool R5SkeletalVisual::load(LPCSTR name, IReader& reader)
         return false;
     if (!load_geometry(reader))
         return false;
-    if (getType() == MT_SKELETON_ANIM && !load_motions(name, reader))
+    if (getType() == MT_SKELETON_ANIM && !load_motions(owner, name, reader))
         return false;
 
     reset_skeleton();
@@ -887,7 +887,7 @@ bool R5SkeletalVisual::load_geometry(IReader& reader)
     return true;
 }
 
-bool R5SkeletalVisual::load_motions(LPCSTR name, IReader& reader)
+bool R5SkeletalVisual::load_motions(R5RenderInterface& owner, LPCSTR name, IReader& reader)
 {
     std::vector<MotionsSlot> slots;
     // Another model may have loaded the file with other bones. A bone without
@@ -907,14 +907,30 @@ bool R5SkeletalVisual::load_motions(LPCSTR name, IReader& reader)
         // Models share their motions. Unpacking the file of a character again
         // takes longer than the rest of its model.
         const bool loaded = g_pMotionsContainer->has(reference);
+        std::vector<u8> prepared;
         IReader* motion_reader = nullptr;
-        if (!loaded &&
-            (FS.exist(path, "$level$", reference) || FS.exist(path, "$game_meshes$", reference)))
-            motion_reader = FS.r_open(path);
-        const bool created = (loaded || motion_reader) &&
-            slot.motions.create(reference, motion_reader, &bones_);
-        if (motion_reader)
-            FS.r_close(motion_reader);
+        bool created = false;
+        if (loaded)
+        {
+            created = slot.motions.create(reference, nullptr, &bones_);
+        }
+        else
+        {
+            prepared = owner.take_prepared_motion(reference);
+            if (!prepared.empty())
+            {
+                IReader memory_reader(prepared.data(), static_cast<int>(prepared.size()));
+                created = slot.motions.create(reference, &memory_reader, &bones_);
+            }
+            else if (FS.exist(path, "$level$", reference) ||
+                     FS.exist(path, "$game_meshes$", reference))
+            {
+                motion_reader = FS.r_open(path);
+                created = motion_reader && slot.motions.create(reference, motion_reader, &bones_);
+                if (motion_reader)
+                    FS.r_close(motion_reader);
+            }
+        }
         if (created)
             add_slot(std::move(slot));
         else
@@ -972,14 +988,9 @@ bool R5SkeletalVisual::load_motions(LPCSTR name, IReader& reader)
     partition_ = slots.front().motions.partition();
     if (!partition_)
         return false;
+    partition_->load(this, name ? name : model_name_.c_str());
     motions_ = std::move(slots);
     return true;
-}
-
-void R5SkeletalVisual::load_partition()
-{
-    if (partition_)
-        partition_->load(this, model_name_.c_str());
 }
 
 void R5SkeletalVisual::build_bone_matrix(const CBoneData& bone, CBoneInstance& instance,

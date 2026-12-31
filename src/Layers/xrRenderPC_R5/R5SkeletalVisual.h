@@ -213,9 +213,6 @@ class R5SkeletalVisual : public R5RenderVisual, public IKinematics
     const CPartition& partitions() const;
     float get_animation_length(MotionID motion);
 
-    // Reads which bones belong to which part of the body. Only on the main thread,
-    // because all models with the same motions share the result.
-    void load_partition();
     const std::vector<xray::render::r5::SkeletalSourceGeometryRecord>& source_geometry()
         const noexcept;
     const shared_str& model_identity() const noexcept;
@@ -252,12 +249,12 @@ class R5SkeletalVisual : public R5RenderVisual, public IKinematics
 
     // Puts bones, blends and callbacks into the state of a newly created model.
     void reset_skeleton();
-    bool load(LPCSTR name, IReader& reader);
+    bool load(R5RenderInterface& owner, LPCSTR name, IReader& reader);
     bool load_bones(IReader& reader);
     bool load_geometry(IReader& reader);
     bool load_geometry_record(IReader& reader,
         xray::render::r5::SkeletalSourceGeometryRecord& record);
-    bool load_motions(LPCSTR name, IReader& reader);
+    bool load_motions(R5RenderInterface& owner, LPCSTR name, IReader& reader);
     void build_bone_matrix(const CBoneData& bone, CBoneInstance& instance, const Fmatrix& parent,
         u8 channel_mask);
     bool collect_keys(u16 bone, u8 channel_mask, SKeyTable& keys);

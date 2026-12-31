@@ -255,35 +255,31 @@ motions_container::~motions_container()
 
 bool motions_container::has(shared_str key)
 {
-	xrCriticalSectionGuard guard(lock);
 	return (container.find(key) != container.end());
 }
 
 motions_value* motions_container::dock(shared_str key, IReader* data, vecBones* bones)
 {
+	motions_value* result = 0;
+	SharedMotionsMapIt I = container.find(key);
+	if (I != container.end()) result = I->second;
+	if (0 == result)
 	{
-		xrCriticalSectionGuard guard(lock);
-		SharedMotionsMapIt I = container.find(key);
-		if (I != container.end()) return I->second;
+		// loading motions
+		VERIFY(data);
+		result = xr_new<motions_value>();
+		result->m_dwReference = 0;
+		BOOL bres = result->load(key.c_str(), data, bones);
+		if (bres)
+			container.insert(mk_pair(key, result));
+		else
+			xr_delete(result);
 	}
-	// Without the lock, because a file of a character takes many milliseconds.
-	VERIFY(data);
-	motions_value* result = xr_new<motions_value>();
-	result->m_dwReference = 0;
-	if (!result->load(key.c_str(), data, bones))
-	{
-		xr_delete(result);
-		return result;
-	}
-	xrCriticalSectionGuard guard(lock);
-	const auto [entry, inserted] = container.insert(mk_pair(key, result));
-	if (!inserted) xr_delete(result); // Another thread was faster.
-	return entry->second;
+	return result;
 }
 
 void motions_container::clean(bool force_destroy)
 {
-	xrCriticalSectionGuard guard(lock);
 	SharedMotionsMapIt it = container.begin();
 	SharedMotionsMapIt _E = container.end();
 	if (force_destroy)
@@ -318,7 +314,6 @@ void motions_container::clean(bool force_destroy)
 
 void motions_container::dump()
 {
-	xrCriticalSectionGuard guard(lock);
 	SharedMotionsMapIt it = container.begin();
 	SharedMotionsMapIt _E = container.end();
 	Log("--- motion container --- begin:");
@@ -326,7 +321,7 @@ void motions_container::dump()
 	for (u32 k = 0; it != _E; k++, it++)
 	{
 		sz += it->second->mem_usage();
-		Msg("#%3d: [%3d/%5d Kb] - %s", k, it->second->m_dwReference.load(), it->second->mem_usage() / 1024, it->first.c_str());
+		Msg("#%3d: [%3d/%5d Kb] - %s", k, it->second->m_dwReference, it->second->mem_usage() / 1024, it->first.c_str());
 	}
 	Msg("--- items: %d, mem usage: %d Kb ", container.size(), sz / 1024);
 	Log("--- motion container --- end.");

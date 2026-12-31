@@ -214,7 +214,7 @@ struct ENGINE_API motions_value
 	accel_map m_cycle; // motion data itself (shared)
 	accel_map m_fx; // motion data itself (shared)
 	CPartition m_partition; // partition
-	xr_atomic_u32 m_dwReference;
+	u32 m_dwReference;
 	BoneMotionMap m_motions;
 	MotionDefVec m_mdefs;
 
@@ -236,10 +236,8 @@ struct ENGINE_API motions_value
 	}
 };
 
-// Any thread can load motions. Cleaning needs all of them to be idle.
 class ENGINE_API motions_container
 {
-	xrCriticalSection lock;
 	DEFINE_MAP(shared_str, motions_value*, SharedMotionsMap, SharedMotionsMapIt);
 	SharedMotionsMap container;
 public:
@@ -263,7 +261,7 @@ protected:
 	{
 		if (0 == p_) return;
 		p_->m_dwReference--;
-		p_ = 0;
+		if (0 == p_->m_dwReference) p_ = 0;
 	}
 
 public:
