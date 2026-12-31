@@ -11,6 +11,11 @@
 
 #pragma once
 
+#ifndef NO_XR_GAME
+#	include "GameObject.h"
+#	include "object_client.h"
+#endif
+
 #define TEMPLATE_SPECIALIZATION template <typename _unknown_type, bool _client_object>
 #define CSObjectItemSingle CObjectItemSingle<_unknown_type,_client_object>
 
@@ -45,7 +50,7 @@ IC CObjectItemSingle<_unknown_type, true>::CObjectItemSingle(const CLASS_ID& cls
 template <typename _unknown_type>
 ObjectFactory::CLIENT_BASE_CLASS* CObjectItemSingle<_unknown_type, true>::client_object() const
 {
-	return (xr_new<CLIENT_TYPE>()->_construct());
+	return (create_client_object<CLIENT_TYPE>());
 }
 
 template <typename _unknown_type>

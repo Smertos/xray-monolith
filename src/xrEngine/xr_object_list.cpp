@@ -283,30 +283,7 @@ void CObjectList::Update(bool bForce)
 	if (!destroy_queue.empty())
 	{
 		PROF_PHASE(DestroyObjects, "Destroy objects")
-		// Info
-		for (Objects::iterator oit = objects_active.begin(); oit != objects_active.end(); oit++)
-			for (int it = destroy_queue.size() - 1; it >= 0; it--)
-			{
-				(*oit)->net_Relcase(destroy_queue[it]);
-			}
-		for (Objects::iterator oit = objects_sleeping.begin(); oit != objects_sleeping.end(); oit++)
-			for (int it = destroy_queue.size() - 1; it >= 0; it--) (*oit)->net_Relcase(destroy_queue[it]);
-
-		for (int it = destroy_queue.size() - 1; it >= 0; it--) ::Sound->object_relcase(destroy_queue[it]);
-
-		RELCASE_CALLBACK_VEC::iterator It = m_relcase_callbacks.begin();
-		RELCASE_CALLBACK_VEC::iterator Ite = m_relcase_callbacks.end();
-		for (; It != Ite; ++It)
-		{
-			VERIFY(*(*It).m_ID == (It - m_relcase_callbacks.begin()));
-			Objects::iterator dIt = destroy_queue.begin();
-			Objects::iterator dIte = destroy_queue.end();
-			for (; dIt != dIte; ++dIt)
-			{
-				(*It).m_Callback(*dIt);
-				g_hud->net_Relcase(*dIt);
-			}
-		}
+		notify_relcase();
 
 		// Destroy
 		for (int it = destroy_queue.size() - 1; it >= 0; it--)
@@ -322,6 +299,33 @@ void CObjectList::Update(bool bForce)
 		}
 		destroy_queue.clear();
 	}
+}
+
+void CObjectList::notify_relcase()
+{
+	for (const Objects* objects : { &objects_active, &objects_sleeping })
+		for (CObject* object : *objects)
+			if (!object->ignores_net_relcase())
+				for (int it = destroy_queue.size() - 1; it >= 0; it--)
+					object->net_Relcase(destroy_queue[it]);
+
+	if (::Sound)
+		for (int it = destroy_queue.size() - 1; it >= 0; it--)
+			::Sound->object_relcase(destroy_queue[it]);
+
+	RELCASE_CALLBACK_VEC::iterator It = m_relcase_callbacks.begin();
+	RELCASE_CALLBACK_VEC::iterator Ite = m_relcase_callbacks.end();
+	for (; It != Ite; ++It)
+	{
+		VERIFY(*(*It).m_ID == (It - m_relcase_callbacks.begin()));
+		Objects::iterator dIt = destroy_queue.begin();
+		Objects::iterator dIte = destroy_queue.end();
+		for (; dIt != dIte; ++dIt)
+			(*It).m_Callback(*dIt);
+	}
+	if (g_hud)
+		for (CObject* object : destroy_queue)
+			g_hud->net_Relcase(object);
 }
 
 void CObjectList::net_Register(CObject* O)
