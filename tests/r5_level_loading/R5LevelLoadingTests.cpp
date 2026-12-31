@@ -1022,12 +1022,17 @@ void a_lamp_keeps_the_same_walls_from_everywhere(Renderer& renderer)
     const std::uint32_t near = kept_from(-3.f);
     const std::uint32_t as_picture = kept_from(-20.f);
     const std::uint32_t far = kept_from(-60.f);
+    // With this setting, the camera still sees the walls there, but without a shadow.
+    const int optimization = std::exchange(opt_static, 1);
+    const std::uint32_t seen = kept_from(-60.f);
+    opt_static = optimization;
     ps_r2_slight_fade = fade;
     lamp->set_active(false);
     renderer.render.light_destroy(lamp);
     renderer.render.level_Unload();
     require(near != 0 && as_picture == near, "a lamp forgets the wall of a distant thing with a picture");
     require(far == near, "a lamp forgets small walls that are far from the camera");
+    require(seen == near, "a lamp forgets small walls that the camera sees without a shadow");
 }
 
 // The bounds in the level files are those without wind. The trees stand 4 m behind the camera.
