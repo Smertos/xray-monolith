@@ -45,6 +45,55 @@ namespace luabind
 		lua_pop(L, 1);
 		return rep->ptr();
 	}
+
+	bool wrap_base::push_members(lua_State* L) const
+	{
+		m_self.get(L);
+		const auto rep = static_cast<detail::object_rep*>(lua_touserdata(L, -1));
+		if (!rep || !(rep->flags() & detail::object_rep::lua_class))
+		{
+			lua_pop(L, 1);
+			return false;
+		}
+		rep->crep()->get_table(L);
+		rep->get_lua_table().get(L);
+		lua_remove(L, -3); // self
+		return true;
+	}
+
+	void wrap_base::store_member(char const* name, lua_Number value) const
+	{
+		lua_State* L = m_self.state();
+		if (!push_members(L)) return;
+
+		// stack: members of the class, members of the object
+		lua_getfield(L, -1, name);
+		lua_getfield(L, -3, name);
+		const bool free = lua_isnil(L, -1) && lua_isnil(L, -2);
+		lua_pop(L, 2);
+		if (free)
+		{
+			lua_pushnumber(L, value);
+			lua_setfield(L, -2, name);
+		}
+		lua_pop(L, 2);
+	}
+
+	void wrap_base::drop_member(char const* name, lua_Number value) const
+	{
+		lua_State* L = m_self.state();
+		if (!push_members(L)) return;
+
+		lua_getfield(L, -1, name);
+		const bool stored = lua_type(L, -1) == LUA_TNUMBER && lua_tonumber(L, -1) == value;
+		lua_pop(L, 1);
+		if (stored)
+		{
+			lua_pushnil(L);
+			lua_setfield(L, -2, name);
+		}
+		lua_pop(L, 2);
+	}
 }
 
 namespace luabind { namespace detail

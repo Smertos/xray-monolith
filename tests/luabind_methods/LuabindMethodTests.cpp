@@ -210,6 +210,14 @@ struct ShapeWrapper : Shape, luabind::wrap_base
     void rename(const char* value) override { luabind::call_member<void>(this, "rename", value); }
     static void rename_static(Shape* self, const char* value) { self->Shape::rename(value); }
 };
+void store_sides(Shape* shape, int value)
+{
+    if (const auto script = dynamic_cast<const luabind::wrap_base*>(shape)) script->store_member("sides", value);
+}
+void drop_sides(Shape* shape, int value)
+{
+    if (const auto script = dynamic_cast<const luabind::wrap_base*>(shape)) script->drop_member("sides", value);
+}
 int area_of(Shape* shape) { shape->rename("renamed"); return shape->area(2, Point(5, 6)) + int(shape->name.size()); }
 
 // Covers each way of passing and returning a value, the choice between
@@ -461,6 +469,31 @@ const char* const pointer_script = R"(
     assert(collected(), 'a pointer does not release its dependency')
 )";
 
+// The engine can store a number in an object of a script class. Scripts find it before the
+// property of that name, but a value of the object or its class goes first.
+const char* const stored_number_script = R"(
+    class "Square" (Shape)
+    function Square:__init() super(4, "square") self.own = 1 end
+    local a, b = Square(), Square()
+    store_sides(a, 6)
+    assert(a.sides == 6 and a.own == 1 and b.sides == 4)
+    drop_sides(a, 5)
+    assert(a.sides == 6)
+    drop_sides(a, 6)
+    assert(a.sides == 4 and a.own == 1)
+
+    Square.sides = 9
+    store_sides(a, 6)
+    assert(a.sides == 9)
+    Square.sides = nil
+    assert(a.sides == 4)
+
+    local engine_object = Shape(5, "engine")
+    store_sides(engine_object, 6)
+    drop_sides(engine_object, 5)
+    assert(engine_object.sides == 5 and _G.sides == nil)
+)";
+
 int finalized_pointers = 0;
 int finalize_pointer(lua_State*) { ++finalized_pointers; return 0; }
 
@@ -657,7 +690,9 @@ int main()
         def("call_void", &call_void),
         def("call_global", &call_global, raw<1>()),
         def("call_object", &call_object),
-        def("area_of", &area_of)
+        def("area_of", &area_of),
+        def("store_sides", &store_sides),
+        def("drop_sides", &drop_sides)
     )];
     module(L)[
         class_<Lists>("Lists")
@@ -670,7 +705,7 @@ int main()
     ];
     set_error_callback_not_crash(&count_callback);
 
-    for (const char* text : {script, value_script, iterator_script, pointer_script})
+    for (const char* text : {script, value_script, stored_number_script, iterator_script, pointer_script})
     {
         if (luaL_loadbuffer(L, text, std::strlen(text), "@test.lua") || lua_pcall(L, 0, 0, 0))
         {

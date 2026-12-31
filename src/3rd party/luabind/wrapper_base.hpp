@@ -78,7 +78,15 @@ namespace luabind
 			return proxy_type(L, std::make_tuple(&args...));
 		}
 
+		// Keeps a number that does not change in the table of an object of a script class, where
+		// scripts find it first. A value that the script or its class has set stays.
+		LUABIND_API void store_member(char const* name, lua_Number value) const;
+		LUABIND_API void drop_member(char const* name, lua_Number value) const;
+
 	private:
+		// pushes the table of the object, or nothing if it is not an object of a script class
+		bool push_members(lua_State* L) const;
+
 		wrapped_self_t m_self;
 	};
 
