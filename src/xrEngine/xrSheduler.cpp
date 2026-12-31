@@ -283,6 +283,21 @@ void CSheduler::Unregister(ISheduled* A)
 	Registration.push_back(R);
 }
 
+void CSheduler::internal_RunDue()
+{
+	if (!m_some_due)
+		return;
+	m_some_due = false;
+	for (Item& item : Items)
+	{
+		if (!item.Object || !item.Object->shedule.b_due)
+			continue;
+		item.Object->shedule.b_due = FALSE;
+		item.dwTimeForExecute = _min(item.dwTimeForExecute, Device.dwTimeGlobal - 1);
+	}
+	std::make_heap(Items.begin(), Items.end());
+}
+
 void CSheduler::EnsureOrder(ISheduled* Before, ISheduled* After)
 {
 	VERIFY(Before->shedule.b_RT && After->shedule.b_RT);
@@ -480,6 +495,7 @@ void CSheduler::Update()
 	}
 
 	// Normal (sheduled)
+	internal_RunDue();
 	ProcessStep();
 	m_processing_now = false;
 #ifdef DEBUG_SCHEDULER

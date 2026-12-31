@@ -191,6 +191,8 @@ void CScriptBinder::set_object(CScriptBinderObject* object)
 		Msg					("* Core object %s is binded with the script object",smart_cast<CGameObject*>(this) ? *smart_cast<CGameObject*>(this)->cName() : "");
 #endif // _DEBUG
 		m_object = object;
+		if (CGameObject* const owner = smart_cast<CGameObject*>(this))
+			owner->wake_up();
 	}
 	else
 	{
@@ -200,20 +202,20 @@ void CScriptBinder::set_object(CScriptBinderObject* object)
 
 void CScriptBinder::shedule_Update(u32 time_delta)
 {
+	if (!m_object)
+		return;
+
 	PROF_EVENT("Lua: object update")
 #if defined(XRAY_FRAME_HISTORY)
 	const auto begin = xray::profiler::FrameHistory::Clock::now();
 #endif
-	if (m_object)
+	try
 	{
-		try
-		{
-			m_object->shedule_Update(time_delta);
-		}
-		catch (...)
-		{
-			clear();
-		}
+		m_object->shedule_Update(time_delta);
+	}
+	catch (...)
+	{
+		clear();
 	}
 #if defined(XRAY_FRAME_HISTORY)
 	const std::chrono::duration<double, std::milli> time = xray::profiler::FrameHistory::Clock::now() - begin;

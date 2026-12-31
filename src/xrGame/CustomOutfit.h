@@ -70,6 +70,7 @@ public:
 	u32 get_artefact_count() const;
 
 	virtual BOOL net_Spawn(CSE_Abstract* DC);
+	virtual bool updates_in_bag() const override { return CScriptBinder::object() != nullptr; }
 	virtual void net_Export(NET_Packet& P);
 	virtual void net_Import(NET_Packet& P);
 	void ApplySkinModel(CActor* pActor, bool bDress, bool bHUDOnly);

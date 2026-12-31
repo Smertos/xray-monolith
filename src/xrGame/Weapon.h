@@ -116,6 +116,10 @@ public:
 
 	virtual void UpdateCL() override;
 	virtual void shedule_Update(u32 dt) override;
+	virtual bool updates_in_bag() const override
+	{
+		return CScriptBinder::object() != nullptr || temperature > 0.f; // a hot silencer cools down
+	}
 
 	virtual void renderable_Render() override;
 	virtual void render_hud_mode() override;
