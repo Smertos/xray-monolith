@@ -1368,6 +1368,7 @@ struct R5RenderInterface::Impl
         MeshHandle mesh;
         std::shared_ptr<const SampledOpaqueMaterialRecord> material;
         std::uint32_t index_count = 0;
+        Fbox box = {};
         Fvector sphere_center = {};
         float sphere_radius = 0.f;
     };
@@ -2815,6 +2816,7 @@ bool R5RenderInterface::load_detail_resources() noexcept
                 continue;
             }
             resource.index_count = object->number_indices;
+            resource.box = object->bv_bb;
             resource.sphere_center = object->bv_sphere.P;
             resource.sphere_radius = object->bv_sphere.R;
         }
@@ -3074,7 +3076,9 @@ void R5RenderInterface::collect_grass() noexcept
                 {
                     m_impl->grass_batches.push_back({resource.mesh.slot,
                         resource.material->handle().slot, resource.index_count,
-                        static_cast<std::uint32_t>(count), wind, wave});
+                        static_cast<std::uint32_t>(count), wind, wave,
+                        {resource.box.min.x, resource.box.min.y, resource.box.min.z},
+                        {resource.box.max.x, resource.box.max.y, resource.box.max.z}});
                 }
             }
         }

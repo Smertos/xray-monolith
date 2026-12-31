@@ -13,6 +13,7 @@
     "r5/rendergraphs/nodes/gameplay_rigid.json",
     "r5/rendergraphs/nodes/gameplay_farthest_depths.json",
     "r5/rendergraphs/nodes/gameplay_cull_rest.json",
+    "r5/rendergraphs/nodes/gameplay_cull_grass.json",
     "r5/rendergraphs/nodes/gameplay_rigid_rest.json",
     "r5/rendergraphs/nodes/gameplay_leaf_order.json",
     "r5/rendergraphs/nodes/gameplay_near_leaf_depth.json",
