@@ -6140,7 +6140,9 @@ bool VulkanCore::process_sampled_image_streaming() noexcept
         texture.loading = state && state->residency != R5SampledImageResidency::Failed;
     }
     collect_retired_sampled_images(completed_value);
-    sampled_image_streaming_wake_.notify_one();
+    // The worker can wait for an upload to finish. Without a new one it sleeps.
+    if (!pending_texture_uploads_.empty())
+        sampled_image_streaming_wake_.notify_one();
     return true;
 }
 

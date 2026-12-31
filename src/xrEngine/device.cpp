@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "FreezeDetector.h"
+#include "FrameLimiter.h"
 #include <atomic>
 #include "../xrCDB/Frustum.h"
 #include "XR_IOConsole.h"
@@ -159,9 +160,7 @@ extern bool use_discord;
 extern Fvector4 ps_ssfx_grass_interactive;
 
 #ifdef ECO_RENDER
-std::chrono::high_resolution_clock::time_point tlastf = std::chrono::high_resolution_clock::now(), tcurrentf = std::
-	                                               chrono::high_resolution_clock::now();
-std::chrono::duration<float> time_span;
+static xray::FrameLimiter frame_limiter;
 ENGINE_API float refresh_rate = 0;
 #endif // ECO_RENDER
 
@@ -720,13 +719,7 @@ void CRenderDevice::on_idle()
 		else
 			rr = refresh_rate;
 
-		time_span = std::chrono::duration_cast<std::chrono::duration<float>>(tcurrentf - tlastf);
-		while (time_span.count() < rr)
-		{
-			tcurrentf = std::chrono::high_resolution_clock::now();
-			time_span = std::chrono::duration_cast<std::chrono::duration<float>>(tcurrentf - tlastf);
-		}
-		tlastf = std::chrono::high_resolution_clock::now();
+		frame_limiter.wait(std::chrono::duration<double>(rr));
 	}
 #endif // ECO_RENDER END
 	{
