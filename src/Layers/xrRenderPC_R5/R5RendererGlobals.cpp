@@ -13,6 +13,7 @@ extern int ps_r5_late_input;
 extern int ps_r5_pass_times;
 extern int ps_r5_swaying_lamp_shadows;
 extern int ps_r5_grass_near_first;
+extern int ps_r5_one_leaf_copy;
 extern int ps_r5_render_scale;
 extern int ps_r5_map_filters;
 extern float ps_particle_update_coeff;
@@ -278,6 +279,7 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "r5_pass_times", &ps_r5_pass_times, 0, 2);
     CMD4(CCC_Integer, "r5_swaying_lamp_shadows", &ps_r5_swaying_lamp_shadows, 0, 2);
     CMD4(CCC_Integer, "r5_grass_near_first", &ps_r5_grass_near_first, 0, 1);
+    CMD4(CCC_Integer, "r5_one_leaf_copy", &ps_r5_one_leaf_copy, 0, 1);
     CMD4(CCC_Integer, "r5_render_scale", &ps_r5_render_scale, 50, 100);
     CMD4(CCC_Integer, "r5_map_filters", &ps_r5_map_filters, 0, 77777);
     CMD4(CCC_Float, "r2_slight_fade", &ps_r2_slight_fade, .2f, 1.f);

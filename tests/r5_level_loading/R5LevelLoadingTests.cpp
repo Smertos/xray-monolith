@@ -49,6 +49,8 @@
 #include <utility>
 #include <vector>
 
+extern int ps_r5_one_leaf_copy;
+
 namespace r5_level_loading_tests
 {
 using namespace r5_test_game;
@@ -1230,17 +1232,22 @@ void leaves_in_the_wind_are_drawn_once(Renderer& renderer)
         look_from(renderer, -8.f);
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    std::uint32_t trees = 0;
-    std::uint64_t triangles = 0;
-    for (const auto& draw : look_from(renderer, -8.f))
-    {
-        if (draw.shader != "leaves\\test" || draw.texture != "tree")
-            continue;
-        trees += draw.count;
-        triangles += draw.triangles;
-    }
+    const auto leaves = [&](int one_copy) {
+        std::pair<std::uint32_t, std::uint64_t> count = {};
+        ps_r5_one_leaf_copy = one_copy;
+        for (const auto& draw : look_from(renderer, -8.f))
+        {
+            if (draw.shader != "leaves\\test" || draw.texture != "tree")
+                continue;
+            count.first += draw.count;
+            count.second += draw.triangles;
+        }
+        return count;
+    };
     // One side without a back, one of a leaf, one of a detail level, and all four of a leaf
     // that has three lights.
+    require(leaves(0) == std::pair(4u, std::uint64_t{1 + 2 + 2 + 4}), "a tree does not have the triangles of its file");
+    const auto [trees, triangles] = leaves(1);
     require(trees == 4 && triangles == 1 + 1 + 1 + 4,
         "four trees have " + std::to_string(triangles) + " triangles instead of 7");
     renderer.render.level_Unload();

@@ -98,6 +98,7 @@ float ps_r2_gloss_min = 0.0f;
 int ps_ssfx_gloss_method = 0;
 int ps_r5_swaying_lamp_shadows = 0;
 int ps_r5_grass_near_first = 1;
+int ps_r5_one_leaf_copy = 1;
 int ps_r5_late_input = 1;
 int ps_r5_pass_times = 1;
 int ps_r5_render_scale = 100;
@@ -1853,6 +1854,7 @@ struct R5RenderInterface::Impl
         const auto found = level_triangle_copies.find(std::tuple(index_buffer, slice.first_index, slice.index_count));
         if (found == level_triangle_copies.end())
             return;
+        slice.first_index_of_copies = slice.first_index;
         slice.first_index = found->second.first_index;
         slice.two_sided = found->second.two_sided;
         slice.has_copies = !slice.two_sided;
@@ -9894,6 +9896,14 @@ bool R5RenderInterface::collect_geometry(
                 m_impl->tree_lod_end);
             slice = visual.tree_lods_[xray::render::r5::r4_slide_window_index(
                 lod, visual.tree_lods_.size())];
+        }
+        if (slice.two_sided && ps_r5_one_leaf_copy == 0)
+        {
+            // As in the files. The detail levels have no halves.
+            slice.two_sided = false;
+            slice.has_copies = slice.first_index_of_copies == slice.first_index;
+            slice.first_index = slice.first_index_of_copies;
+            slice.index_count *= 2;
         }
         Impl::WorldDraw draw;
         WorldSubmission& submission = draw.submission;
