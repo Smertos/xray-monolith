@@ -6066,6 +6066,7 @@ void R5RenderInterface::prepare_local_lights()
             *std::ranges::find(views, tile.light_identity, &Impl::LocalLightView::identity);
         view.tile = tile;
         view.projection.read_share = xray::render::r5::r5_read_share(view.projection, tile.size);
+        view.projection.range = xray::render::r5::r5_caster_range(view.projection, tile.size);
     }
 }
 

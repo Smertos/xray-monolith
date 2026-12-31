@@ -365,6 +365,14 @@ int R5SpotShadowAtlasTests(int, char**)
         assert(!r5_sphere_visible(wide, {1.3f, 0.f, 1.f, .01f}));
         wide.read_share = 1.f;
         assert(r5_sphere_visible(wide, {1.3f, 0.f, 1.f, .01f}));
+        // In the corner of the view, but beyond the range of the light.
+        const float range = r5_caster_range(wide, size);
+        assert(range > wide.far_distance && range < wide.far_distance * 1.1f);
+        wide.range = range;
+        const float corner = range / std::sqrt(3.f);
+        assert(r5_sphere_visible(wide, {corner - .1f, corner - .1f, corner - .1f, .01f}));
+        assert(!r5_sphere_visible(wide, {corner + .1f, corner + .1f, corner + .1f, .01f}));
+        assert(r5_sphere_visible(wide, {corner + .1f, corner + .1f, corner + .1f, .2f}));
     }
 
     // The view of the light above sees +x only.
@@ -377,10 +385,10 @@ int R5SpotShadowAtlasTests(int, char**)
     assert(!r5_sphere_visible(view, {20.f, 0.f, 0.f, .5f}));
     assert(r5_sphere_visible(view, {-5.f, 0.f, 0.f, -1.f}));
 
-    // Views in all directions. A sphere with a point in the view is visible, and one that is
-    // clearly beside a side of it is not.
+    // Views in all directions. A sphere with a point in the view and in the range of the light
+    // is visible, and one that is clearly beside a side of the view or too far away is not.
     int inside = 0, beside = 0;
-    for (int index = 0; index != 40'000; ++index)
+    for (int index = 0; index != 80'000; ++index)
     {
         FrameLight turned = light;
         float length = 0.f;
@@ -421,15 +429,20 @@ int R5SpotShadowAtlasTests(int, char**)
             center[row] += values[3];
         }
         const bool visible = r5_sphere_visible(seen, sphere);
+        const auto distance = [&turned](const auto& place) {
+            return std::hypot(double(place[0]) - turned.position[0],
+                double(place[1]) - turned.position[1], double(place[2]) - turned.position[2]);
+        };
         if (clip[3] > 0. && std::abs(clip[0]) < clip[3] && std::abs(clip[1]) < clip[3] &&
-            clip[2] > 0. && clip[2] < clip[3])
+            clip[2] > 0. && clip[2] < clip[3] && distance(point) < turned.range)
         {
             ++inside;
             assert(visible);
         }
         // Across a side, one metre is this much of the clip space.
         const double slope = std::hypot(1., 2. / seen.width_per_metre);
-        if (std::max(std::abs(center[0]), std::abs(center[1])) > center[3] + (sphere[3] + .1) * slope)
+        if (std::max(std::abs(center[0]), std::abs(center[1])) > center[3] + (sphere[3] + .1) * slope ||
+            distance(sphere) > turned.range + sphere[3] + .1)
         {
             ++beside;
             assert(!visible);

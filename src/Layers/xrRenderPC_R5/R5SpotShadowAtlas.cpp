@@ -394,6 +394,7 @@ R5SpotProjection r4_spot_projection(const FrameLight& light) noexcept
     result.pixel_width_per_metre = light.type == FrameLightType::OmniPart ?
         2.f * std::tan(light.cone * .5f) : result.width_per_metre;
     result.far_distance = far_plane;
+    result.range = far_plane;
     return result;
 }
 
@@ -408,6 +409,14 @@ float r5_read_share(const R5SpotProjection& projection, std::uint32_t size) noex
         return 1.f;
     return std::min(projection.pixel_width_per_metre / projection.width_per_metre *
         (1.f + offset) / (1.f - offset) + 6.f / static_cast<float>(size), 1.f);
+}
+
+float r5_caster_range(const R5SpotProjection& projection, std::uint32_t size) noexcept
+{
+    // Mirrors cs_cull_local. r5_local_shadow moves a pixel outward by up to 1.5 * sqrt(2)
+    // texels. Two texels beside it, a caster at the same distance is up to 1.4 texels nearer
+    // along the axis.
+    return projection.far_distance * (1.f + 4.f * projection.width_per_metre / static_cast<float>(size));
 }
 
 bool r5_sphere_visible(const R5SpotProjection& projection,
@@ -427,8 +436,16 @@ bool r5_sphere_visible(const R5SpotProjection& projection,
     const auto distance = [&sphere](const std::array<float, 4>& plane) {
         return plane[0] * sphere[0] + plane[1] * sphere[1] + plane[2] * sphere[2] + plane[3];
     };
-    // The depth of a perspective view says little about the far plane.
-    if (distance(side(0, 0.f)) - sphere[3] > projection.far_distance)
+    float squared = 0.f;
+    for (const std::size_t row : {0U, 1U, 3U})
+    {
+        const std::array<float, 4> plane = {
+            rows[row * 4], rows[row * 4 + 1], rows[row * 4 + 2], rows[row * 4 + 3]};
+        const float along = distance(plane);
+        squared += along * along /
+            (plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2]);
+    }
+    if (std::sqrt(squared) > projection.range + sphere[3] + .02f)
         return false;
     for (const std::size_t row : {0U, 1U, 2U})
     {

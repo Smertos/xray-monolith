@@ -425,7 +425,7 @@ struct R5GpuLocalShadowRecord
     std::array<float, 4> axis_and_texel = {};
     // What this frame draws again: 0, R5ShadowRedraw, or R5ShadowRedrawAll.
     std::uint32_t redraw = 0;
-    // Along the axis. Nothing behind it casts a shadow.
+    // The range of the light in its map. Nothing farther away casts a shadow.
     float far_distance = 0.f;
     // Where the GPU remembers whether the map is up to date.
     std::uint32_t state_index = 0;

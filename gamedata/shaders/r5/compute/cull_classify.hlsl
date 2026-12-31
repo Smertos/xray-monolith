@@ -504,10 +504,13 @@ void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
         float4x4 readProjection = view.viewProjection;
         readProjection[0] /= view.readShare;
         readProjection[1] /= view.readShare;
-        // The depth of a perspective view says little about the far plane.
-        float axialDistance =
-            mul(view.viewProjection, float4(sphere.xyz, 1.0)).w;
-        if (axialDistance - sphere.w > view.farDistance ||
+        // The corners of a view reach beyond the range of the lamp. What lies there darkens
+        // nothing that it lights. The filter reads a few texels beside a pixel.
+        float4 clip = mul(view.viewProjection, float4(sphere.xyz, 1.0));
+        float3 fromLamp = float3(clip.xy / float2(length(view.viewProjection[0].xyz),
+            length(view.viewProjection[1].xyz)), clip.w);
+        float range = view.farDistance * (1.0 + 4.0 * view.axisAndTexel.w);
+        if ((sphere.w >= 0.0 && length(fromLamp) > range + sphere.w + 0.01) ||
             !r5_sphere_visible(readProjection, sphere))
             continue;
         draw.flags = flags | (shadow << XRAY_R5_DRAW_SHADOW_SHIFT);
