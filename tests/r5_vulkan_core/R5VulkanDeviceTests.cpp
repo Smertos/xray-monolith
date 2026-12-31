@@ -7270,6 +7270,134 @@ void OrderedLeavesCastTheSameShadows()
     }
 }
 
+// Swaying leaves have both sides in one copy of their triangles. That must look like the two
+// copies in the files of the game, and nothing else may show its back.
+void OneCopyOfALeafLooksTheSame()
+{
+    ColorDevice device;
+    constexpr int Width = 960;
+    constexpr int Height = 540;
+    device.window.pixel_extent = {Width, Height};
+    RequireStatus(device.core.begin_frame(device.window), Status::SwapchainRecreated, "no new swapchain");
+    device.publish_graph();
+    device.set_environment(DaylightScene());
+    look_along_z(device.frame, 1.17f, .66f);
+    device.frame.resolution_and_inverse = {Width, Height, 1.f / Width, 1.f / Height};
+    device.frame.wind_direction_and_strength = {.2f, 0.f, -.3f, 1.f};
+    device.frame.vegetation_wave = {.7f, .3f, 1.1f, 4.f};
+
+    std::vector<std::array<float, 4>> stripes;
+    for (int row = 0; row != 64; ++row)
+        stripes.push_back({.1f, .5f, .3f, row % 16 < 9 ? 1.f : 0.f});
+    const std::array<TextureHandle, 1> textures = {device.create_texture(stripes)};
+    using enum R4MaterialRecipe;
+    const auto material = [&](R4MaterialRecipe recipe) {
+        const auto created = device.core.create_sampled_opaque_material(textures[0], {}, recipe);
+        Require(valid_handle_value(created), "material was not created");
+        return created.slot;
+    };
+    const std::uint32_t leaf = material(TreeWindBlend), fence = material(AlphaTest);
+
+    std::mt19937 random(5);
+    const auto between = [&random](float low, float high) {
+        return std::uniform_real_distribution<float>(low, high)(random);
+    };
+    std::list<std::vector<R5CanonicalVertex>> vertices;
+    std::list<std::vector<std::uint32_t>> indices;
+    constexpr std::uint32_t Leaves = 60;
+    // Near leaves have a pass of their own.
+    for (int tree = 0; tree != 40; ++tree)
+    {
+        const bool sways = tree % 5 != 4;
+        auto& points = vertices.emplace_back();
+        auto& order = indices.emplace_back();
+        const auto light = [&] { return static_cast<std::uint32_t>(between(0.f, 255.f)); };
+        for (std::uint32_t corner = 0; corner != 3 * Leaves; ++corner)
+        {
+            R5CanonicalVertex& vertex = points.emplace_back();
+            for (float& axis : vertex.position)
+                axis = between(-1.f, 1.f);
+            vertex.uv0 = {between(0.f, 2.f), between(0.f, 2.f)};
+            vertex.vegetation_rigidity = between(0.f, 1.f);
+            vertex.normal_hemi = 0x8080ffU | light() << 24U;
+            vertex.tangent_lod_factor = 0x80ff80U | light() << 24U;
+            order.push_back(corner);
+        }
+        for (std::uint32_t first = 0; first != 3 * Leaves && sways; first += 3)
+        {
+            for (const std::uint32_t corner : {2U, 1U, 0U})
+            {
+                order.push_back(static_cast<std::uint32_t>(points.size()));
+                R5CanonicalVertex back = points[first + corner];
+                back.normal_hemi = 0x8080ffU | back.tangent_lod_factor >> 24U << 24U;
+                points.push_back(back);
+            }
+        }
+        R5GameplayDrawInput draw;
+        const float distance = tree % 2 == 0 ? between(3.f, 30.f) : between(45.f, 60.f);
+        const std::array<float, 3> center = {
+            distance * between(-.5f, .5f), distance * between(-.3f, .3f), distance};
+        const float size = distance / 10.f;
+        draw.world = {size, 0.f, 0.f, 0.f, 0.f, size, 0.f, 0.f, 0.f, 0.f, size, 0.f,
+            center[0], center[1], center[2], 1.f};
+        draw.previous_world = draw.world;
+        draw.bounding_sphere = {center[0], center[1], center[2], 1.8f * size};
+        draw.material_index = sways ? leaf : fence;
+        draw.index_count = static_cast<std::uint32_t>(order.size());
+        draw.family = sways ? R5GameplayShaderFamily::Tree : R5GameplayShaderFamily::RigidAlphaTest;
+        draw.dynamic_canonical_vertices = points;
+        draw.dynamic_indices = order;
+        draw.vegetation_color_scale[3] = .8f;
+        draw.vegetation_color_bias[3] = .1f;
+        device.draws.push_back(draw);
+    }
+    for (int frame = 0; !device.core.sampled_image_ready(textures[0]); ++frame)
+    {
+        Require(frame != 500, "the texture did not arrive");
+        device.render_image();
+    }
+
+    const std::vector<CapturedImage> both = CaptureFrame(device);
+    for (R5GameplayDrawInput& draw : device.draws)
+    {
+        if (draw.family != R5GameplayShaderFamily::Tree)
+            continue;
+        draw.index_count /= 2;
+        draw.dynamic_indices = draw.dynamic_indices.first(draw.index_count);
+        draw.flags = R5GameplayDrawTwoSided;
+    }
+    const std::vector<CapturedImage> one = CaptureFrame(device);
+
+    // The other winding rounds differently.
+    constexpr std::size_t Pixels = std::size_t{Width} * Height;
+    const auto& depths = ImageOf(both, "gameplay_near_solid_depth.depth").bytes;
+    std::size_t covered = 0, different = 0;
+    for (std::size_t pixel = 0; pixel != Pixels; ++pixel)
+    {
+        std::array<float, 2> depth;
+        std::memcpy(&depth[0], depths.data() + pixel * 4, 4);
+        std::memcpy(&depth[1], ImageOf(one, "gameplay_near_solid_depth.depth").bytes.data() + pixel * 4, 4);
+        covered += depth[0] < 1.f;
+        bool same = std::abs(depth[0] - depth[1]) < 3e-7f;
+        for (const char* source : {"gameplay_rigid.albedo", "gameplay_rigid.material"})
+        {
+            for (std::size_t channel = 0; channel != 4; ++channel)
+            {
+                const auto value = [&](const auto& images) {
+                    return std::to_integer<int>(ImageOf(images, source).bytes[pixel * 4 + channel]); };
+                same &= std::abs(value(both) - value(one)) <= 1;
+            }
+        }
+        different += !same;
+    }
+    Log.write("one copy of a leaf: " + std::to_string(different) + " of " + std::to_string(covered) +
+        " pixels are different");
+    Require(covered > 100'000, "the scene has too few leaves");
+    // Where the alpha is exactly at its reference, only one of the copies may pass.
+    Require(different <= covered / 20'000, std::to_string(different) + " of " + std::to_string(covered) +
+        " pixels are different");
+}
+
 // The game has each leaf twice, wound both ways and with vertices of their own. Shadow maps
 // draw only the first copies of a draw with R5GameplayDrawCopies.
 void OneCopyOfALeafCastsTheSameShadow()
@@ -11603,6 +11731,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("TheSunGoesAndComesBack", TheSunGoesAndComesBack);
     Run("OrderedLeavesCastTheSameShadows", OrderedLeavesCastTheSameShadows);
     Run("OneCopyOfALeafCastsTheSameShadow", OneCopyOfALeafCastsTheSameShadow);
+    Run("OneCopyOfALeafLooksTheSame", OneCopyOfALeafLooksTheSame);
     Run("HiddenThingsAreNotMissed", HiddenThingsAreNotMissed);
     Run("WindMovesTreesOutOfHiding", WindMovesTreesOutOfHiding);
     Run("SunMapsMeetWithoutSeams", SunMapsMeetWithoutSeams);

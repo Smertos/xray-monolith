@@ -207,6 +207,10 @@ struct GeometrySlice
     std::uint32_t index_count = 0;
     // The second half of the triangles is the first one turned around.
     bool has_copies = false;
+    // The other half is left out, because the vertices have the light of both sides. The list
+    // with both copies begins elsewhere.
+    bool two_sided = false;
+    std::uint32_t first_index_of_copies = 0;
 };
 
 struct GeometryBounds

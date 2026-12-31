@@ -95,6 +95,14 @@ nothing but trees moves.
 drawn from near to far, so that pixels behind nearer blades are not shaded. At 0 its slots come
 in the order of their grid. The picture is the same.
 
+## Copies of the leaves
+
+`r5_one_leaf_copy` exists only in R5, for comparing times. The files of the game have each leaf
+twice, once for each side. At 1, the default, trees in the wind draw one copy from both sides. At
+0 they draw both copies. The picture is the same. For a fair comparison, a
+[benchmark variant](../benchmark.md) with 0 must also set `"cull": "back"` in the three passes
+with leaves. Otherwise the pixel shader has to drop the backs of the copies.
+
 ## Filter of the maps
 
 `r5_map_filters` exists only in R5, for comparing. It has a digit for each kind of map, from right
