@@ -43,9 +43,12 @@ enough memory for its copy. The main menu has only `final.png`.
   and `heap_used` contain. To look for a leak, compare `heap_used`.
 - `cpu_ms` and `graph_nodes`: the CPU stages, and the CPU and GPU time of each
   render-graph node. They belong to the frame one or two before the picture, because
-  copying the images would falsify those of the captured frame. The GPU time of a node
-  starts when the node before it has ended, so the nodes add up to the GPU time of the
-  frame. Captures of builds before December 30, 2026 count the end of each node twice.
+  copying the images would falsify those of the captured frame. The game measures its
+  nodes only while somebody needs that, for example with `rs_stats on`. Otherwise the times
+  are those of the frame after the picture. If the game ends before that, there are none.
+  The GPU time of a node starts when the node before it has ended, so the nodes add up to
+  the GPU time of the frame. Captures of builds before December 30, 2026 count the end of
+  each node twice.
 - `history`: the times of the last 4096 frames, which is about a minute at 60 frames
   per second, and the parts of the 20 slowest ones. It pauses while another window is
   active. `slowest_loading_frames` has the ones that the loading screen hid, also the

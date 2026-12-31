@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -92,6 +93,16 @@ void require_complete(const std::filesystem::path& folder, const std::string& na
     require(json.starts_with("{\n") && json.ends_with("\n}\n") && json.contains("\"file\": \"final.png\""),
         name + ": capture.json is not complete");
     require(!read_file(folder / "log.txt").empty(), name + ": the log is empty");
+}
+
+bool has_pass_times(const std::filesystem::path& folder)
+{
+    const std::string json = read_file(folder / "capture.json");
+    const std::string key = "\"gpu_ms\": ";
+    const std::size_t nodes = json.find("\"graph_nodes\": [");
+    const std::size_t time = json.find(key, nodes);
+    return nodes != std::string::npos && time != std::string::npos &&
+        std::isdigit(static_cast<unsigned char>(json[time + key.size()]));
 }
 
 // The test's game draws every glyph as a white box.
@@ -291,6 +302,8 @@ void the_key_and_the_command_write_a_folder_and_a_message()
     require(read_file(first / "final.png") != screenshot("message.png") && screenshot("message_too.png") != empty,
         "no message is on the screen");
 
+    require(has_pass_times(first), "the capture does not measure the passes");
+
     // The message of the first capture is still there, but must not be in the picture.
     before = captures();
     Console->Execute("r5_capture");
@@ -337,6 +350,32 @@ void a_lost_surface_keeps_the_capture()
     require(SurfaceFault::lost == 0, "the surface was not lost");
 }
 
+// No frame comes, as in a hidden window. The main loop still asks for the input.
+void a_hidden_window_keeps_the_capture()
+{
+    const auto before = captures();
+    Console->Execute("r5_capture");
+    require(frame(), "the captured frame was not drawn");
+    Device.m_pRender->WaitBeforeInput();
+    Device.m_pRender->WaitBeforeInput();
+    const auto start = std::chrono::steady_clock::now();
+    const auto json = [&] {
+        for (const std::filesystem::path& folder : captures())
+        {
+            // The folder comes first.
+            if (!before.contains(folder) && std::filesystem::exists(folder / "capture.json"))
+                return read_file(folder / "capture.json");
+        }
+        return std::string();
+    };
+    while (!json().ends_with("\n}\n"))
+    {
+        require(std::chrono::steady_clock::now() - start < 30s, "a capture waits for a hidden window");
+        std::this_thread::sleep_for(10ms);
+    }
+    finish_capture(before, "hidden window");
+}
+
 // The normal end of the game waits as well.
 void destruction_waits_for_the_files()
 {
@@ -367,17 +406,29 @@ int R5CaptureLoopTests(int argument_count, char** arguments)
         require(frame(), "the captured frame was not drawn");
         ExitToDesktop();
     }
+    if (argument_count == 2 && std::string_view(arguments[1]) == "quit_without_a_frame")
+    {
+        start_game("r5_capture_loop_no_frame");
+        require(frame(), "a frame was not drawn");
+        Console->Execute("r5_capture");
+        ExitToDesktop();
+    }
     if (!has_vulkan_device())
     {
         std::puts("r5 capture loop: skipped, no Vulkan device");
         return 77;
     }
     const std::filesystem::path program = std::filesystem::read_symlink("/proc/self/exe");
+    // The file still waits for the times of the passes here, and is written without them.
     require(std::system(("'" + program.string() + "' R5CaptureLoopTests quit").c_str()) == 0,
         "the program did not quit normally while it wrote a capture");
     const auto written = captures("r5_capture_loop_quit");
     require(written.size() == 1, "quitting lost the capture");
     require_complete(*written.begin(), "quit");
+    // Then there is no picture, so nothing may be left of the capture.
+    require(std::system(("'" + program.string() + "' R5CaptureLoopTests quit_without_a_frame").c_str()) == 0,
+        "the program did not quit normally before the captured frame");
+    require(captures("r5_capture_loop_no_frame").empty(), "a capture without a picture left a folder");
 
     start_game("r5_capture_loop");
     // The shaders of this test expect it.
@@ -388,6 +439,7 @@ int R5CaptureLoopTests(int argument_count, char** arguments)
     assigning_the_key_does_not_capture();
     a_new_window_size_keeps_the_capture();
     a_lost_surface_keeps_the_capture();
+    a_hidden_window_keeps_the_capture();
     destruction_waits_for_the_files();
     std::puts("r5 capture loop: ok");
     std::fflush(stdout);

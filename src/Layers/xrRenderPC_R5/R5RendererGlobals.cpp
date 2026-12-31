@@ -275,7 +275,7 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r2_gi_refl", &ps_r2_GI_refl, EPS_L, 0.99f);
     CMD4(CCC_Float, "r2_ls_squality", &ps_r2_ls_squality, .5f, 3.f);
     CMD4(CCC_Integer, "r5_late_input", &ps_r5_late_input, 0, 1);
-    CMD4(CCC_Integer, "r5_pass_times", &ps_r5_pass_times, 0, 1);
+    CMD4(CCC_Integer, "r5_pass_times", &ps_r5_pass_times, 0, 2);
     CMD4(CCC_Integer, "r5_swaying_lamp_shadows", &ps_r5_swaying_lamp_shadows, 0, 2);
     CMD4(CCC_Integer, "r5_grass_near_first", &ps_r5_grass_near_first, 0, 1);
     CMD4(CCC_Integer, "r5_render_scale", &ps_r5_render_scale, 50, 100);

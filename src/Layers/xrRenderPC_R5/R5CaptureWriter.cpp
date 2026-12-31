@@ -31,6 +31,7 @@ namespace
 constexpr std::size_t LogLines = 400;
 constexpr std::size_t SlowestFrames = 20;
 constexpr std::size_t SlowestLoadingFrames = 5;
+} // namespace
 
 struct CaptureJob
 {
@@ -43,6 +44,8 @@ struct CaptureJob
     std::string log;
 };
 
+namespace
+{
 CapturePrivacy personal_data()
 {
     CapturePrivacy privacy;
@@ -533,13 +536,37 @@ void R5CaptureWriter::start(const VulkanCore& core, std::vector<CapturedImage> i
         json.integer("height", core.extent().height);
         write_game(json);
         write_memory(json, core, job->images);
-        write_render_times(json, core);
         write_history(json, core.gpu_clock_files());
         write_settings(json);
         write_shadow_maps(json, shadow_maps, waiting_maps);
         json.numbers("sun_shadow_maps_read", sun_shares);
         write_draws(json, draws);
 
+        // Without the passes, wait until the GPU has finished the next frame. The one of
+        // the picture also copied the images.
+        const bool measured = std::ranges::any_of(
+            core.frame_statistics().nodes, &FrameStatisticsNode::active);
+        job_ = std::move(job);
+        frames_to_wait_ = measured ? 0 : VulkanCore::FramesInFlight + 1;
+        if (measured)
+            stop_waiting(core);
+    }
+    catch (...)
+    {
+        job_.reset();
+        Msg("! R5 capture: not enough memory");
+        show_notice("The capture failed. See the log.");
+    }
+}
+
+void R5CaptureWriter::stop_waiting(const VulkanCore& core)
+{
+    const std::shared_ptr<CaptureJob> job = std::move(job_);
+    if (!job)
+        return;
+    try
+    {
+        write_render_times(job->json, core);
         state_ = State::Writing;
         thread_ = std::thread([this, job]
         {
@@ -563,7 +590,14 @@ void R5CaptureWriter::start(const VulkanCore& core, std::vector<CapturedImage> i
     }
 }
 
-void R5CaptureWriter::update()
+void R5CaptureWriter::update(const VulkanCore& core)
+{
+    if (job_ && --frames_to_wait_ == 0)
+        stop_waiting(core);
+    report();
+}
+
+void R5CaptureWriter::report()
 {
     const State state = state_;
     if (state == State::Idle || state == State::Writing)
@@ -583,11 +617,13 @@ void R5CaptureWriter::update()
     }
 }
 
-void R5CaptureWriter::finish()
+void R5CaptureWriter::finish(const VulkanCore* core)
 {
+    if (core)
+        stop_waiting(*core);
     if (thread_.joinable())
         thread_.join();
-    update();
+    report();
 }
 
 void R5CaptureWriter::show_notice(std::string text)

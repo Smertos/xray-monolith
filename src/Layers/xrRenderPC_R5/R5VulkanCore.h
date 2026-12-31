@@ -262,7 +262,7 @@ public:
     // Call it right before the game reads the input of the next frame, always. If "wait"
     // is set, it returns as late as possible without making the GPU idle.
     void wait_before_input(bool wait) noexcept;
-    // The GPU times of the passes, or only that of the whole frame.
+    // The times of the passes on the CPU and the GPU, or only those of the whole frame.
     void measure_passes(bool enabled) noexcept { measure_passes_ = enabled; }
     // Drops the frame's recorded content. end_frame() then presents a cleared
     // image, so a rejected frame does not cost the device. Returns Fatal only if

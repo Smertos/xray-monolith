@@ -343,9 +343,18 @@ struct R5RenderDeviceRender::Impl
         g_bRendering = FALSE;
     }
 
+    // The times of the passes cost a little, so they are measured only for somebody who
+    // reads them.
+    bool wants_pass_times() const
+    {
+        return ps_r5_pass_times == 2 || (ps_r5_pass_times == 1 &&
+            (psDeviceFlags.test(rsStatistic) || xray::profiler::active() || benchmark ||
+                capture.waits_for_times()));
+    }
+
     void finish_capture()
     {
-        capture.update();
+        capture.update(*core);
         std::vector<xray::render::r5::CapturedImage> images;
         if (!core->take_capture(images))
             return;
@@ -460,7 +469,7 @@ struct R5RenderDeviceRender::Impl
         }
         recording = false;
         benchmark.reset();
-        capture.finish();
+        capture.finish(core.get());
         xr_delete(notice_font);
         if (!renderer)
             return;
@@ -997,6 +1006,8 @@ struct R5RenderDeviceRender::Impl
     // Only with -r5-bench.
     std::unique_ptr<xray::render::r5::R5Benchmark> benchmark;
     bool capture_frame = false;
+    // Since the last WaitBeforeInput.
+    bool frame_drawn = false;
     CGameFont* notice_font = nullptr;
     xray::render::r5::OutputCorrection correction;
     u32 frames_since_picture = 0;
@@ -1184,6 +1195,8 @@ void R5RenderDeviceRender::End()
         status = m_impl->core->end_frame();
         m_impl->write_save_picture(false);
         m_impl->finish_capture();
+        m_impl->core->measure_passes(m_impl->wants_pass_times());
+        m_impl->frame_drawn = true;
     }
     m_impl->recording = false;
     if (m_impl->gameplay_graph_requested != m_impl->gameplay_graph_active)
@@ -1224,13 +1237,15 @@ void R5RenderDeviceRender::SetCacheXform_prev(Fmatrix& view, Fmatrix& projection
 void R5RenderDeviceRender::OnAssetsChanged() {}
 bool R5RenderDeviceRender::ReloadShaders() { return m_impl->reload_shaders(); }
 bool R5RenderDeviceRender::ReloadRenderGraph() { return m_impl->reload_render_graph(); }
-void R5RenderDeviceRender::FinishWriting() { m_impl->capture.finish(); }
+void R5RenderDeviceRender::FinishWriting() { m_impl->capture.finish(m_impl->core.get()); }
 void R5RenderDeviceRender::WaitBeforeInput()
 {
     if (!m_impl->available())
         return;
     m_impl->core->wait_before_input(ps_r5_late_input != 0);
-    m_impl->core->measure_passes(ps_r5_pass_times != 0);
+    // For example, the window is hidden. A capture must not wait for the next frame then.
+    if (!std::exchange(m_impl->frame_drawn, false))
+        m_impl->capture.stop_waiting(*m_impl->core);
 }
 bool R5RenderDeviceRender::ReadyToShow()
 {
