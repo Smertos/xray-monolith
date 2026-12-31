@@ -18,6 +18,9 @@ static const uint XRAY_R5_DRAW_CAMERA_ONLY = 1u << 5u;
 // The second half of the triangles is the first one turned around. Only for draws in
 // the G-buffer; for the others, forward_blend.hlsl uses this bit.
 static const uint XRAY_R5_DRAW_COPIES = 1u << 6u;
+// The camera also sees the back of the triangles. The upper byte of the tangent is the sky
+// light there. Only for cutouts in the G-buffer, as above.
+static const uint XRAY_R5_DRAW_TWO_SIDED = 1u << 7u;
 // R4 draws detail textures only up to a distance.
 static const uint XRAY_R5_DRAW_NEAR = 1u << 16u;
 // The instance holds the light that reaches an object.

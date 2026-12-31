@@ -403,6 +403,13 @@ bool canonicalize_r5_gameplay_vertex(VertexLayout layout,
             };
             vertex.vegetation_rigidity =
                 static_cast<float>(packed[2]) * tree_quantization;
+            // The sky light on the back of a leaf; see R5GameplayDrawTwoSided.
+            const auto tangent = find_attribute(VertexSemantic::Tangent);
+            if (tangent != attributes.end() && tangent->format == VertexFormat::Rgba8Unorm)
+            {
+                vertex.tangent_lod_factor |=
+                    std::to_integer<std::uint32_t>(source[tangent->offset + 3]) << 24U;
+            }
         }
         else if (texcoord->format == VertexFormat::Sint16x2)
         {

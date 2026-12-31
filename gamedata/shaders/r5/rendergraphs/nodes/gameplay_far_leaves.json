@@ -25,5 +25,5 @@
     "depth": {"source": "gameplay_near_solid_depth.depth", "type": "image2d<depth>", "access": "read_write", "binding": {"class": "depth_attachment", "visibility": [], "load": "load", "store": "store"}}
   },
   "outputs": {},
-  "pipeline": {"topology": "triangle_list", "cull": "back", "frontFace": "clockwise", "depthTest": "less_equal", "depthWrite": true, "blend": false}
+  "pipeline": {"topology": "triangle_list", "cull": "none", "frontFace": "clockwise", "depthTest": "less_equal", "depthWrite": true, "blend": false}
 }

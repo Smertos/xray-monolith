@@ -59,6 +59,7 @@ struct R5SurfaceVertex
     // A far tree has no axes here, but its blend, opacity and sky light.
     float4 tangentAndU : TEXCOORD1;
     float4 binormalAndV : TEXCOORD2;
+    // Of a leaf in the wind, x is the sky light on its back.
     float2 uv1 : TEXCOORD3;
     // Material and family, flags, and the base texture.
     nointerpolation uint3 draw : TEXCOORD4;
@@ -208,6 +209,7 @@ R5SurfaceVertex r5_surface_vertex(uint vertexIndex, R5DrawRecord draw)
     R5VertexSurface source = r5_vertex_surface(vertex);
     uint family = r5_draw_family(draw);
     float hemi = r5_upper_byte(source.normal);
+    float backHemi = r5_upper_byte(source.tangent);
     float3 normal;
     float3 tangent;
     float3 binormal;
@@ -239,6 +241,8 @@ R5SurfaceVertex r5_surface_vertex(uint vertexIndex, R5DrawRecord draw)
         tangent = r5_transform_direction(instance, tangent);
     if (family == XRAY_R5_FAMILY_TREE)
         hemi = hemi * instance.vegetationColorScale.w + instance.vegetationColorBias.w;
+    if (placed.sways)
+        uv1.x = backHemi * instance.vegetationColorScale.w + instance.vegetationColorBias.w;
     [branch]
     if ((draw.flags & XRAY_R5_DRAW_OBJECT_LIGHT) != 0u)
         hemi = r5_object_hemi(instance, normal);
@@ -447,9 +451,17 @@ static const float R5_CUTOUT_ALPHA = 200.0 / 255.0;
 static const float R5_FAR_TREE_ALPHA = 96.0 / 255.0;
 
 #ifdef XRAY_R5_BINDING_materialTextures
-// Only decides which pixels exist. ps_near_leaf must do the same for such a draw.
-void ps_cutout_depth(R5SurfaceVertex input)
+// The passes with leaves cull nothing. Only some leaves have a back.
+void r5_drop_back(R5SurfaceVertex input, bool front)
 {
+    if (!front && (input.draw.y & XRAY_R5_DRAW_TWO_SIDED) == 0u)
+        discard;
+}
+
+// Only decides which pixels exist. ps_near_leaf must do the same for such a draw.
+void ps_cutout_depth(R5SurfaceVertex input, bool front : SV_IsFrontFace)
+{
+    r5_drop_back(input, front);
     clip(materialTextures[NonUniformResourceIndex(input.draw.z)].Sample(
         materialSamplers[XRAY_R5_SAMPLER_CUTOUT],
         float2(input.tangentAndU.w, input.binormalAndV.w)).a - R5_CUTOUT_ALPHA);
@@ -749,14 +761,22 @@ R5GBufferOutput ps_solid(R5SurfaceVertex input)
     return r5_shared_surface(r5_unpack_surface(input), R5_SOLID);
 }
 
-R5GBufferOutput ps_cutout(R5SurfaceVertex input)
+R5SurfaceInput r5_unpack_side(R5SurfaceVertex input, bool front)
 {
-    return r5_shared_surface(r5_unpack_surface(input), R5_CUTOUT);
+    r5_drop_back(input, front);
+    R5SurfaceInput output = r5_unpack_surface(input);
+    output.hemi = front ? output.hemi : input.uv1.x;
+    return output;
 }
 
-R5GBufferOutput ps_near_leaf(R5SurfaceVertex input)
+R5GBufferOutput ps_cutout(R5SurfaceVertex input, bool front : SV_IsFrontFace)
 {
-    return r5_shared_surface(r5_unpack_surface(input), R5_NEAR_LEAF);
+    return r5_shared_surface(r5_unpack_side(input, front), R5_CUTOUT);
+}
+
+R5GBufferOutput ps_near_leaf(R5SurfaceVertex input, bool front : SV_IsFrontFace)
+{
+    return r5_shared_surface(r5_unpack_side(input, front), R5_NEAR_LEAF);
 }
 #endif
 

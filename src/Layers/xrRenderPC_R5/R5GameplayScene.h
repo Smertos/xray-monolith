@@ -36,6 +36,9 @@ inline constexpr std::uint32_t R5GameplayDrawCameraOnly = 1U << 5U;
 // Of a draw in the G-buffer: the second half of its triangles is the first one turned
 // around; see R5TriangleCopies.h. The ordered streams use bits 6 to 15 for the following.
 inline constexpr std::uint32_t R5GameplayDrawCopies = 1U << 6U;
+// Of a cutout in the G-buffer: the camera also sees the back of its triangles. The upper byte
+// of the tangent is the sky light there. Everything else shows only its front.
+inline constexpr std::uint32_t R5GameplayDrawTwoSided = 1U << 7U;
 inline constexpr std::uint32_t R5GameplayDrawBlendShift = 6U;
 // Four bits: R5WaterKind or R5TransparentKind, by stream.
 inline constexpr std::uint32_t R5GameplayDrawKindShift = 9U;

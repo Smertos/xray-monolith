@@ -14,7 +14,8 @@ struct R5VertexSurface
 {
     float2 uv;
     // Three directions have 8 bits for each axis. The upper byte of this one is the sky
-    // light, and those of the others are the blend and the opacity of a far tree.
+    // light, and those of the others are the blend and the opacity of a far tree. For a leaf
+    // in the wind, the one of the tangent is the sky light on its back.
     uint normal;
     uint tangent;
 };

@@ -25,5 +25,5 @@
     "sceneDepth": {"source": "gameplay_near_solid_depth.depth", "type": "image2d<depth>", "access": "read", "binding": {"class": "depth_attachment", "load": "load", "store": "store"}}
   },
   "outputs": {},
-  "pipeline": {"topology": "triangle_list", "cull": "back", "frontFace": "clockwise", "depthTest": "equal", "depthWrite": false, "blend": false}
+  "pipeline": {"topology": "triangle_list", "cull": "none", "frontFace": "clockwise", "depthTest": "equal", "depthWrite": false, "blend": false}
 }
