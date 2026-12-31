@@ -18,6 +18,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <vector>
 
 namespace relcase_receiver_tests
@@ -101,19 +102,21 @@ template struct ObjectListAccess<&CObjectList::objects_active, &CObjectList::obj
 void list_notifies_only_receivers()
 {
     TestHud hud;
-    CObjectList list;
-    TestObject active_receiver;
-    TestObject active_ignored;
-    active_ignored.set_ignores_net_relcase();
-    TestObject sleeping_receiver;
-    TestObject sleeping_ignored;
-    sleeping_ignored.set_ignores_net_relcase();
-    TestObject doomed_one;
-    TestObject doomed_two;
-    add_active(list, &active_receiver);
-    add_active(list, &active_ignored);
-    add_sleeping(list, &sleeping_receiver);
-    add_sleeping(list, &sleeping_ignored);
+    auto list = std::make_unique<CObjectList>();
+    // CObject::~CObject calls ::Render->model_Delete even without a visual, so
+    // leave the test objects alive until _Exit instead of creating a renderer.
+    TestObject* active_receiver = xr_new<TestObject>();
+    TestObject* active_ignored = xr_new<TestObject>();
+    active_ignored->set_ignores_net_relcase();
+    TestObject* sleeping_receiver = xr_new<TestObject>();
+    TestObject* sleeping_ignored = xr_new<TestObject>();
+    sleeping_ignored->set_ignores_net_relcase();
+    TestObject* doomed_one = xr_new<TestObject>();
+    TestObject* doomed_two = xr_new<TestObject>();
+    add_active(*list, active_receiver);
+    add_active(*list, active_ignored);
+    add_sleeping(*list, sleeping_receiver);
+    add_sleeping(*list, sleeping_ignored);
 
     std::vector<CObject*> cb1_seen;
     std::vector<CObject*> cb2_seen;
@@ -124,29 +127,29 @@ void list_notifies_only_receivers()
     } listener1{&cb1_seen}, listener2{&cb2_seen};
     int id1 = 0;
     int id2 = 0;
-    list.relcase_register(CObjectList::RELCASE_CALLBACK(&listener1, &Callback::on_relcase), &id1);
-    list.relcase_register(CObjectList::RELCASE_CALLBACK(&listener2, &Callback::on_relcase), &id2);
+    list->relcase_register(CObjectList::RELCASE_CALLBACK(&listener1, &Callback::on_relcase), &id1);
+    list->relcase_register(CObjectList::RELCASE_CALLBACK(&listener2, &Callback::on_relcase), &id2);
 
-    list.register_object_to_destroy(&doomed_one);
-    list.register_object_to_destroy(&doomed_two);
-    list.notify_relcase();
+    list->register_object_to_destroy(doomed_one);
+    list->register_object_to_destroy(doomed_two);
+    list->notify_relcase();
 
-    require(active_receiver.received.size() == 2 && active_receiver.received[0] == &doomed_two &&
-            active_receiver.received[1] == &doomed_one,
+    require(active_receiver->received.size() == 2 && active_receiver->received[0] == doomed_two &&
+            active_receiver->received[1] == doomed_one,
         "active receiver missed net_Relcase");
-    require(sleeping_receiver.received.size() == 2 && sleeping_receiver.received[0] == &doomed_two &&
-            sleeping_receiver.received[1] == &doomed_one,
+    require(sleeping_receiver->received.size() == 2 && sleeping_receiver->received[0] == doomed_two &&
+            sleeping_receiver->received[1] == doomed_one,
         "sleeping receiver missed net_Relcase");
-    require(active_ignored.received.empty(), "ignored active object received net_Relcase");
-    require(sleeping_ignored.received.empty(), "ignored sleeping object received net_Relcase");
+    require(active_ignored->received.empty(), "ignored active object received net_Relcase");
+    require(sleeping_ignored->received.empty(), "ignored sleeping object received net_Relcase");
     require(cb1_seen.size() == 2 && cb2_seen.size() == 2, "relcase callbacks missed an object");
-    require(hud.received.size() == 2 && hud.received[0] == &doomed_one &&
-            hud.received[1] == &doomed_two,
+    require(hud.received.size() == 2 && hud.received[0] == doomed_one &&
+            hud.received[1] == doomed_two,
         "hud should receive net_Relcase once per destroyed object");
 
-    list.relcase_unregister(&id2);
-    list.relcase_unregister(&id1);
-    clear_all(list);
+    list->relcase_unregister(&id2);
+    list->relcase_unregister(&id1);
+    clear_all(*list);
 }
 } // namespace relcase_receiver_tests
 
