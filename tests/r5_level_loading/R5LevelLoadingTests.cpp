@@ -1071,35 +1071,40 @@ void a_lamp_asks_for_the_walls_once(Renderer& renderer)
     lamp->set_range(20.f);
     lamp->set_color(1.f, 1.f, 1.f);
     auto* const persistent = xr_new<TestPersistent>(); // It stays: its end needs more of the game.
-    // The draws of walls, and of all else in the level.
+    // The draws of walls, of all else in the level, and of the character behind the camera.
     const auto look = [&] {
-        std::array<std::uint32_t, 2> draws = {};
+        std::array<std::uint32_t, 3> draws = {};
         ++Device.dwFrame;
         for (const auto& draw : look_from(renderer, 4.f, true, persistent))
         {
             if (draw.object == "level")
                 draws[draw.texture == "wall" ? 0 : 1] += draw.count;
+            else if (draw.object == "test_stalker")
+                draws[2] += draw.count;
         }
         return draws;
     };
     look();
     require(look()[0] == 0, "the camera or the sun sees the walls");
     lamp->set_active(true);
-    int with_walls = 0, with_trees = 0;
+    int with_walls = 0, with_trees = 0, with_character = 0;
     constexpr int Frames = 200;
     for (int frame = 0; frame != Frames; ++frame)
     {
         const auto draws = look();
         with_walls += draws[0] != 0;
         with_trees += draws[1] != 0;
+        with_character += draws[2] != 0;
     }
-    std::printf("lamp: walls in %d and trees in %d of %d frames\n", with_walls, with_trees, Frames);
+    std::printf("lamp: walls in %d, trees in %d and a character in %d of %d frames\n",
+        with_walls, with_trees, with_character, Frames);
     lamp->set_active(false);
     renderer.render.light_destroy(lamp);
     renderer.render.level_Unload();
     // At first, and then every 64 frames.
     require(with_walls >= 3 && with_walls <= 6, "the maps of a lamp ask for the walls too often or never again");
     require(with_trees >= Frames - 1, "a tree that sways is missing in the maps of a lamp");
+    require(with_character >= Frames - 1, "a character is missing in the maps of a lamp");
 }
 
 void damaged_parts_do_not_cost_the_level(Renderer& renderer)
