@@ -1743,6 +1743,8 @@ struct R5RenderInterface::Impl
     void order_triangle_copies(IReader& level)
     {
         PROF_EVENT("R5 order triangle copies");
+        // First, because a load that failed can have left those of another level.
+        level_back_lights.assign(level_vertex_buffers.size(), {});
         IReader* visuals = level.open_chunk(fsL_VISUALS);
         if (!visuals)
             return;
@@ -1776,7 +1778,6 @@ struct R5RenderInterface::Impl
         }
 
         std::vector<std::uint32_t> places;
-        level_back_lights.assign(level_vertex_buffers.size(), {});
         for (const LevelTriangles& draw : draws)
         {
             if (!draw.cutout)
