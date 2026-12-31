@@ -8,6 +8,7 @@
 #include "R5RenderDeviceRender.h"
 #include "R5RenderInterface.h"
 #include "R5SkeletalVisual.h"
+#include "SkeletonMotions.h"
 #include "bone.h"
 #include "xrPhysics/xrPhysics.h"
 // Uses the export macro of xrPhysics.h.
@@ -24,6 +25,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 extern ENGINE_API BOOL g_bRendering;
@@ -350,6 +352,71 @@ void models_share_a_motion_file()
     require(fs::remove("meshes/test_motions.omf"), "the motion file does not exist");
     require(rest_cycle("actors\\second").valid(), "a model read the loaded motions again");
 }
+
+void write_file(const fs::path& path, CMemoryWriter& content)
+{
+    fs::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary)
+        .write(reinterpret_cast<const char*>(content.pointer()), content.size());
+}
+
+// The motions are the last part of a model that is read.
+void wait_for_motions(LPCSTR name)
+{
+    for (int attempt = 0; attempt != 2000 && !g_pMotionsContainer->has(name); ++attempt)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    require(g_pMotionsContainer->has(name), "nobody prepared the model");
+}
+
+void an_expected_model_needs_no_file_later()
+{
+    Renderer renderer;
+    IRenderVisual* const loaded = renderer.render.model_Create("actors\\loaded", nullptr);
+    renderer.render.models_Expect("Actors\\Expected.ogf");
+    renderer.render.models_Expect("actors\\expected");
+    renderer.render.models_Expect("actors\\missing");
+    renderer.render.models_Expect("");
+    wait_for_motions("expected_motions.omf");
+    // The engine stops if it cannot open a file that it knows.
+    require(fs::remove("meshes/actors/expected.ogf"), "the model file does not exist");
+    IRenderVisual* const expected = renderer.render.model_Create("actors\\expected", nullptr);
+    require(loaded && expected, "a model was not created");
+    IKinematicsAnimated* const animated = expected->dcast_PKinematicsAnimated();
+    require(animated && animated->ID_Cycle_Safe("rest").valid(), "the prepared model has no motions");
+    require(animated->LL_PartID("body") == loaded->dcast_PKinematicsAnimated()->LL_PartID("body"),
+        "the prepared model has other parts");
+    IKinematics* const first = loaded->dcast_PKinematics();
+    IKinematics* const second = expected->dcast_PKinematics();
+    require(first->LL_BoneCount() == second->LL_BoneCount(), "the prepared model has other bones");
+    for (u16 bone = 0; bone != first->LL_BoneCount(); ++bone)
+    {
+        require(first->LL_GetTransform(bone).c.similar(second->LL_GetTransform(bone).c),
+            "a bone of the prepared model is elsewhere");
+    }
+    require(renderer.render.model_Create("actors\\expected", nullptr), "the prepared model was not kept");
+}
+
+// The folder of the level changes with the level.
+void a_model_of_the_level_is_not_prepared()
+{
+    Renderer renderer;
+    renderer.render.models_Expect("actors\\both");
+    renderer.render.models_Expect("actors\\after");
+    wait_for_motions("after_motions.omf");
+    IRenderVisual* const visual = renderer.render.model_Create("actors\\both", nullptr);
+    require(visual && !visual->dcast_PKinematicsAnimated(), "the model of the level was not used");
+}
+
+void leaving_the_level_forgets_expected_models()
+{
+    Renderer renderer;
+    for (int level = 0; level != 50; ++level)
+    {
+        renderer.render.models_Expect("actors\\loaded");
+        renderer.render.models_Clear(FALSE);
+    }
+    require(renderer.render.model_Create("actors\\loaded", nullptr), "a forgotten model was not loaded");
+}
 } // namespace r5_model_lifetime_tests
 
 int R5ModelLifetimeTests(int, char**)
@@ -359,17 +426,42 @@ int R5ModelLifetimeTests(int, char**)
     const fs::path root = fs::temp_directory_path() /
         ("R5 models " + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
     fs::create_directories(root / "meshes");
+    fs::create_directories(root / "textures");
     fs::current_path(root);
     std::ofstream("fsgame.ltx", std::ios::binary) <<
         "$app_data_root$ = true| false| $fs_root$| appdata\\\n"
         "$logs$ = true| false| $fs_root$| logs\\\n"
-        "$level$ = false| false| $fs_root$| level\\\n"
+        "$level$ = true| true| $fs_root$| level\\\n"
         "$game_config$ = true| false| $fs_root$| configs\\\n"
+        "$game_textures$ = true| true| $fs_root$| textures\\\n"
         "$game_meshes$ = true| true| $fs_root$| meshes\\\n";
     CMemoryWriter motions;
     write_motions(motions, "rest");
     std::ofstream("meshes/test_motions.omf", std::ios::binary)
         .write(reinterpret_cast<const char*>(motions.pointer()), motions.size());
+
+    write_file("meshes/expected_motions.omf", motions);
+    write_file("meshes/after_motions.omf", motions);
+    const auto write_animated_model = [](const fs::path& path, LPCSTR motion_file)
+    {
+        CMemoryWriter model;
+        write_model(model, MT_SKELETON_ANIM);
+        const std::vector<vertBoned1W> triangle(3, surface_vertex<vertBoned1W>());
+        model.open_chunk(OGF_CHILDREN);
+        write_surface(model, 0, 1, triangle, {0, 1, 2});
+        model.close_chunk();
+        model.open_chunk(OGF_S_MOTION_REFS);
+        model.w_stringZ(motion_file);
+        model.close_chunk();
+        write_file(path, model);
+    };
+    write_animated_model("meshes/actors/loaded.ogf", "test_motions");
+    write_animated_model("meshes/actors/expected.ogf", "expected_motions");
+    write_animated_model("meshes/actors/after.ogf", "after_motions");
+    write_animated_model("meshes/actors/both.ogf", "test_motions");
+    CMemoryWriter level_model;
+    write_model(level_model);
+    write_file("level/actors/both.ogf", level_model);
 
     Core._initialize("r5_model_lifetime", nullptr, TRUE, "fsgame.ltx");
     a_physics_shell_may_outlive_its_model();
@@ -379,6 +471,9 @@ int R5ModelLifetimeTests(int, char**)
     unusual_weights_are_used_as_in_r4();
     damaged_parts_do_not_cost_the_model();
     a_model_that_cannot_be_loaded_gets_a_replacement();
+    an_expected_model_needs_no_file_later();
+    a_model_of_the_level_is_not_prepared();
+    leaving_the_level_forgets_expected_models();
     models_share_a_motion_file();
 
     fs::current_path("/");

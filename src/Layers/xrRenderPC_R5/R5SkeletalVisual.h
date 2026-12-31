@@ -213,6 +213,9 @@ class R5SkeletalVisual : public R5RenderVisual, public IKinematics
     const CPartition& partitions() const;
     float get_animation_length(MotionID motion);
 
+    // Reads which bones belong to which part of the body. Only on the main thread,
+    // because all models with the same motions share the result.
+    void load_partition();
     const std::vector<xray::render::r5::SkeletalSourceGeometryRecord>& source_geometry()
         const noexcept;
     const shared_str& model_identity() const noexcept;

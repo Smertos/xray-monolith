@@ -972,9 +972,14 @@ bool R5SkeletalVisual::load_motions(LPCSTR name, IReader& reader)
     partition_ = slots.front().motions.partition();
     if (!partition_)
         return false;
-    partition_->load(this, name ? name : model_name_.c_str());
     motions_ = std::move(slots);
     return true;
+}
+
+void R5SkeletalVisual::load_partition()
+{
+    if (partition_)
+        partition_->load(this, model_name_.c_str());
 }
 
 void R5SkeletalVisual::build_bone_matrix(const CBoneData& bone, CBoneInstance& instance,

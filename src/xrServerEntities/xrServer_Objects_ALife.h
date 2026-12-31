@@ -327,6 +327,9 @@ SERVER_ENTITY_DECLARE_BEGIN(CSE_ALifeDynamicObject, CSE_ALifeObject)
 	            bool bRemoveChildren = true);
 	virtual void clear_client_data();
 	virtual void on_failed_switch_online();
+	// Tells the renderer to load the models of this object and of what it carries, if the
+	// player is close to the distance at which the object comes online.
+	void expect_models(float distance_to_actor);
 #endif
 	virtual CSE_ALifeDynamicObject* cast_alife_dynamic_object() { return this; }
 SERVER_ENTITY_DECLARE_END
