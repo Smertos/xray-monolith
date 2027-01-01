@@ -11,6 +11,11 @@
 
 #pragma once
 
+#ifndef NO_XR_GAME
+#	include "GameObject.h"
+#	include "object_client.h"
+#endif
+
 #define TEMPLATE_SPECIALIZATION template <typename _client_type, typename _server_type>
 #define CSObjectItemClientServer CObjectItemClientServer<_client_type,_server_type>
 
@@ -24,7 +29,7 @@ IC CSObjectItemClientServer::CObjectItemClientServer(const CLASS_ID& clsid, LPCS
 TEMPLATE_SPECIALIZATION
 ObjectFactory::CLIENT_BASE_CLASS*CSObjectItemClientServer::client_object() const
 {
-	return (xr_new<CLIENT_TYPE>()->_construct());
+	return (create_client_object<CLIENT_TYPE>());
 }
 #endif
 
@@ -52,10 +57,8 @@ IC CSObjectItemClientServerSingleMp::CObjectItemClientServerSingleMp(const CLASS
 TEMPLATE_SPECIALIZATION
 ObjectFactory::CLIENT_BASE_CLASS*CSObjectItemClientServerSingleMp::client_object() const
 {
-	ObjectFactory::CLIENT_BASE_CLASS* result =
-		IsGameTypeSingle() ? xr_new<_client_type_single>() : xr_new<_client_type_mp>();
-
-	return (result->_construct());
+	return (IsGameTypeSingle() ? create_client_object<_client_type_single>()
+		: create_client_object<_client_type_mp>());
 }
 
 TEMPLATE_SPECIALIZATION

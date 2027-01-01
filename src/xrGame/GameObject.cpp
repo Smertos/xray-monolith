@@ -1164,6 +1164,8 @@ u32 CGameObject::ef_detector_type() const
 	return (u32(-1));
 }
 
+// Keep IgnoresNetRelcase in src/xrServerEntities/object_client.h in sync if this
+// function gains work for objects whose cast_script_entity() is null.
 void CGameObject::net_Relcase(CObject* O)
 {
 	inherited::net_Relcase(O);

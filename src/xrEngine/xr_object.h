@@ -75,6 +75,7 @@ protected:
 
 	// In a bag and without anything to update, so it only gets the longest interval.
 	bool m_sleeps = false;
+	bool m_ignores_net_relcase = false;
 	bool can_sleep() const;
 public:
 	void wake_up();
@@ -214,6 +215,9 @@ public:
 	virtual void net_Relcase(CObject* O)
 	{
 	}; // destroy all links to another objects
+	// True if net_Relcase of this class is known to do nothing.
+	bool ignores_net_relcase() const { return m_ignores_net_relcase; }
+	void set_ignores_net_relcase() { m_ignores_net_relcase = true; }
 
 	// Position stack
 	IC u32 ps_Size() const { return PositionStack.size(); }
