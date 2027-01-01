@@ -149,7 +149,9 @@ void R5Light::set_cone(float cone)
 void R5Light::set_range(float range)
 {
     const float converted = std::max(range, 0.f);
-    if (light_.range == converted)
+    // As R4. The game gives a campfire another range in each frame, by up to 3%, and things
+    // near the end of its light would go on and off.
+    if (fsimilar(light_.range, converted, std::max(light_.range * .1f, EPS_L)))
         return;
     light_.range = converted;
     mark_changed();

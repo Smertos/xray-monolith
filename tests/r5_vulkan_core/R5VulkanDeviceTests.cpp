@@ -5005,7 +5005,7 @@ void LampsNeedNothingBeyondTheirRange()
         lamp.range = between(2.f, 9.f);
         const std::array<float, 3> place = {between(-1.5f, 1.5f), between(-1.f, 1.f), between(3.f, 6.f)};
         std::ranges::copy(place, lamp.position);
-        // A campfire changes its range in each frame, and its maps keep a larger one.
+        // A light can change its range often, and its maps keep a larger one.
         FrameLight view = lamp;
         view.range *= scene % 2 == 0 ? 1.f : between(1.f, 1.5f);
         const auto light = [&](bool all_casters) {
