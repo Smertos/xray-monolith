@@ -20,6 +20,7 @@
 #include "R5OrderedDraws.h"
 #include "R5Particles.h"
 #include "R5Portals.h"
+#include "R5Preparation.h"
 #include "R5RenderDeviceRender.h"
 #include "R5RenderTarget.h"
 #include "R5StaticVisits.h"
@@ -1158,6 +1159,30 @@ bool declaration_tree(const std::vector<D3DVERTEXELEMENT9>& declaration) noexcep
                { return std::memcmp(&left, &right, sizeof(left)) == 0; });
 }
 
+std::string canonical_motion_name(LPCSTR reference)
+{
+    if (!reference || !*reference)
+        return {};
+    std::string key = lower_texture_path(reference);
+    if (!strext(key.c_str()))
+        key += ".omf";
+    return key;
+}
+
+bool read_ogf_cstring(IReader& reader, std::string& out)
+{
+    const int remaining = reader.elapsed();
+    if (remaining <= 0)
+        return false;
+    const auto* start = static_cast<const char*>(reader.pointer());
+    const void* nul = std::memchr(start, '\0', static_cast<std::size_t>(remaining));
+    const std::size_t length = nul ? static_cast<std::size_t>(static_cast<const char*>(nul) - start)
+                                   : static_cast<std::size_t>(remaining);
+    out.assign(start, length);
+    reader.advance(static_cast<int>(length + (nul ? 1 : 0)));
+    return !out.empty();
+}
+
 void unsupported(const char* operation)
 {
     string256 message;
@@ -1165,6 +1190,14 @@ void unsupported(const char* operation)
     FATAL(message);
 }
 } // namespace
+
+struct R5RenderInterface::PreparedModelFiles
+{
+    std::vector<u8> ogf_bytes;
+    std::unordered_map<std::string, R4TextureDescription> texture_descriptions;
+
+    explicit operator bool() const noexcept { return !ogf_bytes.empty(); }
+};
 
 struct R5RenderInterface::Impl
 {
@@ -1447,7 +1480,14 @@ struct R5RenderInterface::Impl
             DdsPreparationJob job;
             {
                 std::unique_lock lock(dds_mutex);
-                dds_wake.wait(lock, [this] { return dds_stop || !dds_jobs.empty(); });
+                dds_wake.wait(lock, [this] { return dds_stop || !dds_jobs.empty() || flush_wanted; });
+                if (flush_wanted)
+                {
+                    flush_wanted = false;
+                    lock.unlock();
+                    FlushLog();
+                    continue;
+                }
                 if (dds_stop)
                 {
                     while (!dds_jobs.empty())
@@ -1638,6 +1678,19 @@ struct R5RenderInterface::Impl
                 device.fail_sampled_image(result.handle);
             }
         }
+    }
+
+    // Writes the log on a loader thread. A crash writes the rest of it by itself, but
+    // not a game that the system kills.
+    void flush_log_soon() noexcept
+    {
+        {
+            std::lock_guard lock(dds_mutex);
+            if (dds_workers.empty() || dds_stop)
+                return;
+            flush_wanted = true;
+        }
+        dds_wake.notify_one();
     }
 
     void stop_dds_workers() noexcept
@@ -2331,6 +2384,7 @@ struct R5RenderInterface::Impl
     std::size_t dds_ready_bytes = 0;
     std::size_t dds_working = 0;
     bool dds_stop = false;
+    bool flush_wanted = false;
     xray::render::r5::R5FrameTask grass_task{"R5 grass"};
     // By texture slot.
     std::vector<DdsSource> dds_sources;
@@ -2487,6 +2541,10 @@ struct R5RenderInterface::Impl
     float level_distance_scale = 1.f;
     xray::render::r5::R5StaticVisits static_visits;
     std::vector<std::pair<std::string, R5RenderVisual*>> model_prototypes;
+    std::optional<xray::render::r5::R5Preparation<PreparedModelFiles>> model_preparation;
+    xray::render::r5::R5ByteCache prepared_motions{32, 24 * 1024 * 1024};
+    // By texture, until its first material is made.
+    std::unordered_map<std::string, R4TextureDescription> prepared_descriptions;
     xray::render::r5::R5ModelPool<R5RenderVisual> model_pool;
     // Deleted while a frame was being rendered; retired between frames.
     std::vector<R5RenderVisual*> models_to_retire;
@@ -2657,6 +2715,13 @@ R5RenderInterface::R5RenderInterface(R5RenderDeviceRender& device)
     ViewBase._clear();
     View = &ViewBase;
     g_pMotionsContainer = xr_new<motions_container>();
+    constexpr std::size_t max_prepared_models = 32;
+    constexpr std::size_t max_prepared_model_bytes = 16 * 1024 * 1024;
+    m_impl->model_preparation.emplace(
+        "R5 model loader",
+        [this](const std::string& name) { return prepare_model_files(name); },
+        max_prepared_models, max_prepared_model_bytes,
+        [](const PreparedModelFiles& prepared) { return prepared.ogf_bytes.size(); });
 }
 
 R5RenderInterface::~R5RenderInterface()
@@ -2760,6 +2825,9 @@ void R5RenderInterface::destroy()
     if (!m_impl)
         return;
 
+    m_impl->model_preparation->stop();
+    m_impl->prepared_motions.clear_all();
+    m_impl->prepared_descriptions.clear();
     m_impl->stop_dds_workers();
 
     m_impl->clear_world_queue();
@@ -2839,6 +2907,7 @@ void R5RenderInterface::destroy()
 
 void R5RenderInterface::reset_begin()
 {
+    clear_prepared_models();
 }
 void R5RenderInterface::reset_end()
 {
@@ -3918,6 +3987,7 @@ void R5RenderInterface::load_hemi_lights()
 
 void R5RenderInterface::level_Unload()
 {
+    clear_prepared_models();
     m_impl->texture_retention.level_unloaded();
     m_impl->device.forget_save_picture();
     // The main menu does not need the images of the game.
@@ -4407,7 +4477,9 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     }
 
     PROF_PHASE(NewMaterials, "R5 new material")
-    const R4TextureDescription description = read_r4_texture_description(canonical_texture);
+    const auto prepared = m_impl->prepared_descriptions.extract(canonical_texture);
+    const R4TextureDescription description =
+        prepared ? prepared.mapped() : read_r4_texture_description(canonical_texture);
     lighting.thm_material = description.material;
 
     TextureHandle texture_handle;
@@ -4442,7 +4514,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
                 static_cast<unsigned long long>(m_impl->texture_upload_bytes / (1024 * 1024)),
                 m_impl->world_textures.size(), static_cast<unsigned long long>(source_generation),
                 canonical_texture.c_str());
-            FlushLog();
+            m_impl->flush_log_soon();
         }
         texture_handle = m_impl->request_dds_sampled_image(resolved_path, false, 1, cutout);
         if (!valid_handle_value(texture_handle) ||
@@ -4924,6 +4996,171 @@ IRenderVisual* R5RenderInterface::model_CreateParticles(LPCSTR name)
     if (visual)
         visual->particles_ = std::move(particles);
     return visual;
+}
+
+R5RenderInterface::PreparedModelFiles R5RenderInterface::prepare_model_files(
+    const std::string& name) noexcept
+{
+    PROF_EVENT("R5 prepare model files");
+    constexpr std::size_t max_ogf_bytes = 16 * 1024 * 1024;
+    constexpr std::size_t max_motion_bytes = 24 * 1024 * 1024;
+    try
+    {
+        string_path path;
+        const std::string file = name + ".ogf";
+        // Level-local models change with the level and stay on the main thread.
+        if (FS.exist(path, "$level$", file.c_str()) || !FS.exist(path, "$game_meshes$", file.c_str()))
+            return {};
+        PreparedModelFiles prepared;
+        {
+            const std::unique_ptr<IReader, void (*)(IReader*)> reader(
+                FS.r_open(path), [](IReader* opened) { FS.r_close(opened); });
+            if (!reader)
+                return {};
+            const int length = reader->length();
+            if (length <= 0 || static_cast<std::size_t>(length) > max_ogf_bytes)
+                return {};
+            prepared.ogf_bytes.resize(static_cast<std::size_t>(length));
+            reader->r(prepared.ogf_bytes.data(), length);
+        }
+
+        IReader mem(prepared.ogf_bytes.data(), static_cast<int>(prepared.ogf_bytes.size()));
+        ogf_header header = {};
+        if (mem.find_chunk(OGF_HEADER) != sizeof(header))
+            return {};
+        mem.r(&header, sizeof(header));
+        if (header.format_version != xrOGF_FormatVersion || !is_skeletal_visual_type(header.type) ||
+            !valid(validate_geometry_bounds(ogf_bounds(header))) ||
+            mem.find_chunk(OGF_CHILDREN_L) != 0 || mem.find_chunk(OGF_S_BONE_NAMES) == 0)
+            return {};
+
+        const auto read_surface_thm = [&](IReader& chunk)
+        {
+            IReader* texture_chunk = chunk.open_chunk(OGF_TEXTURE);
+            if (!texture_chunk)
+                return;
+            std::string raw_texture;
+            if (read_ogf_cstring(*texture_chunk, raw_texture))
+            {
+                const std::string list = lower_texture_path(raw_texture.c_str());
+                const std::string first(xray::render::r5::r4_listed_texture(list, 0));
+                std::string texture_name;
+                if (canonical_world_name(first.c_str(), texture_name, true))
+                {
+                    prepared.texture_descriptions.try_emplace(
+                        texture_name, read_r4_texture_description(texture_name));
+                }
+            }
+            texture_chunk->close();
+        };
+        if (IReader* children = mem.open_chunk(OGF_CHILDREN))
+        {
+            for (u32 id = 0;; ++id)
+            {
+                IReader* child = children->open_chunk(id);
+                if (!child)
+                    break;
+                read_surface_thm(*child);
+                child->close();
+            }
+            children->close();
+        }
+        else
+        {
+            read_surface_thm(mem);
+        }
+
+        if (header.type == MT_SKELETON_ANIM)
+        {
+            const auto prepare_motion_file = [&](const std::string& reference)
+            {
+                const std::string motion_key = canonical_motion_name(reference.c_str());
+                if (motion_key.empty() || m_impl->prepared_motions.has_or_loaded(motion_key))
+                    return;
+                string_path motion_path;
+                if (FS.exist(motion_path, "$level$", motion_key.c_str()) ||
+                    !FS.exist(motion_path, "$game_meshes$", motion_key.c_str()))
+                    return;
+                const std::unique_ptr<IReader, void (*)(IReader*)> motion_reader(
+                    FS.r_open(motion_path), [](IReader* opened) { FS.r_close(opened); });
+                if (!motion_reader)
+                    return;
+                const int motion_length = motion_reader->length();
+                if (motion_length <= 0 || static_cast<std::size_t>(motion_length) > max_motion_bytes)
+                    return;
+                std::vector<u8> bytes(static_cast<std::size_t>(motion_length));
+                motion_reader->r(bytes.data(), motion_length);
+                m_impl->prepared_motions.store(motion_key, std::move(bytes));
+            };
+            const auto prepare_motion_ref = [&](const std::string& reference)
+            {
+                if (reference.find("\\*.omf") != std::string::npos ||
+                    reference.find("/*.omf") != std::string::npos)
+                {
+                    FS_FileSet files;
+                    FS.file_list(files, "$game_meshes$", FS_ListFiles, reference.c_str());
+                    for (const auto& entry : files)
+                        prepare_motion_file(entry.name.c_str());
+                    return;
+                }
+                prepare_motion_file(reference);
+            };
+            if (IReader* refs = mem.open_chunk(OGF_S_MOTION_REFS2))
+            {
+                const u32 count = refs->elapsed() >= static_cast<int>(sizeof(u32)) ? refs->r_u32() : 0;
+                std::string ref;
+                for (u32 index = 0; index < count && read_ogf_cstring(*refs, ref); ++index)
+                    prepare_motion_ref(ref);
+                refs->close();
+            }
+            else if (IReader* refs = mem.open_chunk(OGF_S_MOTION_REFS))
+            {
+                std::string list;
+                if (read_ogf_cstring(*refs, list))
+                {
+                    std::size_t start = 0;
+                    while (start < list.size())
+                    {
+                        const std::size_t comma = list.find(',', start);
+                        const std::size_t end = comma == std::string::npos ? list.size() : comma;
+                        std::size_t first = start;
+                        std::size_t last = end;
+                        while (first < last && std::isspace(static_cast<unsigned char>(list[first])))
+                            ++first;
+                        while (last > first && std::isspace(static_cast<unsigned char>(list[last - 1])))
+                            --last;
+                        if (first < last)
+                            prepare_motion_ref(list.substr(first, last - first));
+                        start = comma == std::string::npos ? list.size() : comma + 1;
+                    }
+                }
+                refs->close();
+            }
+        }
+        return prepared;
+    }
+    catch (...)
+    {
+        return {};
+    }
+}
+
+std::vector<u8> R5RenderInterface::take_prepared_motion(LPCSTR reference)
+{
+    const std::string key = canonical_motion_name(reference);
+    if (key.empty())
+        return {};
+    return m_impl->prepared_motions.take(key);
+}
+
+void R5RenderInterface::clear_prepared_models()
+{
+    if (!m_impl)
+        return;
+    if (m_impl->model_preparation)
+        m_impl->model_preparation->clear_prepared();
+    m_impl->prepared_motions.clear_cached();
+    m_impl->prepared_descriptions.clear();
 }
 
 R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
@@ -5887,34 +6124,59 @@ R5RenderVisual* R5RenderInterface::create_model(LPCSTR name, IReader* data)
                     m_impl->model_create_requests, m_impl->model_cache_hits,
                     m_impl->model_cache_misses, m_impl->model_prototypes.size(),
                     m_impl->live_visual_count);
-                FlushLog();
+                m_impl->flush_log_soon();
             }
             return prototype.second ? create_instance(*prototype.second) : nullptr;
         }
     }
     ++m_impl->model_cache_misses;
 
-    IReader* reader = data;
-    if (!reader)
+    PreparedModelFiles prepared;
+    if (data)
+        m_impl->model_preparation->mark_loaded(canonical_name);
+    else
+        prepared = m_impl->model_preparation->take(canonical_name);
+
+    R5RenderVisual* prototype = nullptr;
+    if (!prepared.ogf_bytes.empty())
     {
-        string_path path;
-        string_path normalized;
-        if (strext(name))
-            xr_strcpy(normalized, name);
-        else
-            strconcat(sizeof(normalized), normalized, name, ".ogf");
-        if (FS.exist(name))
-            xr_strcpy(path, name);
-        else if (!FS.exist(path, "$level$", normalized) &&
-            !FS.exist(path, "$game_meshes$", normalized))
-            return nullptr;
-        reader = FS.r_open(path);
-        if (!reader)
-            return nullptr;
+        for (auto& [texture_name, description] : prepared.texture_descriptions)
+        {
+            if (m_impl->prepared_descriptions.size() >= 256)
+                break;
+            const bool texture_loaded = std::ranges::any_of(m_impl->world_textures,
+                [&](const auto& tex) { return tex.canonical_name == texture_name; });
+            if (!texture_loaded)
+                m_impl->prepared_descriptions.try_emplace(texture_name, std::move(description));
+        }
+        IReader prepared_reader(
+            prepared.ogf_bytes.data(), static_cast<int>(prepared.ogf_bytes.size()));
+        prototype = load_visual(name, prepared_reader, false);
     }
-    R5RenderVisual* prototype = load_visual(name, *reader, false);
-    if (!data)
-        FS.r_close(reader);
+    else
+    {
+        IReader* reader = data;
+        if (!reader)
+        {
+            string_path path;
+            string_path normalized;
+            if (strext(name))
+                xr_strcpy(normalized, name);
+            else
+                strconcat(sizeof(normalized), normalized, name, ".ogf");
+            if (FS.exist(name))
+                xr_strcpy(path, name);
+            else if (!FS.exist(path, "$level$", normalized) &&
+                !FS.exist(path, "$game_meshes$", normalized))
+                return nullptr;
+            reader = FS.r_open(path);
+            if (!reader)
+                return nullptr;
+        }
+        prototype = load_visual(name, *reader, false);
+        if (!data)
+            FS.r_close(reader);
+    }
     if (!prototype)
         return nullptr;
     try
@@ -5996,11 +6258,27 @@ void R5RenderInterface::model_Logging(BOOL)
 void R5RenderInterface::models_Prefetch()
 {
 }
-void R5RenderInterface::models_PrefetchOne(LPCSTR, bool)
+void R5RenderInterface::models_PrefetchOne(LPCSTR name, bool)
 {
+    models_Expect(name);
+}
+void R5RenderInterface::models_Expect(LPCSTR name)
+{
+    std::string canonical_name;
+    if (canonical_model_name(name, canonical_name))
+        m_impl->model_preparation->request(canonical_name);
+}
+bool R5RenderInterface::has_prepared_model(LPCSTR name) const
+{
+    std::string canonical_name;
+    return canonical_model_name(name, canonical_name) &&
+           m_impl->model_preparation->contains_finished(canonical_name);
 }
 void R5RenderInterface::models_Clear(BOOL)
 {
+    m_impl->model_preparation->clear();
+    m_impl->prepared_motions.clear_cached();
+    m_impl->prepared_descriptions.clear();
     destroy_pooled_models();
     std::vector<R5RenderVisual*> prototypes;
     prototypes.reserve(m_impl->model_prototypes.size());
@@ -8590,7 +8868,7 @@ MeshHandle R5RenderInterface::create_static_mesh(const StaticMeshData& mesh) noe
     {
         Msg("* R5 mesh uploads: count=%zu payload_mb=%llu", m_impl->mesh_upload_count,
             static_cast<unsigned long long>(m_impl->mesh_upload_bytes / (1024 * 1024)));
-        FlushLog();
+        m_impl->flush_log_soon();
     }
     const MeshHandle handle = m_impl->device.create_static_mesh(mesh);
     if (!valid_handle_value(handle))
@@ -9075,7 +9353,7 @@ R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual
     {
         Msg("* R5 visual duplicates: count=%zu live=%zu", m_impl->visual_duplicate_count,
             m_impl->live_visual_count);
-        FlushLog();
+        m_impl->flush_log_soon();
     }
     R5RenderVisual* duplicate = nullptr;
     if (visual.visual_type() == MT_HIERRARHY)

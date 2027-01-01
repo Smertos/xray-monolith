@@ -1054,6 +1054,8 @@ void R5RenderDeviceRender::Reset(HWND, u32& width, u32& height, float& half_widt
     R_ASSERT2(m_impl->available(), "R5 SDL Vulkan surface provider is unavailable");
     if (!m_impl->available())
         return;
+    if (m_impl->renderer)
+        m_impl->renderer->reset_begin();
 
     const Status status = m_impl->core->recreate_swapchain(m_impl->window_state());
     if (status == Status::Skipped)

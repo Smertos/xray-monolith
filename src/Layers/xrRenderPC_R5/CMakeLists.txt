@@ -168,6 +168,7 @@ add_library(xrRenderPC_R5 STATIC
         R5ModelPool.h
         R5TextureRetention.h
         R5FrameTask.h
+        R5Preparation.h
         R5TriangleCopies.h
         R5ObjectSpecific.cpp
         R5ObjectSpecific.h

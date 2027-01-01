@@ -18,6 +18,7 @@
 #include "xrServer.h"
 #include "Level.h"
 #include "map_manager.h"
+#include "../xrEngine/Render.h"
 
 void CSE_ALifeDynamicObject::on_spawn()
 {
@@ -68,6 +69,7 @@ void CSE_ALifeDynamicObject::switch_offline()
 	if (m_released) return;
 	R_ASSERT(m_bOnline);
 	m_bOnline = false;
+	m_models_expected = false;
 	alife().remove_online(this);
 
 	clear_client_data();
@@ -159,8 +161,10 @@ void CSE_ALifeDynamicObject::try_switch_online()
 		return;
 	}
 
-	if (alife().graph().actor()->o_Position.distance_to(o_Position) > alife().online_distance())
+	const float distance = alife().graph().actor()->o_Position.distance_to(o_Position);
+	if (distance > alife().online_distance())
 	{
+		expect_models(distance);
 		on_failed_switch_online();
 		return;
 	}
@@ -301,6 +305,37 @@ void CSE_ALifeDynamicObject::clear_client_data()
 #endif // DEBUG
 	if (!keep_saved_data_anyway())
 		client_data.clear();
+}
+
+void CSE_ALifeDynamicObject::expect_models(float distance_to_actor)
+{
+	if (!::Render || (!cast_creature_abstract() && !cast_item_weapon()))
+		return;
+	constexpr float margin = 40.f;
+	constexpr float reset_margin = 50.f;
+	const float online = alife().online_distance();
+	if (distance_to_actor > online + margin)
+	{
+		if (distance_to_actor > online + reset_margin)
+			m_models_expected = false;
+		return;
+	}
+	if (m_models_expected)
+		return;
+	m_models_expected = true;
+
+	const auto expect = [](CSE_Abstract* object)
+	{
+		if (CSE_Visual* visual = object ? object->visual() : nullptr)
+			::Render->models_Expect(visual->get_visual());
+	};
+	expect(this);
+	for (const ALife::_OBJECT_ID child : children)
+	{
+		if (CSE_ALifeDynamicObject* item = ai().alife().objects().object(child, true);
+			item && item->cast_item_weapon())
+			expect(item);
+	}
 }
 
 void CSE_ALifeDynamicObject::on_failed_switch_online()

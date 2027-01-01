@@ -327,6 +327,10 @@ SERVER_ENTITY_DECLARE_BEGIN(CSE_ALifeDynamicObject, CSE_ALifeObject)
 	            bool bRemoveChildren = true);
 	virtual void clear_client_data();
 	virtual void on_failed_switch_online();
+	// Tells the renderer to read the models of this creature/weapon and any carried
+	// weapons ahead of time while near the online distance.
+	void expect_models(float distance_to_actor);
+	bool m_models_expected = false;
 #endif
 	virtual CSE_ALifeDynamicObject* cast_alife_dynamic_object() { return this; }
 SERVER_ENTITY_DECLARE_END
