@@ -1,5 +1,9 @@
 #pragma once
 
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+
 #include "SoundRender.h"
 #include "SoundRender_Environment.h"
 #include "SoundRender_Cache.h"
@@ -58,6 +62,16 @@ protected:
 	CSoundRender_Environment s_user_environment;
 
 	int m_iPauseCounter;
+
+	// The first person with a voice brings hundreds of sounds. This thread reads their
+	// headers, so that a frame has to wait only for a sound that is played at once.
+	std::thread header_thread;
+	std::mutex header_lock;
+	std::condition_variable header_wake;
+	xr_deque<CSoundRender_Source*> headers_to_read;
+	bool header_stop = false;
+	void read_ahead(CSoundRender_Source* S);
+	void read_headers();
 public:
 	// Cache
 	CSoundRender_Cache cache;
@@ -110,6 +124,7 @@ public:
 public:
 	CSoundRender_Source* i_create_source(LPCSTR name);
 	void i_destroy_source(CSoundRender_Source* S);
+	void stop_reading_ahead();
 	CSoundRender_Emitter* i_play(ref_sound* S, BOOL _loop, float delay);
 	void i_start(CSoundRender_Emitter* E);
 	void i_stop(CSoundRender_Emitter* E);

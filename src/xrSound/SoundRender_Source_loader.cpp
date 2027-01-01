@@ -59,10 +59,9 @@ void CSoundRender_Source::decompress(u32 line, OggVorbis_File* ovf)
 	i_decompress_fr(ovf, dest, left);
 }
 
-bool CSoundRender_Source::LoadWave(LPCSTR pName)
+void CSoundRender_Source::LoadWave()
 {
-	pname = pName;
-
+	PROF_ITEM(Sound, fname.c_str())
 	// Load file into memory and parse WAV-format
 	OggVorbis_File ovf;
 	ov_callbacks ovc = {ov_read_func, ov_seek_func, ov_close_func, ov_tell_func};
@@ -79,7 +78,7 @@ bool CSoundRender_Source::LoadWave(LPCSTR pName)
 		Msg("! Warning: Invalid source rate: %s", pname.c_str());
 		ov_clear(&ovf);
 		FS.r_close(wave);
-		return false;
+		return;
 	}
 
 #ifdef DEBUG
@@ -88,8 +87,6 @@ bool CSoundRender_Source::LoadWave(LPCSTR pName)
         Msg("stereo sound source [%s]", pname.c_str());
     }
 #endif // #ifdef DEBUG
-
-	ZeroMemory(&m_wformat, sizeof( WAVEFORMATEX ));
 
 	m_wformat.nSamplesPerSec = (ovi->rate); //44100;
 	m_wformat.wFormatTag = WAVE_FORMAT_PCM;
@@ -151,13 +148,10 @@ bool CSoundRender_Source::LoadWave(LPCSTR pName)
 
 	ov_clear(&ovf);
 	FS.r_close(wave);
-
-	return true;
 }
 
 void CSoundRender_Source::load(LPCSTR name)
 {
-	PROF_ITEM(Sound, name)
 	string_path fn, N;
 	xr_strcpy(N, name);
 	strlwr(N);
@@ -176,7 +170,13 @@ void CSoundRender_Source::load(LPCSTR name)
 		}
     }
 
-	if (LoadWave(fn))
+	pname = fn;
+}
+
+void CSoundRender_Source::prepare_to_play()
+{
+	need_header();
+	if (!CAT.table && dwBytesTotal)
 		SoundRender->cache.cat_create(CAT, dwBytesTotal);
 }
 
