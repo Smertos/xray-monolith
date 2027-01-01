@@ -577,7 +577,7 @@ int R5SpotShadowAtlasTests(int, char**)
 
     caster_motion_tests();
 
-    // CZoneCampfire picks a new range within 0.25 m in each frame.
+    // The range changes in each frame.
     for (const float range : {2.f, 6.f, 20.f})
     {
         std::uint32_t changes = 0;

@@ -11,6 +11,7 @@
 #include "Fmesh.h"
 #include "Platform/SdlPlatformRuntime.h"
 #include "R5CaptureWriter.h"
+#include "R5LightAdapters.h"
 #include "R5Occlusion.h"
 #include "R5Portals.h"
 #include "R5TestGame.h"
@@ -1064,6 +1065,28 @@ void a_lamp_keeps_the_same_walls_from_everywhere(Renderer& renderer)
     require(seen == near, "a lamp forgets small walls that the camera sees without a shadow");
 }
 
+// CCustomZone::UpdateIdleLight picks a new range in each frame. light::set_range of R4
+// ignores it. If the light follows, things near its end go on and off.
+void a_campfire_does_not_flicker_with_its_range(Renderer& renderer)
+{
+    IRender_Light* const fire = renderer.render.light_create();
+    const auto range_after = [fire](float range) {
+        fire->set_range(range);
+        return static_cast<R5Light*>(fire)->frame_light().range;
+    };
+    // While it goes out.
+    const float small = range_after(3.f);
+    const float full = range_after(8.f);
+    for (int frame = 0; frame != 100; ++frame)
+    {
+        const float range = range_after(8.f + .25f * std::sin(static_cast<float>(frame) * 2.4f));
+        require(range == full, "the light of a campfire changes its range from " +
+            std::to_string(full) + " to " + std::to_string(range));
+    }
+    renderer.render.light_destroy(fire);
+    require(small == 3.f && full == 8.f, "a light ignores a new range");
+}
+
 // The bounds in the level files are those without wind. The trees stand 4 m behind the camera.
 void the_wind_moves_trees_into_the_view(Renderer& renderer)
 {
@@ -1588,6 +1611,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
         leaves_in_the_wind_are_drawn_once(renderer);
         a_lamp_asks_for_the_walls_once(renderer);
         the_wind_moves_trees_into_the_view(renderer);
+        a_campfire_does_not_flicker_with_its_range(renderer);
         a_lamp_keeps_the_same_walls_from_everywhere(renderer);
         grass_grows_beside_the_level(renderer);
         a_capture_is_a_complete_folder(renderer);

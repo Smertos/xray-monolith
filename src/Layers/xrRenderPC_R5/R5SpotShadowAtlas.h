@@ -188,8 +188,8 @@ public:
     // last frame reached its maps. If not, all maps are drawn again. The second value
     // is that of r5_sway_turn. Maps in which only trees move take turns.
     void begin_frame(std::uint64_t drawn_frames, float sway_turn = 1.f) noexcept;
-    // The range for the shadow maps of a light. Campfires change their range at
-    // random in each frame, which must not change the projection.
+    // The range for the shadow maps of a light. A light can change its range often, as a
+    // campfire does while it goes out, which must not change the projection each time.
     float stable_range(std::uint64_t light_identity, float range);
     // Returns why the map must be drawn again, or null if it can stay.
     const char* redraw(const SpotShadowTile& tile, const R5SpotProjection& projection,
